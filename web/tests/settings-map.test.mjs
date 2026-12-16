@@ -406,7 +406,10 @@ test("the Close under a double-tap on the gear does not close", async () => {
   app.runIn("openSettingsModal()");
   await close.dispatch("click");
   assert.equal(open(), true, "the tap that follows the open at once is the gear's second");
-  app.runIn("settingsOpenedAt -= 1000");
+  app.runIn("settingsShownAt = performance.now() - 300");
+  await close.dispatch("click");
+  assert.equal(open(), true, "nor one just after its first frame");
+  app.runIn("settingsShownAt = performance.now() - 1000");
   await close.dispatch("click");
   assert.equal(open(), false);
 });

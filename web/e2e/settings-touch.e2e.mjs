@@ -138,14 +138,31 @@ for (const { engine, descriptor, phone } of DEVICES) {
     await sleep(400);
     await tap(page, "#settings-close");
     await settle(page, { open: false, hash: "" }, "the × closes Settings");
-    // A double-tap on the gear opens Settings and leaves it open.
+    // A double-tap on the gear opens Settings and leaves it open. A busy
+    // runner can spread the two taps until they are two separate ones, and
+    // the second then does close it: such a pair is tapped again.
     const gear = await page.locator("#settings-btn").boundingBox();
-    for (let i = 0; i < 2; i++) {
-      await page.touchscreen.tap(gear.x + gear.width / 2, gear.y + gear.height / 2);
-      await sleep(120);
+    await page.evaluate(() => {
+      window.__clicks = [];
+      window.addEventListener("click", () => window.__clicks.push(performance.now()), true);
+    });
+    for (let tries = 1; ; tries++) {
+      await page.evaluate(() => { window.__clicks.length = 0; });
+      for (let i = 0; i < 2; i++) {
+        await page.touchscreen.tap(gear.x + gear.width / 2, gear.y + gear.height / 2);
+        await sleep(120);
+      }
+      await sleep(300);
+      const apart = await page.evaluate(() => window.__clicks[1] - window.__clicks[0]);
+      if (apart >= 300 && tries < 5) {
+        t.diagnostic(`the taps came ${Math.round(apart)} ms apart: again`);
+        if ((await where(page)).open) await tap(page, "#settings-close");
+        await settle(page, { open: false, hash: "" }, "Settings is closed before the next double-tap");
+        continue;
+      }
+      await settle(page, { open: true }, `a double-tap on the gear (${Math.round(apart)} ms) leaves Settings open`);
+      break;
     }
-    await sleep(300);
-    await settle(page, { open: true }, "a double-tap on the gear leaves Settings open");
     await sleep(400);
     await tap(page, "#settings-close");
     await settle(page, { open: false, hash: "" }, "the × closes it");

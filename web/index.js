@@ -1959,9 +1959,10 @@ const copySettingsVersion = async () => {
 settingsVersionEl.addEventListener("click", copySettingsVersion);
 document.getElementById("settings-version-row").addEventListener("click", copySettingsVersion);
 
+// When its first frame had reached the screen; Infinity from the open until then.
+let settingsShownAt = 0;
 // `pane`: the one to open on; without it a phone opens on the list and the
 // dialog on the pane last shown. `adopted`: history already holds its entries.
-let settingsOpenedAt = 0;
 const openSettingsModal = (pane = null, adopted = false) => {
   menuDropdown.hidden = true;
   // version.txt through the SW cache = the running build's commit.
@@ -1993,7 +1994,8 @@ const openSettingsModal = (pane = null, adopted = false) => {
   // Only now laid out: a scroller left part-way down by the last visit.
   settingsScroll.scrollTop = 0;
   settingsRail.scrollTop = 0;
-  settingsOpenedAt = performance.now();
+  settingsShownAt = Infinity;
+  requestAnimationFrame(() => requestAnimationFrame(() => { settingsShownAt = performance.now(); }));
   // Both input handlers stand down while this modal is up, so a button held
   // across the open never sees its release: clear the input display.
   clearInputDisplay();
@@ -2027,8 +2029,10 @@ const closeSettingsModal = (fromHistory) => {
 document.getElementById("open-settings").addEventListener("click", () => openSettingsModal());
 document.getElementById("settings-btn").addEventListener("click", () => openSettingsModal());
 // The second tap of a double-tap on the gear lands on what opened under it
-// (a phone's Close, the dialog's backdrop): it is not a close.
-const settingsJustOpened = () => performance.now() - settingsOpenedAt < 350;
+// (a phone's Close, the dialog's backdrop): it is not a close. Counted from
+// the first frame shown: a slow phone can take longer than this to draw it,
+// with the second tap waiting behind.
+const settingsJustOpened = () => performance.now() - settingsShownAt < 350;
 document.getElementById("settings-close").addEventListener("click", () => {
   if (!settingsJustOpened()) closeSettingsModal();
 });
