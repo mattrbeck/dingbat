@@ -114,6 +114,7 @@ dependencies = [
  "dingbat-ios",
  "dingbat-util",
  "miniz_oxide",
+ "sha1_smol",
 ]
 
 [[package]]
