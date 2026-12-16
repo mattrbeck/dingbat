@@ -20,8 +20,8 @@ fn write_ppm(path: &Path, buf: &[u16]) {
 fn make_gb(rom: &str) -> Box<Gb> {
     // Fixed RTC epoch so both peers + the ground truth load identical MBC3
     // clock state (real netplay passes a shared epoch from the host's hello).
-    enable_deterministic_gb_rtc(1_700_000_000);
     let mut result = new_gb("", rom, true, false, false, false).expect("new_gb");
+    result.freeze_rtc(1_700_000_000).expect("freeze_rtc");
     result.post_init();
     result
 }

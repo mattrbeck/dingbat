@@ -66,6 +66,8 @@ pub struct CoreOptions {
     pub run_bios: bool,
     pub use_hle: bool,
     pub hle_after_bios: bool,
+    /// A Game Boy cartridge clock stopped at this unix second (online play).
+    pub gb_rtc_frozen_at: Option<i64>,
 }
 
 /// Exactly one of `gba`/`gb` is set, or neither and `error` says why.
@@ -115,6 +117,9 @@ pub fn build_core(rom_path: &str, o: &CoreOptions) -> BuiltCore {
             // Super Game Boy is opt-in from config but header-gated in the core: a
             // cart without the SGB flag, or one that is CGB-capable, gets nothing.
             g.sgb_requested = o.sgb;
+            if let Some(t) = o.gb_rtc_frozen_at {
+                g.freeze_rtc(t)?;
+            }
             g.post_init();
             result.gb = Some(g);
         } else {

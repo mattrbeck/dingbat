@@ -16,8 +16,8 @@ fn write_ppm(path: &Path, buf: &[u16]) {
 }
 
 fn load(rom: &str, state: &str) -> Box<Gb> {
-    enable_deterministic_gb_rtc(1_700_000_000); // freeze; state carries the value
     let mut result = new_gb("", rom, true, false, false, false).expect("new_gb");
+    result.freeze_rtc(1_700_000_000).expect("freeze_rtc"); // state carries the value
     result.post_init();
     let data = std::fs::read(state).expect("readFile");
     if !result.load_state_bytes(&data) {

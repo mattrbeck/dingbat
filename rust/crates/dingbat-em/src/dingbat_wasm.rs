@@ -2024,12 +2024,12 @@ fn gb_rollback_render(em: &mut Em) {
 fn gb_rollback_init(em: &mut Em, rom1_path: &str, rom2_path: &str, epoch: i64) -> std::io::Result<i32> {
     let mut cores: Vec<Box<Gb>> = Vec::new();
     let bootrom = if file_exists("bootrom.bin") { "bootrom.bin" } else { "" };
-    gb::enable_deterministic_gb_rtc(epoch); // applies to cartridge/state loads below
     for path in [rom1_path, rom2_path] {
         if !file_exists(path) {
             return Ok(0);
         }
         let mut core = gb::new_gb(bootrom, path, false, bootrom.len() > 0, false, false)?;
+        core.freeze_rtc(epoch)?;
         core.post_init();
         cores.push(core);
     }
@@ -2062,6 +2062,7 @@ pub fn rollback_exit_to_single(em: &mut Em) -> i32 {
     if let Some(mut rb) = em.state_gb_rollback.take() {
         let mut gcore = rb.link.cores.swap_remove(em.rb_local as usize);
         gcore.cartridge.mbc_save();
+        gcore.thaw_rtc();
         drop(rb);
         AUDIO_SUPPRESSED.set(false);
         em.state_gb = Some(gcore);
@@ -2205,7 +2206,6 @@ pub fn rollback_load_state(em: &mut Em, player: i32, data: Option<&[u8]>) -> i32
         return 0;
     }
     if let Some(rb) = em.state_gb_rollback.as_mut() {
-        gb::enable_deterministic_gb_rtc(em.rb_epoch); // frozen shared clock before the load
         return if rb.link.cores[player as usize].load_state_bytes(image) { 1 } else { 0 };
     }
     let Some(rb) = em.state_rollback.as_mut() else { return 0 };

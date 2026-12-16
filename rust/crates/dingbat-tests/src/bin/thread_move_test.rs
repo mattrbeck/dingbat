@@ -167,15 +167,14 @@ fn host_settings() {
     println!("host settings set here, read on another thread");
     set_unix_now_override(Some(1_234_567_890));
     set_local_zone_offset_hook(Some(zone_hook));
-    gb::enable_deterministic_gb_rtc(1_111_111_111);
+    let cart = gb::Mbc { rtc_frozen_at: Some(1_111_111_111), ..Default::default() };
     let (now, zone, gb_now) =
-        std::thread::spawn(|| (unix_now(), local_zone_offset(10), gb::gb_rtc_now())).join().unwrap();
+        std::thread::spawn(move || (unix_now(), local_zone_offset(10), cart.rtc_now())).join().unwrap();
     check(now == 1_234_567_890, "the pinned clock");
     check(zone == 3600, "the time zone hook");
-    check(gb_now == 1_111_111_111, "the GB netplay clock");
+    check(gb_now == 1_111_111_111, "a cartridge's frozen clock goes with it");
     set_unix_now_override(None);
     set_local_zone_offset_hook(None);
-    gb::GB_RTC_NOW_OVERRIDE.set(-1);
 }
 
 // ---- the rewind ring off the emulation thread

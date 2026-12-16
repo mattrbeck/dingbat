@@ -53,6 +53,11 @@ pub extern "C" fn dbw_load_gb(model: u32, unix_secs: f64) -> u32 {
         let Ok(mut g) = gb::new_gb_from_bytes(rom, None, true, false, model == 2, model == 1) else {
             return 0;
         };
+        if let Some(t) = FROZEN_RTC.get()
+            && g.freeze_rtc(t).is_err()
+        {
+            return 0;
+        }
         g.post_init();
         p.gb = Some(g);
         p.gba = None;
@@ -350,6 +355,5 @@ pub extern "C" fn dbw_state_hash() -> u32 {
 /// loading; a page that wants a live clock never calls it.
 #[unsafe(no_mangle)]
 pub extern "C" fn dbw_freeze_rtc(unix_secs: f64) {
-    gb::enable_deterministic_gb_rtc(unix_secs as i64);
     FROZEN_RTC.set(Some(unix_secs as i64));
 }

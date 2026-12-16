@@ -149,6 +149,10 @@ pub struct Mbc {
     pub flat_rom: bool,
     pub rom_lo_base: usize,
     pub rom_hi_base: usize,
+    /// The cartridge clock stopped at this unix second (netplay: both peers
+    /// read one clock; `Gb::freeze_rtc`); None runs it on the host's clock.
+    /// Not saved: it goes with the machine.
+    pub rtc_frozen_at: Option<i64>,
     pub kind: MbcKind,
 }
 

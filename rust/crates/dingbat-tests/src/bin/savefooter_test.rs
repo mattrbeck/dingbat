@@ -38,7 +38,9 @@ fn make_rom(dir: &str, name: &str, cart_type: u8) -> String {
 }
 
 fn boot(rom_path: &str) -> Box<Gb> {
-    new_gb("", rom_path, true, false, false, false).unwrap()
+    let mut g = new_gb("", rom_path, true, false, false, false).unwrap();
+    g.freeze_rtc(NOW).unwrap();
+    g
 }
 
 fn add_u32(s: &mut Vec<u8>, v: u32) {
@@ -86,8 +88,6 @@ fn main() {
     let dir = create_temp_dir("dingbat_savefooter_");
 
     println!("=== MBC3 RTC footer ===");
-
-    enable_deterministic_gb_rtc(NOW);
 
     {
         // dingbat's own save -> load round-trips exactly (48-byte footer)

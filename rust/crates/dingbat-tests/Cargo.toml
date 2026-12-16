@@ -15,6 +15,9 @@ dingbat-applepack = { path = "../dingbat-applepack" }
 miniz_oxide = "0.8"
 sha1_smol = "1"
 dingbat-ios = { path = "../dingbat-ios", features = ["test_harness"] }
+# web_api_test: the web front end's Rust half, built for the desk.
+dingbat-em = { path = "../dingbat-em" }
+dingbat-em-nds = { path = "../dingbat-em-nds" }
 # fuzz.rs's zip target: game_load's zip reader. Without its default features
 # the desktop crate is headless (no SDL, no ImGui, nothing built by build.rs).
 dingbat-desktop = { path = "../dingbat-desktop", default-features = false }

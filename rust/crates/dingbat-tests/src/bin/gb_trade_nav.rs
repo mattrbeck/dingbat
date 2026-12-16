@@ -14,8 +14,8 @@ fn write_ppm(path: &Path, buf: &[u16]) {
     std::fs::write(path, image::ppm(GB_WIDTH as usize, GB_HEIGHT as usize, buf, image::bgr555_rgb)).expect("open");
 }
 fn make_gb(rom: &str) -> Box<Gb> {
-    enable_deterministic_gb_rtc(1_700_000_000);
     let mut result = new_gb("", rom, true, false, false, false).expect("new_gb");
+    result.freeze_rtc(1_700_000_000).expect("freeze_rtc");
     result.post_init();
     result
 }

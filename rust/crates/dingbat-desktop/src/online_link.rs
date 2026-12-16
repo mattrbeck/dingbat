@@ -401,7 +401,8 @@ pub trait OnlineHost {
     fn capture(&mut self) -> (String, Vec<u8>);
     /// `Err(msg)`: the build failed with a message; `Ok(None)`: no core.
     fn make_gba(&mut self, rom: &str) -> Result<Option<Box<Gba>>, String>;
-    fn make_gb(&mut self, rom: &str) -> Result<Option<Box<Gb>>, String>;
+    /// The cartridge clock stopped at `rtc_epoch` (Gb::freeze_rtc).
+    fn make_gb(&mut self, rom: &str, rtc_epoch: i64) -> Result<Option<Box<Gb>>, String>;
     /// the cores run: present the local one
     fn started(&mut self);
     /// the session is over: take back the solo core
@@ -1827,10 +1828,9 @@ fn build_cores(h: &mut dyn OnlineHost, rom0: &str, rom1: &str, local: isize, epo
     h.ol().rb_local = local;
     let r: Result<(), String> = 'try_: {
         if GB_ROM_EXTS.contains(&split_ext(rom0).to_ascii_lowercase().as_str()) {
-            gb::enable_deterministic_gb_rtc(epoch); // applies to the cart and state loads
             let mut cores: Vec<Box<Gb>> = Vec::new();
             for p in [rom0, rom1] {
-                let c = match h.make_gb(p) {
+                let c = match h.make_gb(p, epoch) {
                     Ok(c) => c,
                     Err(e) => break 'try_ Err(e),
                 };
@@ -1876,7 +1876,6 @@ fn build_cores(h: &mut dyn OnlineHost, rom0: &str, rom1: &str, local: isize, epo
         unmute(ol);
         ol.rb_gba = None;
         ol.rb_gb = None;
-        gb::GB_RTC_NOW_OVERRIDE.set(-1);
         return false;
     }
     true
@@ -1885,7 +1884,6 @@ fn build_cores(h: &mut dyn OnlineHost, rom0: &str, rom1: &str, local: isize, epo
 fn load_core_state(ol: &mut OnlineLink, player: isize, image: &[u8], epoch: i64) -> bool {
     let mut result = false;
     if let Some(r) = ol.rb_gb.as_mut() {
-        gb::enable_deterministic_gb_rtc(epoch);
         result = r.link.cores[player as usize].load_state_bytes(image);
     } else if let Some(r) = ol.rb_gba.as_mut() {
         let core = &mut r.link.cores[player as usize];
@@ -1910,7 +1908,6 @@ fn drop_cores(ol: &mut OnlineLink) {
         for c in r.link.cores.iter_mut() {
             c.cartridge.mbc_save();
         }
-        gb::GB_RTC_NOW_OVERRIDE.set(-1);
     }
     ol.rb_gba = None;
     ol.rb_gb = None;
@@ -1935,7 +1932,7 @@ pub fn take_solo(ol: &mut OnlineLink) -> (Option<Box<Gba>>, Option<Box<Gb>>) {
         {
             let c = &mut r.link.cores[local];
             c.cartridge.mbc_save();
-            gb::GB_RTC_NOW_OVERRIDE.set(-1);
+            c.thaw_rtc();
             c.set_serial_driver(gb::GbSerialDriver::default());
         }
         result.1 = Some(r.link.cores.remove(local));
@@ -2791,12 +2788,8 @@ fn resync_apply(h: &mut dyn OnlineHost, rb: &RbRef, rs: &ResyncRef, s: &SessionR
     if !ok {
         let ol = h.ol();
         unmute(ol);
-        let had_old_gb = old_gb.is_some();
         ol.rb_gba = old_gba;
         ol.rb_gb = old_gb;
-        if had_old_gb {
-            gb::enable_deterministic_gb_rtc(epoch as i64);
-        }
         peer_gone(h, "Couldn't re-sync with your friend");
         return;
     }

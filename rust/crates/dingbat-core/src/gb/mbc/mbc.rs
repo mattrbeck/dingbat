@@ -180,6 +180,7 @@ fn new_mbc(rom: Vec<u8>, ram: Vec<u8>, sav_path: &str, has_battery: bool, kind: 
         flat_rom: false,
         rom_lo_base: 0,
         rom_hi_base: 0,
+        rtc_frozen_at: None,
         kind,
     }
 }
@@ -321,7 +322,7 @@ pub fn load_cartridge_bytes(raw: Vec<u8>, rom_path: &str) -> std::io::Result<Mbc
         }
         0xFE => {
             // HuC3 clock: with no .sav it starts at zero, stamped with host time.
-            let c = Huc3 { rom_bank_num: 1, last_second: gb_rtc_now(), ..Default::default() };
+            let c = Huc3 { rom_bank_num: 1, last_second: unix_now(), ..Default::default() };
             cart = new_mbc(rom, vec![0u8; ram_sz], &sav_path, has_battery, MbcKind::Huc3(c));
         }
         0xFF => {

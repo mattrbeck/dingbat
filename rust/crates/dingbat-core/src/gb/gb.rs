@@ -319,23 +319,54 @@ impl Mbc {
 pub const RTC_SECOND_CYCLES: isize = 4194304;
 pub const MINUTES_PER_DAY: isize = 60 * 24;
 
-/// Deterministic-RTC override for netplay: >= 0 freezes the clock at that
-/// unix second; -1 = real, free-running clock. Process-wide.
-pub static GB_RTC_NOW_OVERRIDE: crate::common::host::SharedI64 = crate::common::host::SharedI64::new(-1);
+impl Mbc {
+    /// The cartridge clock's now, in unix seconds.
+    #[inline]
+    pub fn rtc_now(&self) -> i64 {
+        self.rtc_frozen_at.unwrap_or_else(unix_now)
+    }
 
-pub fn enable_deterministic_gb_rtc(epoch: i64) {
-    GB_RTC_NOW_OVERRIDE.set(epoch);
+    #[inline]
+    pub fn rtc_frozen(&self) -> bool {
+        self.rtc_frozen_at.is_some()
+    }
 }
 
-#[inline]
-pub fn gb_rtc_now() -> i64 {
-    let o = GB_RTC_NOW_OVERRIDE.get();
-    if o >= 0 { o } else { unix_now() }
-}
+impl Gb {
+    /// Stops the cartridge clock at unix second `epoch`. Between `new_gb` and
+    /// `post_init`: the reads of the clock a load makes (the battery file's
+    /// catch-up, the start of a clock with no file) are made again at `epoch`.
+    pub fn freeze_rtc(&mut self, epoch: i64) -> std::io::Result<()> {
+        let c = &mut self.cartridge;
+        c.rtc_frozen_at = Some(epoch);
+        match c.kind {
+            MbcKind::Tama5(_) => c.tama5_seed_clock(),
+            MbcKind::Huc3(_) => c.huc3().last_second = epoch,
+            _ => {}
+        }
+        c.mbc_load()
+    }
 
-#[inline]
-pub fn gb_rtc_frozen() -> bool {
-    GB_RTC_NOW_OVERRIDE.get() >= 0
+    /// The cartridge clock back on the host's clock, running on from where
+    /// it stands.
+    pub fn thaw_rtc(&mut self) {
+        if self.cartridge.rtc_frozen_at.take().is_some() {
+            self.rtc_start();
+        }
+    }
+
+    /// The cartridge clock's first tick (none while frozen).
+    pub fn rtc_start(&mut self) {
+        if matches!(self.cartridge.kind, MbcKind::Mbc3(_)) {
+            if self.cartridge.mbc3_ref().has_rtc && !self.cartridge.rtc_halted() {
+                self.rtc_schedule_full();
+            }
+        } else if matches!(self.cartridge.kind, MbcKind::Huc3(_)) {
+            self.huc3_rtc_schedule();
+        } else if matches!(self.cartridge.kind, MbcKind::Tama5(_)) {
+            self.tama5_rtc_schedule();
+        }
+    }
 }
 
 impl Mbc {
@@ -346,7 +377,7 @@ impl Mbc {
 
 impl Gb {
     pub fn rtc_schedule_full(&mut self) {
-        if gb_rtc_frozen() {
+        if self.cartridge.rtc_frozen() {
             return;
         }
         self.scheduler.clear(EventType::RtcSecond);
@@ -401,7 +432,7 @@ impl Mbc {
 
 impl Gb {
     pub fn rtc_tick(&mut self) {
-        if gb_rtc_frozen() {
+        if self.cartridge.rtc_frozen() {
             return;
         }
         self.scheduler.schedule_gb(RTC_SECOND_CYCLES, EventType::RtcSecond);
@@ -447,7 +478,7 @@ impl Mbc {
         for i in 0..5 {
             add_u32(&mut result, cart.rtc_latched[i] as u32);
         }
-        let ts = gb_rtc_now() as u64;
+        let ts = self.rtc_now() as u64;
         for i in 0..8 {
             result.push(((ts >> (8 * i)) & 0xFF) as u8);
         }
@@ -488,7 +519,7 @@ impl Mbc {
             ts |= (get_u32(data, base + 44) as i64) << 32;
         }
         if ts >= 946684800 {
-            self.rtc_catch_up(gb_rtc_now() - ts);
+            self.rtc_catch_up(self.rtc_now() - ts);
         }
     }
 }
@@ -541,7 +572,7 @@ impl Mbc {
 
 impl Gb {
     pub fn huc3_rtc_schedule(&mut self) {
-        if gb_rtc_frozen() {
+        if self.cartridge.rtc_frozen() {
             return;
         }
         self.scheduler.clear(EventType::RtcSecond);
@@ -549,7 +580,7 @@ impl Gb {
     }
 
     pub fn huc3_rtc_tick(&mut self) {
-        if gb_rtc_frozen() {
+        if self.cartridge.rtc_frozen() {
             return;
         }
         self.scheduler.schedule_gb(RTC_SECOND_CYCLES, EventType::RtcSecond);
@@ -597,7 +628,7 @@ impl Mbc {
             }
             c.last_second = ts;
         }
-        let now = gb_rtc_now();
+        let now = self.rtc_now();
         if ts > now {
             self.huc3().last_second = now;
         } else {
@@ -747,7 +778,8 @@ impl Mbc {
     // netplay peers the same answer.
     pub fn tama5_seed_clock(&mut self) {
         // Calendar seconds are unix seconds read as UTC.
-        let now = crate::common::calendar::from_calendar_seconds(gb_rtc_now());
+        let now_s = self.rtc_now();
+        let now = crate::common::calendar::from_calendar_seconds(now_s);
         self.tama5().rtc_pages[1][0x0A] = 1;
         self.tama5_set_hour24(now.hour);
         self.tama5_set_minutes(now.minute);
@@ -763,13 +795,13 @@ impl Mbc {
         c.rtc_pages[0][0x0B] = ((now.year % 100) % 10) as u8;
         c.rtc_pages[0][0x0C] = ((now.year % 100) / 10) as u8;
         c.rtc_pages[1][0x0B] = (now.year % 4) as u8;
-        c.last_second = gb_rtc_now();
+        c.last_second = now_s;
     }
 }
 
 impl Gb {
     pub fn tama5_rtc_schedule(&mut self) {
-        if gb_rtc_frozen() {
+        if self.cartridge.rtc_frozen() {
             return;
         }
         self.scheduler.clear(EventType::RtcSecond);
@@ -777,7 +809,7 @@ impl Gb {
     }
 
     pub fn tama5_rtc_tick(&mut self) {
-        if gb_rtc_frozen() {
+        if self.cartridge.rtc_frozen() {
             return;
         }
         self.scheduler.schedule_gb(RTC_SECOND_CYCLES, EventType::RtcSecond);
@@ -849,7 +881,7 @@ impl Mbc {
         for i in 0..8 {
             ts |= (data[base + 32 + i] as i64) << (8 * i);
         }
-        let now = gb_rtc_now();
+        let now = self.rtc_now();
         if ts <= 0 || ts > now {
             self.tama5().last_second = now;
         } else {
@@ -1317,15 +1349,7 @@ impl Gb {
             }
             self.sgb_attach();
         }
-        if matches!(self.cartridge.kind, MbcKind::Mbc3(_)) {
-            if self.cartridge.mbc3_ref().has_rtc && !self.cartridge.rtc_halted() {
-                self.rtc_schedule_full();
-            }
-        } else if matches!(self.cartridge.kind, MbcKind::Huc3(_)) {
-            self.huc3_rtc_schedule();
-        } else if matches!(self.cartridge.kind, MbcKind::Tama5(_)) {
-            self.tama5_rtc_schedule();
-        }
+        self.rtc_start();
         self.handle_saves();
         if (self.bootrom_path.is_empty() && !bytes_bootrom_mapped) || !self.run_bios {
             self.gb_skip_boot();

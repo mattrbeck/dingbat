@@ -67,7 +67,6 @@ pub fn run(args: &[String]) -> i32 {
         }
     }
     let mut chains = crate::chain::Chains::new(every, Some("DINGBAT_GB_AUDIO_DUMP"));
-    enable_deterministic_gb_rtc(1_700_000_000);
     let mut gb = match new_gb("", &rom, true, false, force_cgb, force_dmg) {
         Ok(gb) => gb,
         Err(e) => {
@@ -75,6 +74,10 @@ pub fn run(args: &[String]) -> i32 {
             return 1;
         }
     };
+    if let Err(e) = gb.freeze_rtc(1_700_000_000) {
+        eprintln!("cannot load {rom}: {e}");
+        return 1;
+    }
     gb.post_init();
     gb.cartridge.sav_path = String::new();
     gb.trace_hook = Some(trace_hook);

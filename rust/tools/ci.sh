@@ -65,6 +65,7 @@ suite/state_soak_test
 suite/silent_audio_test
 suite/state_hygiene_test
 suite/ios_api_test
+suite/web_api_test
 suite/lcdresponse_test
 suite/savefooter_test
 suite/mbc3_test

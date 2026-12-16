@@ -920,6 +920,7 @@ walk_struct!(gb::Mbc {
     walk flat_rom,
     walk rom_lo_base,
     walk rom_hi_base,
+    skip rtc_frozen_at, // the host's, not the state's
     skip kind, // the subtype's own fields; the common ones are walked
 });
 walk_struct!(gba::Gba {

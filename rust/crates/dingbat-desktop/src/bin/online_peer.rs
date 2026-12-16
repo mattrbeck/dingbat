@@ -105,8 +105,9 @@ impl OnlineHost for Peer {
         result.post_init().map_err(|e| e.to_string())?;
         Ok(Some(result))
     }
-    fn make_gb(&mut self, r: &str) -> Result<Option<Box<Gb>>, String> {
+    fn make_gb(&mut self, r: &str, rtc_epoch: i64) -> Result<Option<Box<Gb>>, String> {
         let mut result = gb::new_gb("", r, true, false, false, false).map_err(|e| e.to_string())?;
+        result.freeze_rtc(rtc_epoch).map_err(|e| e.to_string())?;
         result.post_init();
         Ok(Some(result))
     }

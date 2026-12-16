@@ -111,6 +111,8 @@ dependencies = [
  "dingbat-applepack",
  "dingbat-core",
  "dingbat-desktop",
+ "dingbat-em",
+ "dingbat-em-nds",
  "dingbat-ios",
  "dingbat-util",
  "miniz_oxide",

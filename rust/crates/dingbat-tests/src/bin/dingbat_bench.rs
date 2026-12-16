@@ -520,17 +520,20 @@ fn main_gba(rom_path: &str, frames: isize, warmup: isize, script: &[InputEvent])
 
 fn main_gb(rom_path: &str, frames: isize, warmup: isize, script: &[InputEvent]) {
     let test_out = TestOutput::default();
-    // DINGBAT_BENCH_RTC_EPOCH freezes an MBC3/HuC3/TAMA5 clock, as on the GBA
-    // path, so a cartridge clock cannot make two runs differ.
-    if get_env("DINGBAT_BENCH_RTC_EPOCH", "").len() > 0 {
-        gb::enable_deterministic_gb_rtc(int_arg(&get_env("DINGBAT_BENCH_RTC_EPOCH", "")) as i64);
-    }
     // DINGBAT_BENCH_GB_DMG=1 runs a CGB-flagged cart on DMG hardware (a
     // dual-mode cart as a DMG would run it).
     let mut emu = match gb::new_gb("", rom_path, true, false, false, get_env("DINGBAT_BENCH_GB_DMG", "") == "1") {
         Ok(e) => e,
         Err(e) => unhandled(&e.to_string(), "IOError"),
     };
+    // DINGBAT_BENCH_RTC_EPOCH freezes an MBC3/HuC3/TAMA5 clock, as on the GBA
+    // path, so a cartridge clock cannot make two runs differ.
+    if get_env("DINGBAT_BENCH_RTC_EPOCH", "").len() > 0 {
+        let epoch = int_arg(&get_env("DINGBAT_BENCH_RTC_EPOCH", "")) as i64;
+        if let Err(e) = emu.freeze_rtc(epoch) {
+            unhandled(&e.to_string(), "IOError");
+        }
+    }
     emu.test_output = Some(Box::new(test_out));
     // DINGBAT_BENCH_SGB=1 plugs an SGB-flagged cart into the adapter (the
     // web's "Super Game Boy mode"); the cart header still decides.

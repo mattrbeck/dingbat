@@ -186,8 +186,8 @@ fn main() {
         g.storage.save_path = String::new();
         bench(g, frames, warmup);
     } else {
-        gb::enable_deterministic_gb_rtc(1_700_000_000);
         let mut g = gb::new_gb("", rom, true, false, false, false).expect("new_gb");
+        g.freeze_rtc(1_700_000_000).expect("freeze_rtc");
         g.post_init();
         g.cartridge.sav_path = String::new();
         bench(g, frames, warmup);

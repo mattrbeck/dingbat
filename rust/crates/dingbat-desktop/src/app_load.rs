@@ -471,6 +471,7 @@ pub fn load_rom(app: &mut App, path: &str, keep_ds: bool) {
                 run_bios: boot.run_bios,
                 use_hle: boot.use_hle,
                 hle_after_bios: boot.hle_after_bios,
+                gb_rtc_frozen_at: None,
             },
         );
         if built.error.len() > 0 {

@@ -84,6 +84,7 @@ pub fn online_core_options(app: &mut App) -> CoreOptions {
         run_bios: boot.run_bios,
         use_hle: boot.use_hle,
         hle_after_bios: boot.hle_after_bios,
+        gb_rtc_frozen_at: None,
     }
 }
 
@@ -315,8 +316,8 @@ impl OnlineHost for App {
         Ok(built.gba)
     }
 
-    fn make_gb(&mut self, rom: &str) -> Result<Option<Box<Gb>>, String> {
-        let opts = online_core_options(self);
+    fn make_gb(&mut self, rom: &str, rtc_epoch: i64) -> Result<Option<Box<Gb>>, String> {
+        let opts = CoreOptions { gb_rtc_frozen_at: Some(rtc_epoch), ..online_core_options(self) };
         Ok(build_core(rom, &opts).gb)
     }
 

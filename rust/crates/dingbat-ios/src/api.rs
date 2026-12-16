@@ -1435,7 +1435,6 @@ pub fn dingbat_unload(st: &mut State, flush: i32) {
         } else {
             st.cores.rb_gba = None;
             st.cores.rb_gb = None;
-            gb::GB_RTC_NOW_OVERRIDE.set(-1);
         }
     }
     if lk_active(st) {
@@ -3624,7 +3623,6 @@ pub fn dingbat_rollback_init(
         Err(_) => {
             st.cores.rb_gba = None;
             st.cores.rb_gb = None;
-            gb::GB_RTC_NOW_OVERRIDE.set(-1);
             return 0;
         }
     }
@@ -3641,13 +3639,13 @@ fn rollback_init_try(st: &mut State) -> Res<bool> {
         // only when one is installed.
         let bootrom =
             if !st.bios_path.is_empty() && file_exists(&st.bios_path) { st.bios_path.clone() } else { String::new() };
-        gb::enable_deterministic_gb_rtc(st.rb_epoch); // applies to the cart and state loads
         let mut cores: Vec<Box<Gb>> = Vec::new();
         for path in st.rb_rom_paths.iter() {
             if !file_exists(path) {
                 return Ok(false);
             }
             let mut core = gb::new_gb(&bootrom, path, false, !bootrom.is_empty(), false, false).map_err(io)?;
+            core.freeze_rtc(st.rb_epoch).map_err(io)?;
             core.post_init();
             cores.push(core);
         }
@@ -3693,7 +3691,6 @@ pub fn dingbat_rollback_load_state(st: &mut State, player: i32, data: Option<&[u
     let mut ok = false;
     let epoch = st.rb_epoch;
     if let Some(rb) = st.cores.rb_gb.as_deref_mut() {
-        gb::enable_deterministic_gb_rtc(epoch);
         ok = rb.link.cores[player as usize].load_state_bytes(image);
     } else if let Some(rb) = st.cores.rb_gba.as_deref_mut() {
         let core = &mut rb.link.cores[player as usize];
@@ -3790,7 +3787,6 @@ fn rollback_exit_settled(st: &mut State) {
             core.cartridge.mbc_save();
         }
         st.cores.rb_gb = None;
-        gb::GB_RTC_NOW_OVERRIDE.set(-1);
     } else {
         return;
     }
@@ -3812,8 +3808,8 @@ fn rollback_exit_to_single_settled(st: &mut State) -> i32 {
     if let Some(mut rb) = st.cores.rb_gb.take() {
         let mut core = rb.link.cores.swap_remove(local);
         core.cartridge.mbc_save();
+        core.thaw_rtc();
         drop(rb);
-        gb::GB_RTC_NOW_OVERRIDE.set(-1);
         st.state_kind = ekGB;
         core.set_serial_driver(gb::GbSerialDriver {
             kind: gb::GbSerialDriverKind::Printer(gb::GbPrinterDriver { printer: gb::GbPrinter::default() }),
