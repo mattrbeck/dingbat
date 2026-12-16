@@ -41,6 +41,7 @@ use dingbat_core::common::audio_out::{
 };
 use dingbat_core::common::cheats;
 use dingbat_core::common::clip::ClipRing;
+use dingbat_core::common::picture::{self, GlowSource};
 use dingbat_core::common::scrub::{self, DsMachine, Scrub};
 use dingbat_core::common::input::Input;
 use dingbat_core::common::lcd_response::{self, LcdResponse};
@@ -457,57 +458,10 @@ fn change_file_ext(path: &str, ext: &str) -> String {
     format!("{}.{}", &path[..path.len() - e.len()], ext)
 }
 
-// LCD color correction as BGR555 -> RGBA8888 tables, one per panel (the same
-// models as dingbat-em's build_color_luts and the Metal shader):
-//  - GBA: linearize with gamma 4.0, mix channels, re-gamma with 2.2.
-//  - GB/GBC: Pokefan531's "GBC-Color": gamma 2.2, luminance 0.94, matrix.
-// Only the low-rate consumers (thumbnails, ambient glow) read these; the
-// present path corrects in the shader.
+/// The colour tables only the low-rate consumers read (thumbnails, ambient
+/// glow); the present path corrects in the shader.
 fn build_color_luts(st: &mut State, correct: bool) {
-    for i in 0..0x8000usize {
-        let r5 = (i & 0x1F) as f64 / 31.0;
-        let g5 = ((i >> 5) & 0x1F) as f64 / 31.0;
-        let b5 = ((i >> 10) & 0x1F) as f64 / 31.0;
-        let mut gba = [0u32; 3];
-        let mut gbc = [0u32; 3];
-        if correct {
-            {
-                let r = r5.powf(4.0);
-                let g = g5.powf(4.0);
-                let b = b5.powf(4.0);
-                let mixed = [
-                    (0.0 * b + 50.0 * g + 240.0 * r) / 255.0,
-                    (30.0 * b + 230.0 * g + 10.0 * r) / 255.0,
-                    (220.0 * b + 10.0 * g + 50.0 * r) / 255.0,
-                ];
-                for c in 0..=2 {
-                    gba[c] = f64::min(255.0, (mixed[c].powf(1.0 / 2.2) * 255.0).round()) as u32;
-                }
-            }
-            {
-                const lum: f64 = 0.94;
-                let r = r5.powf(2.2) * lum;
-                let g = g5.powf(2.2) * lum;
-                let b = b5.powf(2.2) * lum;
-                let mixed = [
-                    0.82 * r + 0.240 * g - 0.060 * b,
-                    0.125 * r + 0.665 * g + 0.210 * b,
-                    0.195 * r + 0.075 * g + 0.730 * b,
-                ];
-                for c in 0..=2 {
-                    gbc[c] = f64::min(255.0, (f64::max(0.0, f64::min(1.0, mixed[c])).powf(1.0 / 2.2) * 255.0).round())
-                        as u32;
-                }
-            }
-        } else {
-            for (dst, v) in [(0usize, r5), (1, g5), (2, b5)] {
-                gba[dst] = (v * 255.0).round() as u32;
-                gbc[dst] = gba[dst];
-            }
-        }
-        st.color_lut_gba[i] = 0xFF000000u32 | (gba[2] << 16) | (gba[1] << 8) | gba[0];
-        st.color_lut_gbc[i] = 0xFF000000u32 | (gbc[2] << 16) | (gbc[1] << 8) | gbc[0];
-    }
+    picture::build_color_luts(&mut st.color_lut_gba, &mut st.color_lut_gbc, correct);
 }
 
 /// Must be called once before any other API; safe to call again (later
@@ -1400,13 +1354,7 @@ pub fn dingbat_framebuffer_rgba(st: &mut State) -> *const u32 {
         }
         return rgba_buffer.as_ptr();
     }
-    let lut = if kind == ekGB { &color_lut_gbc[..] } else { &color_lut_gba[..] };
-    if rgba_buffer.len() != n {
-        rgba_buffer.resize(n, 0);
-    }
-    for i in 0..n {
-        rgba_buffer[i] = lut[(fb[i] & 0x7FFF) as usize];
-    }
+    picture::lut_to_rgba(rgba_buffer, &fb[..n], if kind == ekGB { color_lut_gbc } else { color_lut_gba });
     rgba_buffer.as_ptr()
 }
 
@@ -1789,17 +1737,7 @@ pub fn dingbat_sgb_backdrop(st: &mut State) -> i32 {
     }
 }
 
-// --- Ambient-glow sampler (dingbat-em's wasm_glow_sample) ---
-
-/// Straight 5->8 bit: border art and the backdrop are SNES output and the
-/// shader does not correct them either.
-#[inline(always)]
-fn unpack(v: u16) -> u32 {
-    let r = (v & 0x1F) as u32;
-    let g = ((v >> 5) & 0x1F) as u32;
-    let b = ((v >> 10) & 0x1F) as u32;
-    0xFF000000u32 | ((b * 255 / 31) << 16) | ((g * 255 / 31) << 8) | (r * 255 / 31)
-}
+// --- Ambient-glow sampler ---
 
 /// Point-sample the composited picture into a gw x gh RGBA8888 buffer (R
 /// first in memory). One sample per cell.
@@ -1820,12 +1758,12 @@ pub fn dingbat_glow_sample(
         return core::ptr::null();
     }
     let (gw, gh) = (gw as isize, gh as isize);
-    if st.glow_buffer.len() as isize != gw * gh {
-        st.glow_buffer.resize((gw * gh) as usize, 0);
-    }
     if st.state_kind == ekNDS {
         // The 256x384 composite, straight 5->8 bit (no panel model, no shades).
         let State { nds_composite, glow_buffer, .. } = &mut *st;
+        if glow_buffer.len() as isize != gw * gh {
+            glow_buffer.resize((gw * gh) as usize, 0);
+        }
         let fb = &nds_composite[..];
         for y in 0..gh {
             let oy = ((2 * y + 1) * NDS_H) / (2 * gh);
@@ -1837,50 +1775,25 @@ pub fn dingbat_glow_sample(
         }
         return glow_buffer.as_ptr();
     }
-    let is_gb = st.state_kind == ekGB;
-    let game_w = if is_gb { GB_W } else { GBA_W };
-    let game_h = if is_gb { GB_H } else { GBA_H };
     let border = dingbat_sgb_border(st) != 0;
-    let out_w = if border { gb::SGB_BORDER_W as isize } else { game_w };
-    let out_h = if border { gb::SGB_BORDER_H as isize } else { game_h };
-    let off_x = if border { (gb::SGB_BORDER_W as isize - GB_W) / 2 } else { 0 };
-    let off_y = if border { (gb::SGB_BORDER_H as isize - GB_H) / 2 } else { 0 };
-    // the border is copied first: it and the framebuffer both belong to the
-    // GB core
-    let bp: Vec<u16> = if border { st.cores.gb_().sgb_border_ptr().to_vec() } else { Vec::new() };
-    let backdrop = if border { st.cores.gb_().sgb_backdrop() } else { 0u16 };
-    let State { state_kind, cores, nds_composite, glow_buffer, color_lut_gba, color_lut_gbc, .. } = &mut *st;
-    let lut = if is_gb { &color_lut_gbc[..] } else { &color_lut_gba[..] };
-    let fb = live_fb_of(*state_kind, cores, nds_composite).unwrap();
-    for y in 0..gh {
-        let oy = ((2 * y + 1) * out_h) / (2 * gh);
-        for x in 0..gw {
-            let ox = ((2 * x + 1) * out_w) / (2 * gw);
-            let px: u32;
-            if border && (bp[(oy * gb::SGB_BORDER_W as isize + ox) as usize] & 0x8000u16) != 0 {
-                px = unpack(bp[(oy * gb::SGB_BORDER_W as isize + ox) as usize] & 0x7FFFu16);
-            } else {
-                let gx = ox - off_x;
-                let gy = oy - off_y;
-                if gx >= 0 && gx < game_w && gy >= 0 && gy < game_h {
-                    let raw = fb[(gy * game_w + gx) as usize] & 0x7FFFu16;
-                    // A chosen shade palette is already display space, so it bypasses
-                    // the panel model here as in the shader.
-                    let shade = if remap != 0 { gb::dmg_shade(raw) } else { -1 };
-                    px = match shade {
-                        0 => p0,
-                        1 => p1,
-                        2 => p2,
-                        3 => p3,
-                        _ => lut[raw as usize],
-                    };
-                } else {
-                    px = unpack(backdrop);
-                }
-            }
-            glow_buffer[(y * gw + x) as usize] = px;
+    let shades = (remap != 0).then_some([p0, p1, p2, p3]);
+    let State { state_kind, cores, glow_buffer, color_lut_gba, color_lut_gbc, .. } = &mut *st;
+    let src = if *state_kind == ekGB {
+        let g = cores.gb_();
+        let sgb = g.sgb.as_ref();
+        GlowSource {
+            fb: &g.ppu.framebuffer,
+            w: GB_W,
+            h: GB_H,
+            lut: color_lut_gbc,
+            border: sgb.filter(|_| border).map(|b| (&b.border[..], b.pal[0])),
+            shades,
         }
-    }
+    } else {
+        let g = cores.gba_();
+        GlowSource { fb: &g.ppu.framebuffer, w: GBA_W, h: GBA_H, lut: color_lut_gba, border: None, shades }
+    };
+    picture::glow_sample(glow_buffer, gw, gh, &src);
     glow_buffer.as_ptr()
 }
 

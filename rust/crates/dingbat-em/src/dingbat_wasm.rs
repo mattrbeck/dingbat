@@ -35,6 +35,7 @@ use dingbat_core::common::serialize::{
 };
 use dingbat_core::common::web_audio::{AUDIO_BUFFER, AUDIO_SUPPRESSED, SLOWMO_STRETCH};
 use dingbat_core::common::clip::ClipRing;
+use dingbat_core::common::picture::{self, GlowSource};
 use dingbat_core::common::scrub::{self, Scrub};
 use dingbat_core::solo::Solo;
 use dingbat_core::gb::{self, Gb, GbLink, GbPrinter, GbRollbackSession};
@@ -275,69 +276,8 @@ fn state_printer(em: &mut Em) -> Option<&mut GbPrinter> {
     }
 }
 
-// LCD color correction as BGR555 -> RGBA8888 tables, one per panel:
-//  - GBA: the desktop game shader's model (linearize with gamma 4.0, mix
-//    channels, re-gamma with 2.2).
-//  - GB/GBC: Pokefan531's "GBC-Color" model (libretro): gamma 2.2, luminance
-//    0.94, channel-mix matrix, re-gamma.
-
-/// Float min and max by plain comparison (`if a <= b { a } else { b }`),
-/// not f64::min's NaN handling.
-#[inline]
-fn fmin(a: f64, b: f64) -> f64 {
-    if a <= b { a } else { b }
-}
-#[inline]
-fn fmax(a: f64, b: f64) -> f64 {
-    if b <= a { a } else { b }
-}
-
 pub fn build_color_luts(em: &mut Em, correct: bool) {
-    for i in 0..0x8000usize {
-        let r5 = (i & 0x1F) as f64 / 31.0;
-        let g5 = ((i >> 5) & 0x1F) as f64 / 31.0;
-        let b5 = ((i >> 10) & 0x1F) as f64 / 31.0;
-        let mut gba = [0u32; 3];
-        let mut gbc = [0u32; 3];
-        if correct {
-            {
-                // GBA (AGB panel)
-                let r = r5.powf(4.0);
-                let g = g5.powf(4.0);
-                let b = b5.powf(4.0);
-                let mixed = [
-                    (0.0 * b + 50.0 * g + 240.0 * r) / 255.0,
-                    (30.0 * b + 230.0 * g + 10.0 * r) / 255.0,
-                    (220.0 * b + 10.0 * g + 50.0 * r) / 255.0,
-                ];
-                for c in 0..=2 {
-                    gba[c] = fmin(255.0, (mixed[c].powf(1.0 / 2.2) * 255.0).round()) as u32;
-                }
-            }
-            {
-                // GB/GBC (CGB panel)
-                const lum: f64 = 0.94;
-                let r = r5.powf(2.2) * lum;
-                let g = g5.powf(2.2) * lum;
-                let b = b5.powf(2.2) * lum;
-                let mixed = [
-                    0.82 * r + 0.240 * g - 0.060 * b,
-                    0.125 * r + 0.665 * g + 0.210 * b,
-                    0.195 * r + 0.075 * g + 0.730 * b,
-                ];
-                for c in 0..=2 {
-                    gbc[c] = fmin(255.0, (fmax(0.0, fmin(1.0, mixed[c])).powf(1.0 / 2.2) * 255.0).round()) as u32;
-                }
-            }
-        } else {
-            for (dst, v) in [(0usize, r5), (1, g5), (2, b5)] {
-                gba[dst] = (v * 255.0).round() as u32;
-                gbc[dst] = gba[dst];
-            }
-        }
-        em.color_lut_gba[i] = 0xFF000000u32 | (gba[2] << 16) | (gba[1] << 8) | gba[0];
-        em.color_lut_gbc[i] = 0xFF000000u32 | (gbc[2] << 16) | (gbc[1] << 8) | gbc[0];
-    }
+    picture::build_color_luts(&mut em.color_lut_gba, &mut em.color_lut_gbc, correct);
 }
 
 pub fn wasm_color_lut_ptr(em: &mut Em) -> *const c_void {
@@ -580,16 +520,6 @@ pub fn wasm_panel_gbc(em: &mut Em) -> i32 {
 
 // --- Ambient-glow sampler ---
 
-/// Straight 5->8 bit: border art and the backdrop are SNES output and the
-/// shader does not correct them either.
-#[inline(always)]
-fn unpack(v: u16) -> u32 {
-    let r = (v & 0x1F) as u32;
-    let g = ((v >> 5) & 0x1F) as u32;
-    let b = ((v >> 10) & 0x1F) as u32;
-    0xFF000000u32 | ((b * 255 / 31) << 16) | ((g * 255 / 31) << 8) | (r * 255 / 31)
-}
-
 pub fn wasm_glow_sample(
     em: &mut Em,
     gw: i32,
@@ -603,91 +533,44 @@ pub fn wasm_glow_sample(
     if gw <= 0 || gh <= 0 {
         return core::ptr::null();
     }
-    let has_fb = match em.state_kind {
-        ekGBA => em.state_gba.is_some(),
-        ekGB => em.state_gb.is_some(),
-        ekNone => false,
-    };
-    if !has_fb {
-        return core::ptr::null();
-    }
-    let game_w = if em.state_kind == ekGB { GB_W } else { GBA_W };
-    let game_h = if em.state_kind == ekGB { GB_H } else { GBA_H };
-
     let border = wasm_sgb_border(em) != 0;
-    let out_w = if border { gb::SGB_BORDER_W as isize } else { game_w };
-    let out_h = if border { gb::SGB_BORDER_H as isize } else { game_h };
-    let off_x = if border { (gb::SGB_BORDER_W as isize - GB_W) / 2 } else { 0 };
-    let off_y = if border { (gb::SGB_BORDER_H as isize - GB_H) / 2 } else { 0 };
-    let backdrop = if border { em.state_gb.as_mut().unwrap().sgb_backdrop() } else { 0u16 };
-    let (gw, gh) = (gw as isize, gh as isize);
-
-    if em.glow_buffer.len() as isize != gw * gh {
-        em.glow_buffer.resize((gw * gh) as usize, 0);
-    }
-    let is_gb = em.state_kind == ekGB;
-    let fb: &[u16] = if is_gb {
-        &em.state_gb.as_ref().unwrap().ppu.framebuffer
-    } else {
-        &em.state_gba.as_ref().unwrap().ppu.framebuffer
-    };
-    let lut: &[u32] = if is_gb { &em.color_lut_gbc } else { &em.color_lut_gba };
-    let bp: &[u16] = if border { &em.state_gb.as_ref().unwrap().sgb.as_ref().unwrap().border } else { &[] };
-    for y in 0..gh {
-        let oy = ((2 * y + 1) * out_h) / (2 * gh);
-        for x in 0..gw {
-            let ox = ((2 * x + 1) * out_w) / (2 * gw);
-            let px: u32;
-            if border && (bp[(oy * gb::SGB_BORDER_W as isize + ox) as usize] & 0x8000u16) != 0 {
-                px = unpack(bp[(oy * gb::SGB_BORDER_W as isize + ox) as usize] & 0x7FFFu16);
-            } else {
-                let gx = ox - off_x;
-                let gy = oy - off_y;
-                if gx >= 0 && gx < game_w && gy >= 0 && gy < game_h {
-                    let raw = fb[(gy * game_w + gx) as usize] & 0x7FFFu16;
-                    // A chosen shade palette is already display space, so it
-                    // bypasses the panel model here as in the shader.
-                    let shade = if remap != 0 { gb::dmg_shade(raw) } else { -1 };
-                    px = match shade {
-                        0 => p0,
-                        1 => p1,
-                        2 => p2,
-                        3 => p3,
-                        _ => lut[raw as usize],
-                    };
-                } else {
-                    px = unpack(backdrop);
-                }
+    let shades = (remap != 0).then_some([p0, p1, p2, p3]);
+    let src = match em.state_kind {
+        ekGB => {
+            let Some(g) = em.state_gb.as_deref() else { return core::ptr::null() };
+            let sgb = g.sgb.as_ref();
+            GlowSource {
+                fb: &g.ppu.framebuffer,
+                w: GB_W,
+                h: GB_H,
+                lut: &em.color_lut_gbc,
+                border: sgb.filter(|_| border).map(|b| (&b.border[..], b.pal[0])),
+                shades,
             }
-            em.glow_buffer[(y * gw + x) as usize] = px;
         }
-    }
+        ekGBA => {
+            let Some(g) = em.state_gba.as_deref() else { return core::ptr::null() };
+            GlowSource { fb: &g.ppu.framebuffer, w: GBA_W, h: GBA_H, lut: &em.color_lut_gba, border: None, shades }
+        }
+        ekNone => return core::ptr::null(),
+    };
+    picture::glow_sample(&mut em.glow_buffer, gw as isize, gh as isize, &src);
     em.glow_buffer.as_ptr() as *const c_void
 }
 
 pub fn wasm_fb_ptr(em: &mut Em) -> *const c_void {
-    let has_fb = match em.state_kind {
-        ekGBA => em.state_gba.is_some(),
-        ekGB => em.state_gb.is_some(),
-        ekNone => false,
+    let (fb, lut): (&[u16], &[u32]) = match em.state_kind {
+        ekGB => match em.state_gb.as_deref() {
+            Some(g) => (&g.ppu.framebuffer[..(GB_W * GB_H) as usize], &em.color_lut_gbc),
+            None => return core::ptr::null(),
+        },
+        ekGBA => match em.state_gba.as_deref() {
+            Some(g) => (&g.ppu.framebuffer[..(GBA_W * GBA_H) as usize], &em.color_lut_gba),
+            None => return core::ptr::null(),
+        },
+        ekNone => return core::ptr::null(),
     };
-    if !has_fb {
-        return core::ptr::null();
-    }
-    let pixels = if em.state_kind == ekGB { GB_W * GB_H } else { GBA_W * GBA_H };
-    if em.rgba_buffer.len() as isize != pixels {
-        em.rgba_buffer.resize(pixels as usize, 0);
-    }
-    let is_gb = em.state_kind == ekGB;
-    let fb: &[u16] = if is_gb {
-        &em.state_gb.as_ref().unwrap().ppu.framebuffer
-    } else {
-        &em.state_gba.as_ref().unwrap().ppu.framebuffer
-    };
-    let lut: &[u32] = if is_gb { &em.color_lut_gbc } else { &em.color_lut_gba };
-    for i in 0..pixels as usize {
-        em.rgba_buffer[i] = lut[(fb[i] & 0x7FFF) as usize];
-    }
+    picture::lut_to_rgba(&mut em.rgba_buffer, fb, lut);
     em.rgba_buffer.as_ptr() as *const c_void
 }
 

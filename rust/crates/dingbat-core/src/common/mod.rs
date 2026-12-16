@@ -10,6 +10,7 @@ pub mod input;
 pub mod lcd_response;
 pub mod linkproto;
 pub mod linksync;
+pub mod picture;
 pub mod psg;
 pub mod psg_channels;
 pub mod ram;

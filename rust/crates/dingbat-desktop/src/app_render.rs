@@ -1,44 +1,8 @@
 //! Screenshots, and rendering up to show_menu_bar.
 use super::*;
+use dingbat_core::common::picture;
 
 // ──────────────────────────── Screenshots ────────────────────────────
-
-/// BGR555 to 8-bit RGB. `correct` mirrors the present shader's colour
-/// correction (AGB model, or CGB with `gbc`) so the PNG matches the screen.
-pub fn bgr555_to_rgb(px: u16, correct: bool, gbc: bool) -> [u8; 3] {
-    let mut result = [0u8; 3];
-    let r5 = (px & 0x1F) as f64 / 31.0;
-    let g5 = ((px >> 5) & 0x1F) as f64 / 31.0;
-    let b5 = ((px >> 10) & 0x1F) as f64 / 31.0;
-    if correct && gbc {
-        const lum: f64 = 0.94;
-        let r = r5.powf(2.2) * lum;
-        let g = g5.powf(2.2) * lum;
-        let b = b5.powf(2.2) * lum;
-        let mixed =
-            [0.82 * r + 0.240 * g - 0.060 * b, 0.125 * r + 0.665 * g + 0.210 * b, 0.195 * r + 0.075 * g + 0.730 * b];
-        for i in 0..=2 {
-            result[i] = 255.0f64.min((0.0f64.max(1.0f64.min(mixed[i])).powf(1.0 / 2.2) * 255.0).round()) as u8;
-        }
-    } else if correct {
-        let r = r5.powf(4.0);
-        let g = g5.powf(4.0);
-        let b = b5.powf(4.0);
-        let mixed = [
-            (0.0 * b + 50.0 * g + 240.0 * r) / 255.0,
-            (30.0 * b + 230.0 * g + 10.0 * r) / 255.0,
-            (220.0 * b + 10.0 * g + 50.0 * r) / 255.0,
-        ];
-        for i in 0..=2 {
-            result[i] = 255.0f64.min((mixed[i].powf(1.0 / 2.2) * 255.0).round()) as u8;
-        }
-    } else {
-        result[0] = (r5 * 255.0).round() as u8;
-        result[1] = (g5 * 255.0).round() as u8;
-        result[2] = (b5 * 255.0).round() as u8;
-    }
-    result
-}
 
 /// The name without its extension (a leading dot is not one).
 fn change_file_ext_none(name: &str) -> String {
@@ -71,7 +35,7 @@ pub fn save_screenshot(app: &mut App) {
     let mut rgb = vec![0u8; (w * h * 3) as usize];
     let shades = dmg_shades_on(app);
     let mut put = |i: isize, v: u16, corr: bool| {
-        let c = if shades && gb::dmg_shade(v) >= 0 { dmg_shade_rgb(v) } else { bgr555_to_rgb(v, corr, gbc) };
+        let c = if shades && gb::dmg_shade(v) >= 0 { dmg_shade_rgb(v) } else { picture::lcd_rgb(v, corr, gbc) };
         rgb[(i * 3 + 0) as usize] = c[0];
         rgb[(i * 3 + 1) as usize] = c[1];
         rgb[(i * 3 + 2) as usize] = c[2];
