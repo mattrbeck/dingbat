@@ -78,6 +78,24 @@ impl Gba {
         self.bus.gpio.rtc.epoch = epoch;
     }
 
+    /// A player's state into an online session's core: the state carries
+    /// the solo wall clock, so the shared one goes back after. False, the
+    /// core untouched, when the state is refused.
+    pub fn load_session_state(&mut self, image: &[u8], epoch: i64) -> bool {
+        let ok = self.load_state_bytes(image);
+        if ok {
+            self.enable_deterministic_rtc(epoch);
+        }
+        ok
+    }
+
+    /// This player's core out of an online session, to play on alone: its
+    /// battery written, the cable unplugged.
+    pub fn leave_session(&mut self) {
+        self.write_save();
+        self.set_sio_driver(crate::gba::SioDriver { kind: crate::gba::SioDriverKind::Null });
+    }
+
     /// Store the R/W status bits and (re)arm the per-minute IRQ poll.
     pub fn rtc_set_status(&mut self, value: u8) {
         let was_irq = self.bus.gpio.rtc.irq;

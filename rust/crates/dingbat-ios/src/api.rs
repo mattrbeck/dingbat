@@ -3255,11 +3255,7 @@ pub fn dingbat_rollback_load_state(st: &mut State, player: i32, data: Option<&[u
     if let Some(rb) = st.cores.rb_gb.as_deref_mut() {
         ok = rb.link.cores[player as usize].load_state_bytes(image);
     } else if let Some(rb) = st.cores.rb_gba.as_deref_mut() {
-        let core = &mut rb.link.cores[player as usize];
-        ok = core.load_state_bytes(image);
-        if ok {
-            core.enable_deterministic_rtc(epoch);
-        }
+        ok = rb.link.cores[player as usize].load_session_state(image, epoch);
     }
     if ok && player as isize == st.cores.rb_local {
         st.lcd_resp.reset();
@@ -3369,8 +3365,7 @@ fn rollback_exit_to_single_settled(st: &mut State) -> i32 {
     let local = st.cores.rb_local as usize;
     if let Some(mut rb) = st.cores.rb_gb.take() {
         let mut core = rb.link.cores.swap_remove(local);
-        core.cartridge.mbc_save();
-        core.thaw_rtc();
+        core.leave_session();
         drop(rb);
         st.state_kind = ekGB;
         core.set_serial_driver(gb::GbSerialDriver {
@@ -3380,8 +3375,7 @@ fn rollback_exit_to_single_settled(st: &mut State) -> i32 {
         st.cores.state_gba = None;
     } else if let Some(mut rb) = st.cores.rb_gba.take() {
         let mut core = rb.link.cores.swap_remove(local);
-        core.write_save();
-        core.set_sio_driver(gba::SioDriver { kind: gba::SioDriverKind::Null });
+        core.leave_session();
         drop(rb);
         st.state_kind = ekGBA;
         st.cores.state_gba = Some(core);

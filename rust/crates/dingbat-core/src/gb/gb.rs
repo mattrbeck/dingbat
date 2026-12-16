@@ -347,6 +347,14 @@ impl Gb {
         c.mbc_load()
     }
 
+    /// This player's core out of an online session, to play on alone: its
+    /// battery written, the cartridge clock back on the host's. The front end
+    /// plugs in what the cable meets now.
+    pub fn leave_session(&mut self) {
+        self.cartridge.mbc_save();
+        self.thaw_rtc();
+    }
+
     /// The cartridge clock back on the host's clock, running on from where
     /// it stands.
     pub fn thaw_rtc(&mut self) {

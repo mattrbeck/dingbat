@@ -1886,12 +1886,7 @@ fn load_core_state(ol: &mut OnlineLink, player: isize, image: &[u8], epoch: i64)
     if let Some(r) = ol.rb_gb.as_mut() {
         result = r.link.cores[player as usize].load_state_bytes(image);
     } else if let Some(r) = ol.rb_gba.as_mut() {
-        let core = &mut r.link.cores[player as usize];
-        // The state carries the solo wall clock: the shared one again after.
-        result = core.load_state_bytes(image);
-        if result {
-            core.enable_deterministic_rtc(epoch);
-        }
+        result = r.link.cores[player as usize].load_session_state(image, epoch);
     }
     result
 }
@@ -1923,16 +1918,13 @@ pub fn take_solo(ol: &mut OnlineLink) -> (Option<Box<Gba>>, Option<Box<Gb>>) {
     let local = ol.rb_local as usize;
     if let Some(mut r) = ol.rb_gba.take() {
         {
-            let c = &mut r.link.cores[local];
-            c.write_save();
-            c.set_sio_driver(gba::SioDriver { kind: gba::SioDriverKind::Null });
+            r.link.cores[local].leave_session();
         }
         result.0 = Some(r.link.cores.remove(local));
     } else if let Some(mut r) = ol.rb_gb.take() {
         {
             let c = &mut r.link.cores[local];
-            c.cartridge.mbc_save();
-            c.thaw_rtc();
+            c.leave_session();
             c.set_serial_driver(gb::GbSerialDriver::default());
         }
         result.1 = Some(r.link.cores.remove(local));

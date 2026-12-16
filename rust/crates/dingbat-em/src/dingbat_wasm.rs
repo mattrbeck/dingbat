@@ -1533,8 +1533,7 @@ pub fn rollback_exit(em: &mut Em) {
 pub fn rollback_exit_to_single(em: &mut Em) -> i32 {
     if let Some(mut rb) = em.state_gb_rollback.take() {
         let mut gcore = rb.link.cores.swap_remove(em.rb_local as usize);
-        gcore.cartridge.mbc_save();
-        gcore.thaw_rtc();
+        gcore.leave_session();
         drop(rb);
         AUDIO_SUPPRESSED.set(false);
         em.state_gb = Some(gcore);
@@ -1548,8 +1547,7 @@ pub fn rollback_exit_to_single(em: &mut Em) -> i32 {
     }
     let Some(mut rb) = em.state_rollback.take() else { return 0 };
     let mut core = rb.link.cores.swap_remove(em.rb_local as usize);
-    core.write_save();
-    core.set_sio_driver(gba::SioDriver { kind: gba::SioDriverKind::Null }); // cable unplugged
+    core.leave_session();
     drop(rb);
     AUDIO_SUPPRESSED.set(false);
     em.state_gba = Some(core);
@@ -1681,12 +1679,7 @@ pub fn rollback_load_state(em: &mut Em, player: i32, data: Option<&[u8]>) -> i32
         return if rb.link.cores[player as usize].load_state_bytes(image) { 1 } else { 0 };
     }
     let Some(rb) = em.state_rollback.as_mut() else { return 0 };
-    let core = &mut rb.link.cores[player as usize];
-    if !core.load_state_bytes(image) {
-        return 0;
-    }
-    core.enable_deterministic_rtc(em.rb_epoch); // both peers agree on this clock
-    1
+    rb.link.cores[player as usize].load_session_state(image, em.rb_epoch) as i32
 }
 
 pub fn rollback_dump_size(em: &mut Em, player: i32) -> i32 {
