@@ -1,5 +1,5 @@
 -- What this models, for tools/formal/anchors.mjs (which lists stale models):
--- @models web/index.js: applyUpdate beginUpdating checkForUpdate endUpdating failUpdating forceUpdate fullResetReload maybeCheckForUpdate probeBuilds refuseState registerServiceWorker reloadAfterUpdate showUpdateButton startForceUpdate updateForNewerState on:visibilitychange
+-- @models web/index.js: applyUpdate takeOverWhenInstalled beginUpdating checkForUpdate endUpdating failUpdating forceUpdate fullResetReload maybeCheckForUpdate probeBuilds refuseState registerServiceWorker reloadAfterUpdate showUpdateButton startForceUpdate updateForNewerState on:visibilitychange
 -- @models web/sw.js: hex sha256 digest fetchManifest fetchFresh verified assetCaches heldCopy tell tracker assetBytes countInto manifestResponse collect commit liveName setLive collectDev install dropCaches dropLater reinstall cached lazyFrom on:activate on:fetch on:install on:message
 
 /-
@@ -12,6 +12,47 @@ the page side of branch update-ui (febce5a0, b22ed55c, 2243d6d9, on
 update flow is the one 5901c517 fixed (the `regress_*` theorems below), with
 the update a too-new save state asks for (df47a452), e3dbc604's registration
 timing, and update-ui's card, wingbeat and Force update failure (below).
+
+## Caught up to fe41c8ab (2026-12-15)
+
+* **takeOverWhenInstalled** (a3bf2813). applyUpdate hands `waiting ||
+  installing` to it: a waiting worker is asked to take over (skipWaiting) at
+  once, an installing one when its "installed" statechange comes, and the
+  listener stays on the worker it asked. A worker that goes redundant before
+  it takes over ("activating" sets `took`) hands the ask on to the one in
+  line (`installing || waiting`), and only with none left does the full
+  reset run. The model's applyUpdate continuation (`AK`) is now `watch v`
+  (installing), `asked v` (skipWaiting posted, not yet activating) and
+  `done` (took: `claim` via `tookTab`). The ways a worker goes redundant
+  before taking over: its install fails (`installFailed`), a newer install
+  replaces it as the waiting worker (`replaceW`, in `installed`), and the
+  unregister of a full reset (`redund`, now the waiting worker too, nothing
+  left in line). Before, a newer install replacing the waiting worker lost
+  the skipWaiting with it and left the page on "Updating…" for good (CI);
+  the model had the same hole (a `done` tab whose `skipQ` named a worker no
+  longer waiting, `skipDeliver` doing nothing) and no theorem looked at it.
+  Now proved: an ask always has its worker waiting with the skipWaiting
+  queued, whose delivery activates it (`asked_takes_over`), and
+  `regress_replaced_waiting_worker_is_asked` is the CI trace.
+* **The DS and Rust core files moved** (7d9ad996). The Rust core is the
+  page's only core, at em.* (the model's em.wasm) and nds/nds.* (its DS
+  core). `MOVED` maps where builds of 2026-12 kept them (rust/...) to where
+  they are now. `heldCopy` also looks under the old URLs for a copy whose
+  bytes hash to this build's digest; the fetch handler answers a bare GET
+  for an old URL with the new file: a DS core file through `lazyFrom` exactly
+  as for its own URL (the same `lzHit` / `lzStart` / `lzNet` events, checked
+  against the cache's manifest), em.js and em.wasm from the cache, else the
+  network, with nothing kept. `fetchManifest` now asks that `lazy` lists
+  every one of LAZY rather than exactly LAZY (the deploy's manifest also
+  lists MOVED's URLs, so the rust-folder era workers, which want their LAZY
+  exactly, accept it). In the model: a manifest's shape is not modelled (a
+  build's manifest lists that build's digests, and `nManifest` accepts
+  only this worker's build), so the relaxed check changes nothing here; the
+  old URLs as lookup sources are not modelled (below), and an old URL's
+  answer is a read of the same cache entry. So every cache theorem stands
+  as it was: `cache_is_one_build`, `lazy_served_is_its_build`,
+  `cache_is_its_build`, `no_mixed_boot` (the digest check under `Injective`
+  is all they use of a copy's source).
 
 ## The page side of an update (update-ui)
 
@@ -183,8 +224,13 @@ in (19574), so its HTTP cache holds em.wasm by the time the install looks.
   `installed` statechange is a queued event per tab (`instFire`).
 * The old `installAssets`'s tail is one event, `installEnd`.
 * `fullResetReload`'s four awaits are one event (`resetFire`). Its
-  unregister makes the installing worker redundant, which another tab's
-  applyUpdate watching it sees (`onRedundant`).
+  unregister makes the installing and the waiting worker redundant with
+  nothing left in line, which another tab's takeOverWhenInstalled on either
+  sees (`redund`, `onRedundant`): it takes its own full reset.
+* A worker's "redundant" statechange runs while the registration still
+  shows the worker that replaced it as installing: the hand-on is read then
+  (`replaceW` before `installed0`), which is why takeOverWhenInstalled looks
+  at `installing` first.
 * `update()` rejecting goes to `fullResetReload`. A reinstall that fails
   replies ok:false to every tab waiting on it (`rFail`, `rFailed`: each
   tab's startForceUpdate catch, `failTab`); one that says nothing leaves
@@ -208,6 +254,16 @@ in (19574), so its HTTP cache holds em.wasm by the time the install looks.
 * Not modelled: a dev build (`CACHE_VERSION === "dev"`, no manifest); the
   HTTP cache as a source of DS core files; the DS core a page has loaded
   (what is proved is what the worker serves it).
+* Not modelled as lookup sources: the old URLs `heldCopy` also reads (MOVED:
+  rust/em.*, rust/nds/nds.* in any dingbat-* cache and in the HTTP cache).
+  A copy there is taken only when its bytes hash to the manifest's digest,
+  like every other, so it can only add a right copy: the model has one
+  source fewer (it downloads where the code takes such a copy), never a
+  wrong copy. `lookup_takes_held` speaks of the modelled sources only.
+* Not modelled: an old page (a rust-folder era build still open after this
+  build's worker claimed it) asking for rust/em.js or rust/em.wasm and
+  getting this build's files: a boot spanning a claim, which the model
+  leaves out in every design (above).
 
 ## Results
 
@@ -215,7 +271,9 @@ Proved, for every interleaving and all three designs side by side, the
 wingbeat's wait before every update reload included: with nothing asked, no
 tab is reloaded at all (`no_reload_without_a_click`); the button shows at
 most once per page (`shows_at_most_once`); an applyUpdate watching an
-install always has that install to wait on (`watching_has_install`); no game
+install always has that install to wait on (`watching_has_install`), and
+one that has asked a worker always has it waiting with the skipWaiting
+queued, which activates it (`asked_takes_over`); no game
 starts while an update is under way (`no_game_start_while_updating`); a
 Force update's failure, however often, changes no cache, worker or page, and
 when it shows the failed card leaves nothing to reload
@@ -309,9 +367,12 @@ def pick : Asset → Nat × Nat → Nat
 inductive AK where
   | idle
   | awaitUpdate          -- applyUpdate suspended at `await swRegistration.update()`
-  | watch (v : Nat)      -- statechange listener on installing worker v (index.js 266)
+  | watch (v : Nat)      -- takeOverWhenInstalled on worker v, still installing: its statechange
+                         --   listener waits for "installed"
+  | asked (v : Nat)      -- takeOverWhenInstalled on worker v, installed: skipWaiting posted, the
+                         --   listener still on it (a "redundant" before "activating" hands on)
   | resetting            -- in fullResetReload
-  | done                 -- skipWaiting posted; waiting for controllerchange
+  | done                 -- the asked worker is activating (`took`): waiting for controllerchange
   deriving DecidableEq, Repr
 
 structure Chk where
@@ -504,19 +565,27 @@ def bootFrom (E : Env) (t : Bool) (auto : Bool) (sv : Option Nat × Nat × (Nat 
 /-- A page (re)load of tab t at its bare URL. -/
 def reload (E : Env) (t : Bool) (auto : Bool) (s : State) : State := bootFrom E t auto (serve E s) s
 
-/-- clients.claim(): the tab is now controlled by worker v; controllerchange queued. -/
-def claim (v : Nat) (x : Tab) : Tab := { x with controlled := true, ctrlV := v, ccQ := true }
+/-- takeOverWhenInstalled's `took`: worker v, which it asked, is activating;
+    a later "redundant" of it does nothing. -/
+def tookTab (v : Nat) (x : Tab) : Tab :=
+  if x.applyK == .asked v then { x with applyK := .done } else x
 
-/-- The `installed` statechange reaches a page that attached the listener; an
-    applyUpdate watching worker v then posts skipWaiting (409). -/
+/-- clients.claim(): the tab is now controlled by worker v; controllerchange
+    queued. The activation's "activating" statechange has reached any
+    takeOverWhenInstalled that asked v (`tookTab`). -/
+def claim (v : Nat) (x : Tab) : Tab := { tookTab v x with controlled := true, ctrlV := v, ccQ := true }
+
+/-- The `installed` statechange reaches a page that attached the listener; a
+    takeOverWhenInstalled watching worker v then posts skipWaiting (its `step`). -/
 def onInstalled (v : Nat) (x : Tab) : Tab :=
   let x := if x.regd then { x with instQ := some v } else x
-  if x.applyK == .watch v then { x with applyK := .done } else x
+  if x.applyK == .watch v then { x with applyK := .asked v } else x
 
-/-- The `redundant` statechange: an applyUpdate watching worker v falls back to
-    fullResetReload (413). -/
-def onRedundant (v : Nat) (x : Tab) : Tab :=
-  if x.applyK == .watch v then { x with applyK := .resetting } else x
+/-- The `redundant` statechange of worker v before it took over: a
+    takeOverWhenInstalled on it (watching, or having asked it) goes on with
+    `k`, the worker now in line or fullResetReload (`handOn`). -/
+def onRedundant (v : Nat) (k : AK) (x : Tab) : Tab :=
+  if x.applyK == .watch v || x.applyK == .asked v then { x with applyK := k } else x
 
 def mapTabs (g : Tab → Tab) (s : State) : State := { s with tabs := fun u => g (s.tabs u) }
 
@@ -545,18 +614,56 @@ def updCheck (s : State) : State :=
     startInst s
   else s
 
+/-- What a takeOverWhenInstalled does when the worker v it is on goes
+    redundant before taking over (a3bf2813): the worker in line, installing
+    first, then waiting (`swRegistration.installing || swRegistration.waiting`),
+    taken over in its turn: an installing one is watched, a waiting one
+    ("installed") asked at once; with none, fullResetReload. -/
+def handOn (v : Nat) (s : State) : AK :=
+  match s.installing with
+  | some n => if n = v then .resetting else .watch n
+  | none => match s.waiting with
+    | some n => if n = v then .resetting else .asked n
+    | none => .resetting
+
+/-- A takeOverWhenInstalled on worker v. -/
+def onIt (v : Nat) (x : Tab) : Bool := x.applyK == .watch v || x.applyK == .asked v
+
+/-- The skipWaiting a hand-on to a waiting worker posts. -/
+def droppedSkip (v : Nat) (s : State) : Option Nat :=
+  match handOn v s with
+  | .asked n => if onIt v (s.tabs true) || onIt v (s.tabs false) then some n else s.skipQ
+  | _ => s.skipQ
+
+/-- Worker v goes redundant before it took over: every takeOverWhenInstalled
+    on it hands on (`handOn`, read in `s`, the registration as it is now);
+    one that asks a waiting worker posts it skipWaiting. -/
+def dropped (v : Nat) (s : State) : State :=
+  { s with tabs := fun u => onRedundant v (handOn v s) (s.tabs u), skipQ := droppedSkip v s }
+
 /-- The install fails: the worker is redundant. -/
-def installFailed (v : Nat) (s : State) : State := mapTabs (onRedundant v) (clearInst s)
+def installFailed (v : Nat) (s : State) : State := dropped v (clearInst s)
+
+/-- The worker waiting before v installed goes redundant: a
+    takeOverWhenInstalled that asked it now watches v (the registration still
+    shows v installing when the "redundant" statechange runs), and so asks v
+    when v's "installed" follows. -/
+def replaceW (v : Nat) (s : State) : State :=
+  match s.waiting with
+  | some w => if w = v then s else dropped w s
+  | none => s
 
 /-- The install of v succeeded: `installed`; with no active worker it
     activates at once (a first install), else it waits. -/
-def installed (v : Nat) (s : State) : State :=
+def installed0 (v : Nat) (s : State) : State :=
   let anyWatch := (s.tabs true).applyK == .watch v || (s.tabs false).applyK == .watch v
   let s := mapTabs (onInstalled v) (clearInst s)
   let s := match s.active with
     | none => activate v s
     | some _ => { s with waiting := some v }
   if anyWatch then { s with skipQ := some v } else s
+
+def installed (v : Nat) (s : State) : State := installed0 v (replaceW v s)
 
 /-- The first copy of asset a already on the device whose bytes hash to
     build m's digest: a dingbat-* cache's (any build's, any layout), then the
@@ -776,11 +883,14 @@ def applyStart (_E : Env) (t : Bool) (s : State) : State :=
   else if x.regd then updT t (fun x => { x with applyK := .awaitUpdate }) (updCheck s)
   else updT t (fun x => { x with applyK := .resetting }) s
 
-/-- fullResetReload's unregister: the installing worker goes redundant. -/
-def redund (s : State) : State :=
-  match s.installing with
-  | some v => mapTabs (onRedundant v) s
-  | none => s
+/-- fullResetReload's unregister: the installing and the waiting worker go
+    redundant with nothing left in line (the registration goes whole, `wipe`):
+    a takeOverWhenInstalled on either falls back to its own fullResetReload. -/
+def redTab (s : State) (x : Tab) : Tab :=
+  let x := match s.installing with | some v => onRedundant v .resetting x | none => x
+  match s.waiting with | some v => onRedundant v .resetting x | none => x
+
+def redund (s : State) : State := mapTabs (redTab s) s
 
 /-- fullResetReload's awaits (226): every cache deleted, the registration
     gone (`redund`); then its reloadAfterUpdate. -/
@@ -895,10 +1005,12 @@ def step (E : Env) (s : State) : Event → State
     if (s.tabs t).game then updT t (fun x => { x with modal := true }) s else applyStart E t s
   | .confirm t => applyStart E t s
   | .notNow t => updT t (fun x => { x with modal := false }) s
-  -- after `await swRegistration.update()` (398-418)
+  -- applyUpdate after `await swRegistration.update()`: `waiting || installing`
+  -- to takeOverWhenInstalled, which asks a waiting worker at once and watches
+  -- an installing one; neither, fullResetReload
   | .applyResume t =>
     match s.waiting, s.installing with
-    | some v, _ => updT t (fun x => { x with applyK := .done }) { s with skipQ := some v }
+    | some v, _ => updT t (fun x => { x with applyK := .asked v }) { s with skipQ := some v }
     | none, some v => updT t (fun x => { x with applyK := .watch v }) s
     | none, none => updT t (fun x => { x with applyK := .resetting }) s
   -- fullResetReload (226): delete every cache, unregister; then reloadAfterUpdate
@@ -1476,7 +1588,190 @@ theorem regress_force_failure_in_wingbeat_wait_lands :
       (fun s => !s.forcedMidGame && !s.mixedBoot && (s.tabs false).running == E3.bytes 1 &&
                 (s.tabs false).ctrlV == 1) = true := by decide
 
+/-- The CI hang a3bf2813 fixed (sw-updates, "a deploy applied while a
+    checkpoint packs"), `E3`. Build 1 waits; Update in tab A asks it to take
+    over; before the skipWaiting reaches it, build 2 deploys and finishes
+    installing, and build 1 goes redundant. The ask used to go with it: build
+    2 waited, never asked, and A stayed on "Updating…". Now the
+    "redundant" hands it on: A asks build 2, which activates, and A reloads
+    onto it whole. -/
+theorem regress_replaced_waiting_worker_is_asked :
+    witnesses E3 [.regResolve false, .deploy, .browserCheck, .nManifest 1, .nLook .js, .nLook .wasm,
+               .nNet .js 1, .nCommit, .nCheck, .instFire false, .updClick false, .applyResume false,
+               .deploy, .browserCheck, .nManifest 2, .nLook .js, .nLook .wasm, .nNet .js 2,
+               .nNet .wasm 2, .nCommit, .nCheck]
+      (fun s => (s.tabs false).applyK == .asked 2 && s.waiting == some 2 && s.skipQ == some 2) = true := by
+  decide
+
+theorem regress_replaced_waiting_worker_is_asked_lands :
+    witnesses E3 [.regResolve false, .deploy, .browserCheck, .nManifest 1, .nLook .js, .nLook .wasm,
+               .nNet .js 1, .nCommit, .nCheck, .instFire false, .updClick false, .applyResume false,
+               .deploy, .browserCheck, .nManifest 2, .nLook .js, .nLook .wasm, .nNet .js 2,
+               .nNet .wasm 2, .nCommit, .nCheck, .skipDeliver, .ccFire false, .landReload false]
+      (fun s => !s.forcedMidGame && !s.mixedBoot && (s.tabs false).running == E3.bytes 2 &&
+                (s.tabs false).ctrlV == 2 && s.active == some 2) = true := by decide
+
 /-! ## Invariants that hold -/
+
+
+section dropproj
+variable (s : State) (v w : Nat) (k : AK) (x : Tab)
+@[simp] theorem dropped_tabs (u : Bool) : (dropped v s).tabs u = onRedundant v (handOn v s) (s.tabs u) := rfl
+@[simp] theorem dropped_skipQ : (dropped v s).skipQ = droppedSkip v s := rfl
+@[simp] theorem redund_eq : redund s = mapTabs (redTab s) s := rfl
+@[simp] theorem dropped_dep : (dropped v s).dep = s.dep := rfl
+@[simp] theorem replaceW_dep : (replaceW v s).dep = s.dep := by unfold replaceW; split <;> (try split) <;> rfl
+@[simp] theorem dropped_active : (dropped v s).active = s.active := rfl
+@[simp] theorem replaceW_active : (replaceW v s).active = s.active := by unfold replaceW; split <;> (try split) <;> rfl
+@[simp] theorem dropped_waiting : (dropped v s).waiting = s.waiting := rfl
+@[simp] theorem replaceW_waiting : (replaceW v s).waiting = s.waiting := by unfold replaceW; split <;> (try split) <;> rfl
+@[simp] theorem dropped_installing : (dropped v s).installing = s.installing := rfl
+@[simp] theorem replaceW_installing : (replaceW v s).installing = s.installing := by unfold replaceW; split <;> (try split) <;> rfl
+@[simp] theorem dropped_probe0 : (dropped v s).probe0 = s.probe0 := rfl
+@[simp] theorem replaceW_probe0 : (replaceW v s).probe0 = s.probe0 := by unfold replaceW; split <;> (try split) <;> rfl
+@[simp] theorem dropped_stageJs : (dropped v s).stageJs = s.stageJs := rfl
+@[simp] theorem replaceW_stageJs : (replaceW v s).stageJs = s.stageJs := by unfold replaceW; split <;> (try split) <;> rfl
+@[simp] theorem dropped_stageWasm : (dropped v s).stageWasm = s.stageWasm := rfl
+@[simp] theorem replaceW_stageWasm : (replaceW v s).stageWasm = s.stageWasm := by unfold replaceW; split <;> (try split) <;> rfl
+@[simp] theorem dropped_man : (dropped v s).man = s.man := rfl
+@[simp] theorem replaceW_man : (replaceW v s).man = s.man := by unfold replaceW; split <;> (try split) <;> rfl
+@[simp] theorem dropped_slot : (dropped v s).slot = s.slot := rfl
+@[simp] theorem replaceW_slot : (replaceW v s).slot = s.slot := by unfold replaceW; split <;> (try split) <;> rfl
+@[simp] theorem dropped_committed : (dropped v s).committed = s.committed := rfl
+@[simp] theorem replaceW_committed : (replaceW v s).committed = s.committed := by unfold replaceW; split <;> (try split) <;> rfl
+@[simp] theorem dropped_cache : (dropped v s).cache = s.cache := rfl
+@[simp] theorem replaceW_cache : (replaceW v s).cache = s.cache := by unfold replaceW; split <;> (try split) <;> rfl
+@[simp] theorem dropped_cman : (dropped v s).cman = s.cman := rfl
+@[simp] theorem replaceW_cman : (replaceW v s).cman = s.cman := by unfold replaceW; split <;> (try split) <;> rfl
+@[simp] theorem dropped_lazy : (dropped v s).lazy = s.lazy := rfl
+@[simp] theorem replaceW_lazy : (replaceW v s).lazy = s.lazy := by unfold replaceW; split <;> (try split) <;> rfl
+@[simp] theorem dropped_lslot : (dropped v s).lslot = s.lslot := rfl
+@[simp] theorem replaceW_lslot : (replaceW v s).lslot = s.lslot := by unfold replaceW; split <;> (try split) <;> rfl
+@[simp] theorem dropped_lzF : (dropped v s).lzF = s.lzF := rfl
+@[simp] theorem replaceW_lzF : (replaceW v s).lzF = s.lzF := by unfold replaceW; split <;> (try split) <;> rfl
+@[simp] theorem dropped_http : (dropped v s).http = s.http := rfl
+@[simp] theorem replaceW_http : (replaceW v s).http = s.http := by unfold replaceW; split <;> (try split) <;> rfl
+@[simp] theorem dropped_rW : (dropped v s).rW = s.rW := rfl
+@[simp] theorem replaceW_rW : (replaceW v s).rW = s.rW := by unfold replaceW; split <;> (try split) <;> rfl
+@[simp] theorem dropped_rProbe : (dropped v s).rProbe = s.rProbe := rfl
+@[simp] theorem replaceW_rProbe : (replaceW v s).rProbe = s.rProbe := by unfold replaceW; split <;> (try split) <;> rfl
+@[simp] theorem dropped_rMan : (dropped v s).rMan = s.rMan := rfl
+@[simp] theorem replaceW_rMan : (replaceW v s).rMan = s.rMan := by unfold replaceW; split <;> (try split) <;> rfl
+@[simp] theorem dropped_rsJs : (dropped v s).rsJs = s.rsJs := rfl
+@[simp] theorem replaceW_rsJs : (replaceW v s).rsJs = s.rsJs := by unfold replaceW; split <;> (try split) <;> rfl
+@[simp] theorem dropped_rsWasm : (dropped v s).rsWasm = s.rsWasm := rfl
+@[simp] theorem replaceW_rsWasm : (replaceW v s).rsWasm = s.rsWasm := by unfold replaceW; split <;> (try split) <;> rfl
+@[simp] theorem dropped_rOk : (dropped v s).rOk = s.rOk := rfl
+@[simp] theorem replaceW_rOk : (replaceW v s).rOk = s.rOk := by unfold replaceW; split <;> (try split) <;> rfl
+@[simp] theorem dropped_rJs : (dropped v s).rJs = s.rJs := rfl
+@[simp] theorem replaceW_rJs : (replaceW v s).rJs = s.rJs := by unfold replaceW; split <;> (try split) <;> rfl
+@[simp] theorem dropped_rWasm : (dropped v s).rWasm = s.rWasm := rfl
+@[simp] theorem replaceW_rWasm : (replaceW v s).rWasm = s.rWasm := by unfold replaceW; split <;> (try split) <;> rfl
+@[simp] theorem dropped_rsLz : (dropped v s).rsLz = s.rsLz := rfl
+@[simp] theorem replaceW_rsLz : (replaceW v s).rsLz = s.rsLz := by unfold replaceW; split <;> (try split) <;> rfl
+@[simp] theorem dropped_rFlip : (dropped v s).rFlip = s.rFlip := rfl
+@[simp] theorem replaceW_rFlip : (replaceW v s).rFlip = s.rFlip := by unfold replaceW; split <;> (try split) <;> rfl
+@[simp] theorem dropped_intents : (dropped v s).intents = s.intents := rfl
+@[simp] theorem replaceW_intents : (replaceW v s).intents = s.intents := by unfold replaceW; split <;> (try split) <;> rfl
+@[simp] theorem dropped_autoReloads : (dropped v s).autoReloads = s.autoReloads := rfl
+@[simp] theorem replaceW_autoReloads : (replaceW v s).autoReloads = s.autoReloads := by unfold replaceW; split <;> (try split) <;> rfl
+@[simp] theorem dropped_forcedMidGame : (dropped v s).forcedMidGame = s.forcedMidGame := rfl
+@[simp] theorem replaceW_forcedMidGame : (replaceW v s).forcedMidGame = s.forcedMidGame := by unfold replaceW; split <;> (try split) <;> rfl
+@[simp] theorem dropped_mixedBoot : (dropped v s).mixedBoot = s.mixedBoot := rfl
+@[simp] theorem replaceW_mixedBoot : (replaceW v s).mixedBoot = s.mixedBoot := by unfold replaceW; split <;> (try split) <;> rfl
+@[simp] theorem dropped_dl : (dropped v s).dl = s.dl := rfl
+@[simp] theorem replaceW_dl : (replaceW v s).dl = s.dl := by unfold replaceW; split <;> (try split) <;> rfl
+@[simp] theorem dropped_lzBad : (dropped v s).lzBad = s.lzBad := rfl
+@[simp] theorem replaceW_lzBad : (replaceW v s).lzBad = s.lzBad := by unfold replaceW; split <;> (try split) <;> rfl
+@[simp] theorem tookTab_running : (tookTab v x).running = x.running := by unfold tookTab; split <;> rfl
+@[simp] theorem onRedundant_running : (onRedundant v k x).running = x.running := by unfold onRedundant; split <;> rfl
+@[simp] theorem tookTab_controlled : (tookTab v x).controlled = x.controlled := by unfold tookTab; split <;> rfl
+@[simp] theorem onRedundant_controlled : (onRedundant v k x).controlled = x.controlled := by unfold onRedundant; split <;> rfl
+@[simp] theorem tookTab_ctrlV : (tookTab v x).ctrlV = x.ctrlV := by unfold tookTab; split <;> rfl
+@[simp] theorem onRedundant_ctrlV : (onRedundant v k x).ctrlV = x.ctrlV := by unfold onRedundant; split <;> rfl
+@[simp] theorem tookTab_hadController : (tookTab v x).hadController = x.hadController := by unfold tookTab; split <;> rfl
+@[simp] theorem onRedundant_hadController : (onRedundant v k x).hadController = x.hadController := by unfold onRedundant; split <;> rfl
+@[simp] theorem tookTab_appUpdating : (tookTab v x).appUpdating = x.appUpdating := by unfold tookTab; split <;> rfl
+@[simp] theorem onRedundant_appUpdating : (onRedundant v k x).appUpdating = x.appUpdating := by unfold onRedundant; split <;> rfl
+@[simp] theorem tookTab_refreshing : (tookTab v x).refreshing = x.refreshing := by unfold tookTab; split <;> rfl
+@[simp] theorem onRedundant_refreshing : (onRedundant v k x).refreshing = x.refreshing := by unfold onRedundant; split <;> rfl
+@[simp] theorem tookTab_ready : (tookTab v x).ready = x.ready := by unfold tookTab; split <;> rfl
+@[simp] theorem onRedundant_ready : (onRedundant v k x).ready = x.ready := by unfold onRedundant; split <;> rfl
+@[simp] theorem tookTab_updAvail : (tookTab v x).updAvail = x.updAvail := by unfold tookTab; split <;> rfl
+@[simp] theorem onRedundant_updAvail : (onRedundant v k x).updAvail = x.updAvail := by unfold onRedundant; split <;> rfl
+@[simp] theorem tookTab_shows : (tookTab v x).shows = x.shows := by unfold tookTab; split <;> rfl
+@[simp] theorem onRedundant_shows : (onRedundant v k x).shows = x.shows := by unfold onRedundant; split <;> rfl
+@[simp] theorem tookTab_promptV : (tookTab v x).promptV = x.promptV := by unfold tookTab; split <;> rfl
+@[simp] theorem onRedundant_promptV : (onRedundant v k x).promptV = x.promptV := by unfold onRedundant; split <;> rfl
+@[simp] theorem tookTab_game : (tookTab v x).game = x.game := by unfold tookTab; split <;> rfl
+@[simp] theorem onRedundant_game : (onRedundant v k x).game = x.game := by unfold onRedundant; split <;> rfl
+@[simp] theorem tookTab_modal : (tookTab v x).modal = x.modal := by unfold tookTab; split <;> rfl
+@[simp] theorem onRedundant_modal : (onRedundant v k x).modal = x.modal := by unfold onRedundant; split <;> rfl
+@[simp] theorem tookTab_ccQ : (tookTab v x).ccQ = x.ccQ := by unfold tookTab; split <;> rfl
+@[simp] theorem onRedundant_ccQ : (onRedundant v k x).ccQ = x.ccQ := by unfold onRedundant; split <;> rfl
+@[simp] theorem tookTab_regd : (tookTab v x).regd = x.regd := by unfold tookTab; split <;> rfl
+@[simp] theorem onRedundant_regd : (onRedundant v k x).regd = x.regd := by unfold onRedundant; split <;> rfl
+@[simp] theorem tookTab_instQ : (tookTab v x).instQ = x.instQ := by unfold tookTab; split <;> rfl
+@[simp] theorem onRedundant_instQ : (onRedundant v k x).instQ = x.instQ := by unfold onRedundant; split <;> rfl
+@[simp] theorem tookTab_chk : (tookTab v x).chk = x.chk := by unfold tookTab; split <;> rfl
+@[simp] theorem onRedundant_chk : (onRedundant v k x).chk = x.chk := by unfold onRedundant; split <;> rfl
+@[simp] theorem tookTab_force : (tookTab v x).force = x.force := by unfold tookTab; split <;> rfl
+@[simp] theorem onRedundant_force : (onRedundant v k x).force = x.force := by unfold onRedundant; split <;> rfl
+@[simp] theorem tookTab_newer : (tookTab v x).newer = x.newer := by unfold tookTab; split <;> rfl
+@[simp] theorem onRedundant_newer : (onRedundant v k x).newer = x.newer := by unfold onRedundant; split <;> rfl
+@[simp] theorem tookTab_coreIn : (tookTab v x).coreIn = x.coreIn := by unfold tookTab; split <;> rfl
+@[simp] theorem onRedundant_coreIn : (onRedundant v k x).coreIn = x.coreIn := by unfold onRedundant; split <;> rfl
+@[simp] theorem tookTab_pend : (tookTab v x).pend = x.pend := by unfold tookTab; split <;> rfl
+@[simp] theorem onRedundant_pend : (onRedundant v k x).pend = x.pend := by unfold onRedundant; split <;> rfl
+@[simp] theorem tookTab_shield : (tookTab v x).shield = x.shield := by unfold tookTab; split <;> rfl
+@[simp] theorem onRedundant_shield : (onRedundant v k x).shield = x.shield := by unfold onRedundant; split <;> rfl
+@[simp] theorem tookTab_failed : (tookTab v x).failed = x.failed := by unfold tookTab; split <;> rfl
+@[simp] theorem onRedundant_failed : (onRedundant v k x).failed = x.failed := by unfold onRedundant; split <;> rfl
+@[simp] theorem tookTab_coming : (tookTab v x).coming = x.coming := by unfold tookTab; split <;> rfl
+@[simp] theorem onRedundant_coming : (onRedundant v k x).coming = x.coming := by unfold onRedundant; split <;> rfl
+theorem tookTab_applyK : (tookTab v x).applyK = if x.applyK = .asked v then .done else x.applyK := by
+  unfold tookTab; split <;> simp_all
+theorem onRedundant_applyK : (onRedundant v k x).applyK =
+    if x.applyK = .watch v ∨ x.applyK = .asked v then k else x.applyK := by
+  unfold onRedundant; split <;> simp_all
+theorem handOn_ne_idle : handOn v s ≠ .idle := by
+  unfold handOn; split <;> (try split) <;> (try split) <;> simp
+theorem tookTab_idle_iff : (tookTab v x).applyK = .idle ↔ x.applyK = .idle := by
+  rw [tookTab_applyK]; split <;> simp_all
+@[simp] theorem redTab_running : (redTab s x).running = x.running := by unfold redTab; split <;> split <;> simp
+@[simp] theorem redTab_controlled : (redTab s x).controlled = x.controlled := by unfold redTab; split <;> split <;> simp
+@[simp] theorem redTab_ctrlV : (redTab s x).ctrlV = x.ctrlV := by unfold redTab; split <;> split <;> simp
+@[simp] theorem redTab_hadController : (redTab s x).hadController = x.hadController := by unfold redTab; split <;> split <;> simp
+@[simp] theorem redTab_appUpdating : (redTab s x).appUpdating = x.appUpdating := by unfold redTab; split <;> split <;> simp
+@[simp] theorem redTab_refreshing : (redTab s x).refreshing = x.refreshing := by unfold redTab; split <;> split <;> simp
+@[simp] theorem redTab_ready : (redTab s x).ready = x.ready := by unfold redTab; split <;> split <;> simp
+@[simp] theorem redTab_updAvail : (redTab s x).updAvail = x.updAvail := by unfold redTab; split <;> split <;> simp
+@[simp] theorem redTab_shows : (redTab s x).shows = x.shows := by unfold redTab; split <;> split <;> simp
+@[simp] theorem redTab_promptV : (redTab s x).promptV = x.promptV := by unfold redTab; split <;> split <;> simp
+@[simp] theorem redTab_game : (redTab s x).game = x.game := by unfold redTab; split <;> split <;> simp
+@[simp] theorem redTab_modal : (redTab s x).modal = x.modal := by unfold redTab; split <;> split <;> simp
+@[simp] theorem redTab_ccQ : (redTab s x).ccQ = x.ccQ := by unfold redTab; split <;> split <;> simp
+@[simp] theorem redTab_regd : (redTab s x).regd = x.regd := by unfold redTab; split <;> split <;> simp
+@[simp] theorem redTab_instQ : (redTab s x).instQ = x.instQ := by unfold redTab; split <;> split <;> simp
+@[simp] theorem redTab_chk : (redTab s x).chk = x.chk := by unfold redTab; split <;> split <;> simp
+@[simp] theorem redTab_force : (redTab s x).force = x.force := by unfold redTab; split <;> split <;> simp
+@[simp] theorem redTab_newer : (redTab s x).newer = x.newer := by unfold redTab; split <;> split <;> simp
+@[simp] theorem redTab_coreIn : (redTab s x).coreIn = x.coreIn := by unfold redTab; split <;> split <;> simp
+@[simp] theorem redTab_pend : (redTab s x).pend = x.pend := by unfold redTab; split <;> split <;> simp
+@[simp] theorem redTab_shield : (redTab s x).shield = x.shield := by unfold redTab; split <;> split <;> simp
+@[simp] theorem redTab_failed : (redTab s x).failed = x.failed := by unfold redTab; split <;> split <;> simp
+@[simp] theorem redTab_coming : (redTab s x).coming = x.coming := by unfold redTab; split <;> split <;> simp
+theorem onRedundant_idle_iff (hk : k ≠ .idle) : (onRedundant v k x).applyK = .idle ↔ x.applyK = .idle := by
+  rw [onRedundant_applyK]; split
+  · rename_i h; constructor
+    · intro e; exact absurd e hk
+    · intro e; rcases h with h | h <;> rw [h] at e <;> cases e
+  · exact Iff.rfl
+@[simp] theorem onRedundant_reset_idle_iff : (onRedundant v .resetting x).applyK = .idle ↔ x.applyK = .idle :=
+  onRedundant_idle_iff v .resetting x (by decide)
+theorem redTab_idle_iff : (redTab s x).applyK = .idle ↔ x.applyK = .idle := by
+  unfold redTab; split <;> split <;> simp
+end dropproj
 
 section proj
 variable (E : Env) (s : State) (t u : Bool) (f g : Tab → Tab) (v : Nat) (auto : Bool)
@@ -1564,16 +1859,16 @@ variable (E : Env) (s : State) (t u : Bool) (f g : Tab → Tab) (v : Nat) (auto 
 @[simp] theorem reload_intents : (reload E t auto s).intents = s.intents := rfl
 @[simp] theorem installFailed_intents : (installFailed v s).intents = s.intents := rfl
 @[simp] theorem installed_intents : (installed v s).intents = s.intents := by
-  unfold installed; simp only []; (repeat' split) <;> rfl
+  unfold installed installed0; simp only []; (repeat' split) <;> simp
 @[simp] theorem rFailed_intents : (rFailed s).intents = s.intents := rfl
-@[simp] theorem wipe_intents : (wipe s).intents = s.intents := by unfold wipe redund; split <;> rfl
+@[simp] theorem wipe_intents : (wipe s).intents = s.intents := rfl
 @[simp] theorem rSilent_intents : (rSilent s).intents = s.intents := rfl
 @[simp] theorem rSilent_tabs : (rSilent s).tabs u =
     if (s.tabs u).force then { s.tabs u with force := false, applyK := .resetting } else s.tabs u := rfl
 @[simp] theorem rFailed_tabs : (rFailed s).tabs u = failTab (s.tabs u) := rfl
 @[simp] theorem startForce_intents : (startForce t s).intents = s.intents + 1 := by
   unfold startForce; simp only []; split <;> rfl
-@[simp] theorem redund_intents : (redund s).intents = s.intents := by unfold redund; split <;> rfl
+@[simp] theorem redund_intents : (redund s).intents = s.intents := rfl
 @[simp] theorem setStaged_intents (a : Asset) (b : Nat) : (setStaged s a b).intents = s.intents := by
   cases a <;> rfl
 @[simp] theorem applyStart_intents : (applyStart E t s).intents = s.intents + 1 := by
@@ -1637,46 +1932,19 @@ variable (v : Nat) (x : Tab)
   unfold onInstalled; simp only []; split <;> split <;> rfl
 @[simp] theorem onInstalled_pend : (onInstalled v x).pend = x.pend := by
   unfold onInstalled; simp only []; split <;> split <;> rfl
-@[simp] theorem onRedundant_pend : (onRedundant v x).pend = x.pend := by
-  unfold onRedundant; split <;> rfl
 @[simp] theorem onInstalled_game : (onInstalled v x).game = x.game := by
   unfold onInstalled; simp only []; split <;> split <;> rfl
-@[simp] theorem onRedundant_game : (onRedundant v x).game = x.game := by
-  unfold onRedundant; split <;> rfl
 @[simp] theorem onInstalled_failed : (onInstalled v x).failed = x.failed := by
   unfold onInstalled; simp only []; split <;> split <;> rfl
-@[simp] theorem onRedundant_failed : (onRedundant v x).failed = x.failed := by
-  unfold onRedundant; split <;> rfl
 @[simp] theorem onInstalled_shield : (onInstalled v x).shield = x.shield := by
   unfold onInstalled; simp only []; split <;> split <;> rfl
-@[simp] theorem onRedundant_shield : (onRedundant v x).shield = x.shield := by
-  unfold onRedundant; split <;> rfl
 @[simp] theorem onInstalled_running : (onInstalled v x).running = x.running := by
   unfold onInstalled; simp only []; split <;> split <;> rfl
-@[simp] theorem onRedundant_running : (onRedundant v x).running = x.running := by
-  unfold onRedundant; split <;> rfl
 @[simp] theorem onInstalled_coming : (onInstalled v x).coming = x.coming := by
   unfold onInstalled; simp only []; split <;> split <;> rfl
-@[simp] theorem onRedundant_coming : (onRedundant v x).coming = x.coming := by
-  unfold onRedundant; split <;> rfl
 theorem onInstalled_applyK : (onInstalled v x).applyK =
-    if x.applyK = .watch v then .done else x.applyK := by
+    if x.applyK = .watch v then .asked v else x.applyK := by
   unfold onInstalled; simp only []; split <;> split <;> simp_all
-@[simp] theorem onRedundant_appUpdating : (onRedundant v x).appUpdating = x.appUpdating := by
-  unfold onRedundant; split <;> rfl
-@[simp] theorem onRedundant_force : (onRedundant v x).force = x.force := by
-  unfold onRedundant; split <;> rfl
-@[simp] theorem onRedundant_ccQ : (onRedundant v x).ccQ = x.ccQ := by
-  unfold onRedundant; split <;> rfl
-@[simp] theorem onRedundant_hadController : (onRedundant v x).hadController = x.hadController := by
-  unfold onRedundant; split <;> rfl
-@[simp] theorem onRedundant_shows : (onRedundant v x).shows = x.shows := by
-  unfold onRedundant; split <;> rfl
-@[simp] theorem onRedundant_updAvail : (onRedundant v x).updAvail = x.updAvail := by
-  unfold onRedundant; split <;> rfl
-theorem onRedundant_applyK : (onRedundant v x).applyK =
-    if x.applyK = .watch v then .resetting else x.applyK := by
-  unfold onRedundant; split <;> simp_all
 end tabfields
 
 section failfields
@@ -1711,16 +1979,34 @@ variable (x : Tab)
   unfold failTab; split <;> (try split) <;> rfl
 end failfields
 
+/-- With no takeOverWhenInstalled anywhere, a worker going redundant changes
+    nothing. -/
+theorem dropped_noop {s : State} {v : Nat} (h : ∀ u, (s.tabs u).applyK = .idle) : dropped v s = s := by
+  have ht : (fun u => onRedundant v (handOn v s) (s.tabs u)) = s.tabs := by
+    funext u; unfold onRedundant; simp [h u]
+  have hq : droppedSkip v s = s.skipQ := by
+    unfold droppedSkip onIt; split <;> simp [h]
+  unfold dropped; rw [ht, hq]
+
+theorem replaceW_noop {s : State} {v : Nat} (h : ∀ u, (s.tabs u).applyK = .idle) : replaceW v s = s := by
+  unfold replaceW; split
+  · split
+    · rfl
+    · exact dropped_noop h
+  · rfl
+
 theorem q_installFailed {s : State} (h : Q s) (v : Nat) : Q (installFailed v s) := by
-  refine q_frame (s' := installFailed v s) h rfl rfl rfl rfl ?_
-  intro u; have := (h.2.2.2 u).1.1
-  simp [installFailed, onRedundant_applyK, this]
+  unfold installFailed
+  rw [dropped_noop (fun u => by simpa using (h.2.2.2 u).1.1)]
+  exact q_frame h rfl rfl rfl rfl (fun u => by simp)
 
 theorem q_installed {s : State} (h : Q s) (v : Nat) : Q (installed v s) := by
+  unfold installed
+  rw [replaceW_noop (fun u => (h.2.2.2 u).1.1)]
   obtain ⟨a1, a2, a3, a4⟩ := h
   have i1 : (s.tabs true).applyK = .idle := (a4 true).1.1
   have i2 : (s.tabs false).applyK = .idle := (a4 false).1.1
-  unfold installed
+  unfold installed0
   simp only [i1, i2]
   cases ha : s.active with
   | none =>
@@ -1728,7 +2014,7 @@ theorem q_installed {s : State} (h : Q s) (v : Nat) : Q (installed v s) := by
     refine ⟨a1, a2, a3, fun u => ?_⟩
     obtain ⟨⟨b1, b2, b3, _, b7⟩, b5, _⟩ := a4 u
     have hh := b5 ha
-    refine ⟨⟨?_, ?_, ?_, ?_, ?_⟩, ?_, ?_⟩ <;> simp [claim, onInstalled_applyK, b1, b2, b3, hh, b7]
+    refine ⟨⟨?_, ?_, ?_, ?_, ?_⟩, ?_, ?_⟩ <;> simp [claim, onInstalled_applyK, tookTab_applyK, b1, b2, b3, hh, b7]
   | some w =>
     simp only [mapTabs, clearInst, ha]
     refine ⟨a1, a2, a3, fun u => ?_⟩
@@ -1946,9 +2232,18 @@ theorem p_reload {E : Env} {s : State} (h : P s) (t : Bool) (auto : Bool) : P (r
 theorem p_installFailed {s : State} (h : P s) (v : Nat) : P (installFailed v s) :=
   p_frame h (fun u => by simp [installFailed])
 
-theorem p_installed {s : State} (h : P s) (v : Nat) : P (installed v s) := by
-  unfold installed; simp only []
+theorem p_installed0 {s : State} (h : P s) (v : Nat) : P (installed0 v s) := by
+  unfold installed0; simp only []
   split <;> split <;> (refine p_frame h ?_; intro u; simp [mapTabs, activate, clearInst, claim, *])
+
+theorem p_replaceW {s : State} (h : P s) (v : Nat) : P (replaceW v s) := by
+  unfold replaceW; split
+  · split
+    · exact h
+    · exact p_frame h (fun u => by simp)
+  · exact h
+
+theorem p_installed {s : State} (h : P s) (v : Nat) : P (installed v s) := p_installed0 (p_replaceW h v) v
 
 theorem p_updCheck {s : State} (h : P s) : P (updCheck s) := p_frame h (fun u => by simp)
 
@@ -1977,10 +2272,7 @@ theorem p_applyStart {E : Env} {s : State} (h : P s) (t : Bool) : P (applyStart 
     · have := p_updCheck h1; p_fr this
     · p_fr h1
 
-theorem p_redund {s : State} (h : P s) : P (redund s) := by
-  unfold redund; split
-  · p_fr h
-  · exact h
+theorem p_redund {s : State} (h : P s) : P (redund s) := p_frame h (fun u => by simp)
 
 theorem p_step {E : Env} {s : State} (h : P s) (e : Event) : P (step E s e) := by
   cases e with
@@ -2151,19 +2443,24 @@ theorem ti_onInstalled (v : Nat) (x : Tab) (h : TI x) : TI (onInstalled v x) := 
     have := e hf hc; rw [onInstalled_applyK]; simp [this]
   · simp only [onInstalled_appUpdating, onInstalled_failed] at *; exact f hf
 
-theorem ti_onRedundant (v : Nat) (x : Tab) (h : TI x) : TI (onRedundant v x) := by
+/-- A tab function that moves applyK only between non-idle values, and keeps
+    the rest TI reads, keeps TI. -/
+theorem ti_relabel {x y : Tab} (h : TI x) (e1 : y.applyK = .idle ↔ x.applyK = .idle)
+    (e2 : y.appUpdating = x.appUpdating) (e3 : y.force = x.force) (e4 : y.pend = x.pend)
+    (e5 : y.coming = x.coming) (e6 : y.failed = x.failed) : TI y := by
   obtain ⟨a, b, c, d, e, f⟩ := h
-  refine ⟨fun hk => ?_, fun hf => ?_, fun hp => ?_, fun hp => ?_, fun hf hc => ?_, fun hf => ?_⟩
-  · simp only [onRedundant_appUpdating]; apply a
-    intro h0; rw [onRedundant_applyK] at hk; split at hk
-    · rename_i hw; rw [hw] at h0; cases h0
-    · exact hk h0
-  · simp only [onRedundant_appUpdating, onRedundant_force] at *; exact b hf
-  · simp only [onRedundant_appUpdating, onRedundant_pend] at *; exact c hp
-  · simp only [onRedundant_coming, onRedundant_pend] at *; exact d hp
-  · simp only [onRedundant_coming, onRedundant_force] at *
-    have := e hf hc; rw [onRedundant_applyK]; simp [this]
-  · simp only [onRedundant_appUpdating, onRedundant_failed] at *; exact f hf
+  refine ⟨fun hk => e2 ▸ a (fun h0 => hk (e1.2 h0)), fun hf => e2 ▸ b (e3 ▸ hf), fun hp => e2 ▸ c (e4 ▸ hp),
+    fun hp => e5 ▸ d (e4 ▸ hp), fun hf hc => e1.2 (e (e3 ▸ hf) (e5 ▸ hc)), fun hf => e2 ▸ f (e6 ▸ hf)⟩
+
+theorem ti_onRedundant (v : Nat) (k : AK) (hk : k ≠ .idle) (x : Tab) (h : TI x) : TI (onRedundant v k x) :=
+  ti_relabel h (onRedundant_idle_iff v k x hk) (by simp) (by simp) (by simp) (by simp) (by simp)
+
+theorem ti_redTab (s : State) (x : Tab) (h : TI x) : TI (redTab s x) :=
+  ti_relabel h (redTab_idle_iff s x) (by simp) (by simp) (by simp) (by simp) (by simp)
+
+theorem ti_claim (v : Nat) (x : Tab) (h : TI x) : TI (claim v x) :=
+  ti_relabel h (by simp only [claim]; exact tookTab_idle_iff v x) (by simp [claim]) (by simp [claim])
+    (by simp [claim]) (by simp [claim]) (by simp [claim])
 
 /-- A tab function that keeps what TI reads keeps TI. -/
 theorem ti_same {x y : Tab} (h : TI x) (e1 : y.applyK = x.applyK) (e2 : y.appUpdating = x.appUpdating)
@@ -2210,18 +2507,29 @@ theorem fi_showBtn {s : State} (h : FI s) (t : Bool) (v : Nat) : FI (showBtn t v
 theorem fi_updCheck {s : State} (h : FI s) : FI (updCheck s) :=
   fi_frame h (by unfold updCheck; split <;> rfl) (fun u hu => by simpa using hu)
 
-theorem fi_installFailed {s : State} (h : FI s) (v : Nat) : FI (installFailed v s) :=
-  fi_frame h rfl (fun u hu => by simpa [installFailed] using ti_onRedundant v _ hu)
+theorem fi_dropped {s : State} (h : FI s) (v : Nat) : FI (dropped v s) :=
+  fi_frame h rfl (fun u hu => by simpa using ti_onRedundant v _ (handOn_ne_idle s v) _ hu)
 
-theorem fi_installed {s : State} (h : FI s) (v : Nat) : FI (installed v s) := by
-  unfold installed; simp only []
+theorem fi_installFailed {s : State} (h : FI s) (v : Nat) : FI (installFailed v s) :=
+  fi_dropped (s := clearInst s) (fi_frame h rfl (fun u hu => by simpa using hu)) v
+
+theorem fi_installed0 {s : State} (h : FI s) (v : Nat) : FI (installed0 v s) := by
+  unfold installed0; simp only []
   split <;> split <;>
   · refine fi_frame h rfl ?_
     intro u hu
     have := ti_onInstalled v _ hu
     first
     | exact this
-    | (refine ti_same this ?_ ?_ ?_ ?_ ?_ ?_ <;> simp [mapTabs, activate, clearInst, claim])
+    | (simpa [mapTabs, clearInst] using ti_claim v _ this)
+
+theorem fi_installed {s : State} (h : FI s) (v : Nat) : FI (installed v s) := by
+  unfold installed; apply fi_installed0
+  unfold replaceW; split
+  · split
+    · exact h
+    · exact fi_dropped h _
+  · exact h
 
 /-- A failure reply: with a reload coming the tab goes on updating; with
     none, nothing else is under way in it, and the failed card ends it. -/
@@ -2285,10 +2593,8 @@ theorem fi_startForce {s : State} (h : FI s) (t : Bool) (hok : (s.tabs t).appUpd
         fun h' _ => (by simp [hfo] at h'), fun h' => (by cases h')⟩
     · simp only [hut, ↓reduceIte]; exact hu
 
-theorem fi_redund {s : State} (h : FI s) : FI (redund s) := by
-  unfold redund; split
-  · exact fi_frame h rfl (fun u hu => by simpa using ti_onRedundant _ _ hu)
-  · exact h
+theorem fi_redund {s : State} (h : FI s) : FI (redund s) :=
+  fi_frame h rfl (fun u hu => by simpa using ti_redTab s _ hu)
 
 theorem fi_applyStart {E : Env} {s : State} (h : FI s) (t : Bool) : FI (applyStart E t s) := by
   unfold applyStart
@@ -2362,7 +2668,7 @@ theorem fi_step {E : Env} {s : State} {e : Event} (h : FI s) (he : en E s e = tr
   | skipDeliver =>
     simp only [step]; split
     · split
-      · fi_fr hs
+      · exact fi_frame hs rfl (fun u hu => ti_claim _ _ hu)
       · exact hs
     · exact hs
   | ccFire t =>
@@ -2415,7 +2721,7 @@ theorem fi_step {E : Env} {s : State} {e : Event} (h : FI s) (he : en E s e = tr
     simp only [step]
     have h1 : FI (wipe s) := by unfold wipe; have := fi_redund hs; fi_fr this
     have hw : ((wipe s).tabs t).appUpdating = true := by
-      unfold wipe redund; split <;> simp [hu]
+      simp [wipe, hu]
     refine fi_frame h1 rfl ?_
     intro u hx; simp only [updT_tabs]; split
     · rename_i hut; subst hut
@@ -2487,70 +2793,221 @@ theorem pending_is_asked {E : Env} {s : State} (h : Reachable E s) (t : Bool) (h
     (s.tabs t).appUpdating = true ∧ (s.tabs t).coming = true :=
   ⟨((fi_reachable h).2 t).2.2.1 hp, ((fi_reachable h).2 t).2.2.2.1 hp⟩
 
-/-! ### An applyUpdate watching an install has it to wait on
+/-! ### An applyUpdate's takeOverWhenInstalled always has a way on
 
-applyUpdate's statechange listener ends in skipWaiting (`installed`) or the
-full reset (`redundant`); it hangs only if the install it watches goes away
-without telling it. Every way an install ends tells it: success, failure,
-and another tab's full reset, whose unregister makes the worker redundant. So
-a watching tab always has its install under way, which can always still end
-(`installFail` is enabled whenever one is): Update lands or visibly fails. -/
+applyUpdate hands the worker in line to takeOverWhenInstalled (a3bf2813):
+watched while it installs, asked to take over (skipWaiting) once installed.
+It hangs only if that worker goes away without telling it, or if the
+skipWaiting it posted lands on a worker no longer waiting. Every way an
+install ends tells it (success, failure, another tab's full reset), and a
+worker that goes redundant before it takes over hands the ask on to the one
+in line, or to the full reset. So a watching tab always has its install
+under way, which can always still end (`installFail` is enabled whenever one
+is); and a tab that has asked a worker always has that worker waiting with
+its skipWaiting queued, whose delivery activates it
+(`asked_takes_over`): Update lands or visibly fails.
 
-def W (s : State) : Prop := ∀ t v, (s.tabs t).applyK = .watch v → s.installing = some v
+Before a3bf2813 a newer install finishing between the ask and its delivery
+replaced the waiting worker, the skipWaiting was lost with it, and the page
+stayed on "Updating…" with the newer worker waiting, never asked (CI,
+sw-updates); `regress_replaced_waiting_worker_is_asked` is that trace. -/
+
+def W (s : State) : Prop :=
+  (∀ t v, (s.tabs t).applyK = .watch v → s.installing = some v) ∧
+  (∀ t v, (s.tabs t).applyK = .asked v → s.waiting = some v ∧ s.skipQ = some v) ∧
+  (∀ v, s.waiting = some v → s.installing ≠ some v) ∧
+  (s.active = none → s.waiting = none)
 
 theorem w_none {s : State} (h : W s) (hn : s.installing = none) (t : Bool) (v : Nat) :
     (s.tabs t).applyK ≠ .watch v := by
-  intro hw; have := h t v hw; rw [hn] at this; cases this
+  intro hw; have := h.1 t v hw; rw [hn] at this; cases this
 
-theorem w_frame {s s' : State} (h : W s) (e1 : s'.installing = s.installing)
-    (et : ∀ u v, (s'.tabs u).applyK = .watch v → (s.tabs u).applyK = .watch v) : W s' :=
-  fun u v hw => e1 ▸ h u v (et u v hw)
+theorem w_frame {s s' : State} (h : W s) (e1 : s'.installing = s.installing) (e2 : s'.waiting = s.waiting)
+    (e3 : s'.skipQ = s.skipQ) (e4 : s'.active = s.active)
+    (et : ∀ u v, ((s'.tabs u).applyK = .watch v → (s.tabs u).applyK = .watch v) ∧
+                 ((s'.tabs u).applyK = .asked v → (s.tabs u).applyK = .asked v)) : W s' := by
+  obtain ⟨a1, a2, a3, a4⟩ := h
+  refine ⟨fun u v hw => e1 ▸ a1 u v ((et u v).1 hw), fun u v hw => ?_, fun v hv => ?_, fun ha => ?_⟩
+  · rw [e2, e3]; exact a2 u v ((et u v).2 hw)
+  · rw [e1]; exact a3 v (e2 ▸ hv)
+  · rw [e2]; exact a4 (e4 ▸ ha)
 
-macro "w_fr" h:term : tactic => `(tactic| ((refine w_frame $h ?_ ?_) <;> (try rfl) <;>
-  (intro u v hw; first
-    | (simpa [claim] using hw)
+macro "w_fr" h:term : tactic => `(tactic| ((refine w_frame $h ?_ ?_ ?_ ?_ ?_) <;> (try rfl) <;>
+  (intro u v; constructor <;> intro hw <;> first
+    | (simpa using hw)
     | (simp only [updT_tabs, mapTabs_tabs, startInst_tabs, clearInst_tabs, rClear_tabs] at hw;
        split at hw <;> simp_all <;> done))))
 
-/-- Nothing installing: nobody watches, so an install may start. -/
-theorem w_start {s : State} (h : W s) (hn : s.installing = none) : W (startInst s) := by
-  intro u v hw; exact absurd hw (w_none h hn u v)
+/-- A worker going redundant before it takes over (`dropped`), from any state
+    that keeps W for every takeOverWhenInstalled not on it. -/
+theorem w_dropped {s : State} {v : Nat}
+    (a1 : ∀ u w, (s.tabs u).applyK = .watch w → w ≠ v → s.installing = some w)
+    (a2 : ∀ u w, (s.tabs u).applyK = .asked w → w ≠ v → s.waiting = some w ∧ s.skipQ = some w)
+    (a3 : ∀ w, s.waiting = some w → s.installing ≠ some w) (a4 : s.active = none → s.waiting = none) :
+    W (dropped v s) := by
+  have hk1 : ∀ n, handOn v s = .watch n → s.installing = some n := by
+    intro n hn; unfold handOn at hn
+    split at hn
+    · split at hn
+      · cases hn
+      · cases hn; assumption
+    · split at hn <;> (try split at hn) <;> cases hn
+  have hk2 : ∀ n, handOn v s = .asked n → s.waiting = some n := by
+    intro n hn; unfold handOn at hn
+    split at hn
+    · split at hn <;> cases hn
+    · split at hn
+      · split at hn
+        · cases hn
+        · cases hn; assumption
+      · cases hn
+  refine ⟨fun u w hw => ?_, fun u w hw => ?_, fun w hw => a3 w hw, a4⟩
+  · simp only [dropped_tabs, onRedundant_applyK, dropped_installing] at hw ⊢
+    split at hw
+    · exact hk1 w hw
+    · rename_i hn; exact a1 u w hw (by rintro rfl; exact hn (Or.inl hw))
+  · simp only [dropped_tabs, onRedundant_applyK, dropped_waiting, dropped_skipQ] at hw ⊢
+    split at hw
+    · rename_i hon
+      have hw' := hk2 w hw
+      refine ⟨hw', ?_⟩
+      unfold droppedSkip; rw [hw]; simp only []
+      have : (onIt v (s.tabs u)) = true := by
+        unfold onIt; rcases hon with h' | h' <;> simp [h']
+      cases u <;> simp [this]
+    · rename_i hn
+      obtain ⟨b1, b2⟩ := a2 u w hw (by rintro rfl; exact hn (Or.inr hw))
+      refine ⟨b1, ?_⟩
+      unfold droppedSkip
+      split
+      · rename_i n hn'
+        have := hk2 n hn'; rw [b1] at this; cases this
+        split <;> simp [b2]
+      · exact b2
+
+theorem w_start {s : State} (h : W s) (hn : s.installing = none) (hw : s.waiting ≠ some s.dep) :
+    W (startInst s) := by
+  obtain ⟨a1, a2, a3, a4⟩ := h
+  refine ⟨fun u v hv => absurd (a1 u v (by simpa using hv)) (by rw [hn]; simp),
+    fun u v hv => by simpa [startInst, clearInst] using a2 u v (by simpa using hv),
+    fun v hv => ?_, fun ha => by simpa [startInst, clearInst] using a4 (by simpa [startInst, clearInst] using ha)⟩
+  simp only [startInst, clearInst] at hv ⊢
+  intro he; cases he; exact hw hv
 
 theorem w_updCheck {s : State} (h : W s) : W (updCheck s) := by
   unfold updCheck; split
-  · rename_i hc; simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at hc
-    exact w_start h hc.1.1.1
+  · rename_i hc; simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, bne_iff_ne, ne_eq] at hc
+    exact w_start h hc.1.1.1 hc.2
   · exact h
 
 theorem w_installFailed {s : State} (h : W s) (v : Nat) (hv : s.installing = some v) :
     W (installFailed v s) := by
-  intro u w hw
-  simp only [installFailed, mapTabs_tabs, clearInst_tabs, onRedundant_applyK] at hw
-  split at hw
-  · cases hw
-  · have := h u w hw; rw [hv] at this; cases this; simp_all
+  obtain ⟨a1, a2, a3, a4⟩ := h
+  unfold installFailed
+  apply w_dropped
+  · intro u w hw hne; have := a1 u w (by simpa using hw); rw [hv] at this; cases this; exact absurd rfl hne
+  · intro u w hw _; simpa [clearInst] using a2 u w (by simpa using hw)
+  · intro w _; simp [clearInst]
+  · intro ha; simpa [clearInst] using a4 (by simpa [clearInst] using ha)
+
+/-- After the waiting worker a new install replaces: W, and no tab has asked
+    anything (every ask was on the replaced worker, now watching v). -/
+theorem w_replaceW {s : State} (h : W s) (v : Nat) (hv : s.installing = some v) :
+    W (replaceW v s) ∧ ∀ u w, ((replaceW v s).tabs u).applyK ≠ .asked w := by
+  obtain ⟨a1, a2, a3, a4⟩ := h
+  unfold replaceW
+  cases hw : s.waiting with
+  | none =>
+    simp only []
+    refine ⟨⟨a1, a2, a3, a4⟩, fun u w hu => ?_⟩
+    have := (a2 u w hu).1; rw [hw] at this; cases this
+  | some w =>
+    simp only []
+    split
+    · rename_i hwv; subst hwv; exact absurd hv (a3 _ hw)
+    · rename_i hwv
+      refine ⟨w_dropped (fun u x hx _ => a1 u x hx) (fun u x hx _ => a2 u x hx) a3 a4, fun u x hx => ?_⟩
+      have hk : handOn w s = .watch v := by
+        unfold handOn; rw [hv]; simp only []; split
+        · rename_i e; exact absurd e.symm hwv
+        · rfl
+      simp only [dropped_tabs, onRedundant_applyK, hk] at hx
+      split at hx
+      · cases hx
+      · rename_i hn
+        have := (a2 u x hx).1; rw [hw] at this; cases this
+        exact hn (Or.inr hx)
+
+theorem w_installed0 {s : State} (h : W s) (v : Nat) (hv : s.installing = some v)
+    (hna : ∀ u w, (s.tabs u).applyK ≠ .asked w) : W (installed0 v s) := by
+  obtain ⟨a1, a2, a3, a4⟩ := h
+  -- after onInstalled: no tab watches; the tabs that asked are exactly those that watched v
+  have nw : ∀ u w, (onInstalled v (s.tabs u)).applyK ≠ .watch w := by
+    intro u w hw; rw [onInstalled_applyK] at hw; split at hw
+    · cases hw
+    · have := a1 u w hw; rw [hv] at this; cases this; simp_all
+  have na : ∀ u w, (onInstalled v (s.tabs u)).applyK = .asked w →
+      w = v ∧ (s.tabs u).applyK = .watch v := by
+    intro u w hw; rw [onInstalled_applyK] at hw; split at hw
+    · cases hw; exact ⟨rfl, by assumption⟩
+    · exact absurd hw (hna u w)
+  unfold installed0; simp only []
+  rw [show (mapTabs (onInstalled v) (clearInst s)).active = s.active from rfl]
+  cases ha : s.active with
+  | none =>
+    simp only []
+    have hwn := a4 ha
+    have noAsk : ∀ u w, ((activate v (mapTabs (onInstalled v) (clearInst s))).tabs u).applyK ≠ .asked w := by
+      intro u w hw
+      simp only [activate_tabs, claim, mapTabs_tabs, clearInst_tabs] at hw
+      rw [tookTab_applyK] at hw; split at hw
+      · cases hw
+      · rename_i hne; obtain ⟨e, _⟩ := na u w hw; subst e; exact hne hw
+    have core : ∀ q, W { activate v (mapTabs (onInstalled v) (clearInst s)) with skipQ := q } := by
+      intro q
+      refine ⟨fun u w hw => ?_, fun u w hw => absurd hw (noAsk u w), fun w hw => ?_, fun hn => ?_⟩
+      · simp only [activate_tabs, claim, mapTabs_tabs, clearInst_tabs] at hw
+        rw [tookTab_applyK] at hw; split at hw
+        · cases hw
+        · exact absurd hw (nw u w)
+      · simp [activate, mapTabs, clearInst, hwn] at hw
+      · simp [activate, mapTabs] at hn
+    split
+    · exact core _
+    · exact core (activate v (mapTabs (onInstalled v) (clearInst s))).skipQ
+  | some x =>
+    simp only []
+    split
+    · rename_i hany
+      refine ⟨fun u w hw => ?_, fun u w hw => ?_, fun w hw => ?_, fun hn => ?_⟩
+      · simp only [mapTabs_tabs, clearInst_tabs] at hw; exact absurd hw (nw u w)
+      · simp only [mapTabs_tabs, clearInst_tabs] at hw
+        obtain ⟨e, _⟩ := na u w hw; subst e; simp
+      · simp [mapTabs, clearInst]
+      · simp at hn
+    · rename_i hany
+      refine ⟨fun u w hw => ?_, fun u w hw => ?_, fun w hw => ?_, fun hn => ?_⟩
+      · simp only [mapTabs_tabs, clearInst_tabs] at hw; exact absurd hw (nw u w)
+      · simp only [mapTabs_tabs, clearInst_tabs] at hw
+        obtain ⟨_, hwv⟩ := na u w hw
+        exfalso; apply hany; cases u <;> simp [hwv]
+      · simp [mapTabs, clearInst]
+      · simp at hn
 
 theorem w_installed {s : State} (h : W s) (v : Nat) (hv : s.installing = some v) :
     W (installed v s) := by
-  have key : ∀ u w, (onInstalled v (s.tabs u)).applyK = .watch w → False := by
-    intro u w hw; rw [onInstalled_applyK] at hw; split at hw
-    · cases hw
-    · have := h u w hw; rw [hv] at this; cases this; simp_all
-  unfold installed; simp only []
-  split <;> split <;>
-  · intro u w hw
-    simp only [mapTabs, activate, clearInst, claim] at hw
-    exact (key u w hw).elim
+  obtain ⟨h1, h2⟩ := w_replaceW h v hv
+  exact w_installed0 h1 v (by simpa using hv) h2
 
 theorem w_boot {E : Env} {s : State} (h : W s) (t : Bool) (auto : Bool) (sv : Option Nat × Nat × (Nat × Nat)) :
     W (bootFrom E t auto sv s) := by
   obtain ⟨c, bb, p⟩ := sv
   unfold bootFrom
-  intro u w hw
-  simp only [updT_tabs] at hw
-  split at hw
-  · cases c <;> simp at hw
-  · exact h u w hw
+  refine w_frame h rfl rfl rfl rfl (fun u w => ?_)
+  simp only [updT_tabs]
+  split
+  · cases c <;> simp
+  · exact ⟨id, id⟩
 
 theorem w_reload {E : Env} {s : State} (h : W s) (t : Bool) (auto : Bool) : W (reload E t auto s) :=
   w_boot h t auto _
@@ -2564,33 +3021,51 @@ theorem w_applyStart {E : Env} {s : State} (h : W s) (t : Bool) : W (applyStart 
   · w_fr h1
   · split
     · have h2 := w_updCheck h1
-      intro u w hw; simp only [updT_tabs] at hw
-      split at hw
-      · cases hw
-      · exact h2 u w hw
+      refine w_frame h2 rfl rfl rfl rfl (fun u w => ?_)
+      simp only [updT_tabs]
+      split <;> simp
     · w_fr h1
 
-theorem w_rFailed {s : State} (h : W s) : W (rFailed s) := by
-  intro u w hw
-  simp only [rFailed_tabs, failTab_applyK] at hw
-  exact h u w hw
+theorem w_rFailed {s : State} (h : W s) : W (rFailed s) :=
+  w_frame h rfl rfl rfl rfl (fun u w => by simp)
 
 theorem w_rSilent {s : State} (h : W s) : W (rSilent s) := by
-  intro u w hw
-  simp only [rSilent_tabs] at hw
-  by_cases hf : (s.tabs u).force = true
-  · simp [hf] at hw
-  · simp only [hf] at hw; exact h u w (by simpa using hw)
+  refine w_frame h rfl rfl rfl rfl (fun u w => ?_)
+  simp only [rSilent_tabs]
+  split <;> simp
 
 theorem w_startForce {s : State} (h : W s) (t : Bool) : W (startForce t s) := by
   unfold startForce; simp only []
   split <;>
-  · intro u w hw
-    simp only [updT_tabs, rClear_tabs] at hw
+  · refine w_frame h rfl rfl rfl rfl (fun u w => ?_)
+    simp only [updT_tabs, rClear_tabs]
     by_cases hut : u = t
-    · subst hut; simp only [↓reduceIte] at hw
-      first | cases hw | exact h u w hw
-    · simp only [hut, ↓reduceIte] at hw; exact h u w hw
+    · subst hut; simp
+    · simp [hut]
+
+theorem redTab_clears {s : State} {x : Tab} (h1 : ∀ v, x.applyK = .watch v → s.installing = some v)
+    (h2 : ∀ v, x.applyK = .asked v → s.waiting = some v) (w : Nat) :
+    (redTab s x).applyK ≠ .watch w ∧ (redTab s x).applyK ≠ .asked w := by
+  unfold redTab
+  cases hk : x.applyK with
+  | watch i =>
+    have hi := h1 i hk
+    rw [hi]; simp only []
+    split <;> simp [onRedundant_applyK, hk]
+  | asked i =>
+    have hi := h2 i hk
+    rw [hi]; simp only []
+    split <;> simp only [onRedundant_applyK, hk] <;> (repeat' split) <;> simp_all
+  | _ =>
+    split <;> split <;> simp [onRedundant_applyK, hk]
+
+theorem w_wipe {s : State} (h : W s) : W (wipe s) := by
+  have hc : ∀ u w, ((wipe s).tabs u).applyK ≠ .watch w ∧ ((wipe s).tabs u).applyK ≠ .asked w := by
+    intro u w
+    simp only [wipe, clearInst_tabs, redund_eq, mapTabs_tabs]
+    exact redTab_clears (fun v hv => h.1 u v hv) (fun v hv => (h.2.1 u v hv).1) w
+  exact ⟨fun u w hw => absurd hw (hc u w).1, fun u w hw => absurd hw (hc u w).2,
+    fun w hw => by simp [wipe] at hw, fun _ => rfl⟩
 
 theorem w_step {E : Env} {s : State} {e : Event} (h : W s) : W (step E s e) := by
   cases e with
@@ -2599,7 +3074,7 @@ theorem w_step {E : Env} {s : State} {e : Event} (h : W s) : W (step E s e) := b
     simp only [step]; split
     · rename_i v p j ww hv _ _ _
       split
-      · apply w_installed; exact w_frame h rfl (fun _ _ hw => hw); exact hv
+      · apply w_installed; exact w_frame h rfl rfl rfl rfl (fun _ _ => ⟨id, id⟩); exact hv
       · exact w_installFailed h v hv
     · exact h
   | installFail =>
@@ -2630,33 +3105,41 @@ theorem w_step {E : Env} {s : State} {e : Event} (h : W s) : W (step E s e) := b
     · unfold showBtn; w_fr h1
     · split
       · rename_i hc; simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at hc
-        exact w_start h1 hc.2
+        have hwn : s.waiting = none := h.2.2.2 hc.1
+        exact w_start h1 hc.2 (by simp [hwn])
       · exact h1
   | applyResume t =>
+    obtain ⟨a1, a2, a3, a4⟩ := h
     simp only [step]; split
-    · w_fr h
-    · rename_i v hw hi
-      intro u w hw'; simp only [updT_tabs] at hw'
-      split at hw'
-      · cases hw'; exact hi
-      · exact h u w hw'
-    · w_fr h
+    · rename_i v hwv
+      refine ⟨fun u w hw => ?_, fun u w hw => ?_, fun w hw => a3 w hw, a4⟩
+      · simp only [updT_tabs] at hw; split at hw
+        · cases hw
+        · exact a1 u w hw
+      · simp only [updT_tabs] at hw; split at hw
+        · cases hw; exact ⟨hwv, rfl⟩
+        · have := (a2 u w hw).1; rw [hwv] at this; cases this; exact ⟨hwv, rfl⟩
+    · rename_i v hw0 hi
+      refine ⟨fun u w hw => ?_, fun u w hw => ?_, fun w hw => a3 w hw, a4⟩
+      · simp only [updT_tabs] at hw; split at hw
+        · cases hw; exact hi
+        · exact a1 u w hw
+      · simp only [updT_tabs] at hw; split at hw
+        · cases hw
+        · exact a2 u w hw
+    · refine ⟨fun u w hw => ?_, fun u w hw => ?_, fun w hw => a3 w hw, a4⟩
+      · simp only [updT_tabs] at hw; split at hw
+        · cases hw
+        · exact a1 u w hw
+      · simp only [updT_tabs] at hw; split at hw
+        · cases hw
+        · exact a2 u w hw
   | resetFire t =>
     simp only [step]
-    intro u w hw
-    exfalso
-    simp only [updT_tabs] at hw
-    split at hw
-    · cases hw
-    simp only [wipe, clearInst_tabs, redund] at hw
-    split at hw
-    · rename_i v hv
-      simp only [mapTabs_tabs, onRedundant_applyK] at hw
-      split at hw
-      · cases hw
-      · have := h u w hw; rw [hv] at this; cases this; simp_all
-    · rename_i hv
-      exact w_none h (by cases hh : s.installing <;> simp_all) u w hw
+    have h1 := w_wipe h
+    refine w_frame h1 rfl rfl rfl rfl (fun u w => ?_)
+    simp only [updT_tabs]
+    split <;> simp
   | userReload t => exact w_reload h t false
   | forceDone t => simp only [step]; w_fr h
   | landReload t => exact w_reload h t true
@@ -2696,11 +3179,29 @@ theorem w_step {E : Env} {s : State} {e : Event} (h : W s) : W (step E s e) := b
       · exact h1
     · exact h
   | skipDeliver =>
+    obtain ⟨a1, a2, a3, a4⟩ := h
     simp only [step]; split
-    · split
-      · w_fr h
-      · exact h
-    · exact h
+    · rename_i v hq
+      split
+      · rename_i hwv; simp only [beq_iff_eq] at hwv
+        refine ⟨fun u w hw => ?_, fun u w hw => ?_, fun w hw => ?_, fun hn => ?_⟩
+        · simp only [activate_tabs, claim] at hw
+          rw [tookTab_applyK] at hw; split at hw
+          · cases hw
+          · exact a1 u w hw
+        · simp only [activate_tabs, claim] at hw
+          rw [tookTab_applyK] at hw; split at hw
+          · cases hw
+          · rename_i hne
+            have := (a2 u w hw).2; rw [hq] at this; cases this; exact absurd hw hne
+        · simp [activate, mapTabs, hwv] at hw
+        · simp [activate, mapTabs] at hn
+      · rename_i hwv
+        refine ⟨a1, fun u w hw => ?_, a3, a4⟩
+        exfalso
+        obtain ⟨b1, b2⟩ := a2 u w hw
+        rw [hq] at b2; cases b2; simp_all
+    · exact ⟨a1, a2, a3, a4⟩
   | rNet a b =>
     simp only [step]; split
     · split
@@ -2714,16 +3215,31 @@ theorem w_step {E : Env} {s : State} {e : Event} (h : W s) : W (step E s e) := b
 
 theorem w_reachable {E : Env} {s : State} (h : Reachable E s) : W s := by
   induction h with
-  | init => intro u w hw; simp [init] at hw
-  | fresh d => intro u w hw; simp [initFresh, init] at hw
+  | init => exact ⟨fun u w hw => by simp [init] at hw, fun u w hw => by simp [init] at hw,
+      fun w hw => by simp [init] at hw, fun hn => by simp [init] at hn⟩
+  | fresh d => exact ⟨fun u w hw => by simp [initFresh, init] at hw, fun u w hw => by simp [initFresh, init] at hw,
+      fun w hw => by simp [initFresh, init] at hw, fun _ => rfl⟩
   | step e _ _ ih => exact w_step ih
 
-/-- An applyUpdate that is watching an install for its `installed` or
-    `redundant` statechange always has that install still under way. -/
+/-- An applyUpdate whose takeOverWhenInstalled is watching an install, for
+    its `installed` or `redundant` statechange, always has that install
+    still under way. -/
 theorem watching_has_install {E : Env} {s : State} (h : Reachable E s) (t : Bool) (v : Nat)
     (hw : (s.tabs t).applyK = .watch v) : s.installing = some v ∧ en E s .installFail = true := by
-  have := w_reachable h t v hw
+  have := (w_reachable h).1 t v hw
   exact ⟨this, by simp [en, this]⟩
+
+/-- ...and one that has asked a worker to take over always has that worker
+    waiting with its skipWaiting queued, whose delivery activates it and ends
+    the ask (`took`): the page then only waits for controllerchange. -/
+theorem asked_takes_over {E : Env} {s : State} (h : Reachable E s) (t : Bool) (v : Nat)
+    (hw : (s.tabs t).applyK = .asked v) :
+    s.waiting = some v ∧ s.skipQ = some v ∧ en E s .skipDeliver = true ∧
+    (step E s .skipDeliver).active = some v ∧ ((step E s .skipDeliver).tabs t).applyK = .done := by
+  obtain ⟨b1, b2⟩ := (w_reachable h).2.1 t v hw
+  refine ⟨b1, b2, by simp [en, b2], ?_, ?_⟩
+  · simp [step, b2, b1, activate, mapTabs]
+  · simp [step, b2, b1, activate_tabs, claim, tookTab_applyK, hw]
 
 /-! ### Force update only commits one build
 
@@ -2764,8 +3280,11 @@ theorem ri_updCheck {E : Env} {s : State} (h : RI E s) : RI E (updCheck s) := by
   · r_fr h
   · exact h
 
-theorem ri_installed {E : Env} {s : State} (h : RI E s) (v : Nat) : RI E (installed v s) := by
-  unfold installed; simp only []; split <;> split <;> r_fr h
+theorem ri_installed0 {E : Env} {s : State} (h : RI E s) (v : Nat) : RI E (installed0 v s) := by
+  unfold installed0; simp only []; split <;> split <;> r_fr h
+
+theorem ri_installed {E : Env} {s : State} (h : RI E s) (v : Nat) : RI E (installed v s) :=
+  ri_installed0 (ri_frame h (by simp) (by simp) (by simp) (by simp) (by simp) (by simp) (by simp)) v
 
 theorem ri_reload {E : Env} {s : State} (h : RI E s) (t : Bool) (auto : Bool) : RI E (reload E t auto s) := by
   unfold reload; generalize serve E s = sv; obtain ⟨c, bb, p⟩ := sv; r_fr h
@@ -2954,7 +3473,7 @@ theorem ri_step {E : Env} {s : State} {e : Event} (h : RI E s) (he : en E s e = 
   | newerApply t => exact ri_applyStart (s := updT t _ s) (by r_fr hs) t
   | resetFire t =>
     simp only [step, wipe]
-    unfold redund; split <;> r_fr hs
+    r_fr hs
   | forceDone t => simp only [step]; r_fr hs
   | applyResume t => simp only [step]; split <;> r_fr hs
   | chkEval t => simp only [step]; split
@@ -3073,7 +3592,7 @@ theorem wf_updCheck {E : Env} {s : State} (h : Wf E s) : Wf E (updCheck s) := by
 
 theorem wf_activate {E : Env} {s : State} (h : Wf E s) (v : Nat) (hv : v ≤ s.dep) : Wf E (activate v s) := by
   obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8⟩ := h
-  refine ⟨a1, fun w hw => ?_, fun w hw => ?_, a4, fun u p hp => ?_, a6, a7, fun u => a8 u⟩
+  refine ⟨a1, fun w hw => ?_, fun w hw => ?_, a4, fun u p hp => ?_, a6, a7, fun u => by simpa [claim] using a8 u⟩
   · simp only [activate, mapTabs_waiting] at hw; split at hw
     · cases hw
     · exact a2 w hw
@@ -3085,7 +3604,7 @@ theorem wf_activate {E : Env} {s : State} (h : Wf E s) (v : Nat) (hv : v ≤ s.d
 theorem wf_installFailed {E : Env} {s : State} (h : Wf E s) (v : Nat) : Wf E (installFailed v s) :=
   wf_frame (wf_clear h) rfl rfl rfl rfl rfl rfl rfl rfl (fun u => by simp [installFailed])
 
-theorem wf_installed {E : Env} {s : State} (h : Wf E s) (v : Nat) (hv : v ≤ s.dep) : Wf E (installed v s) := by
+theorem wf_installed0 {E : Env} {s : State} (h : Wf E s) (v : Nat) (hv : v ≤ s.dep) : Wf E (installed0 v s) := by
   have h1 : Wf E (mapTabs (onInstalled v) (clearInst s)) :=
     wf_frame (wf_clear h) rfl rfl rfl rfl rfl rfl rfl rfl
       (fun u => by simp only [mapTabs_tabs, clearInst_tabs]; unfold onInstalled; simp only []; split <;> split <;> rfl)
@@ -3097,12 +3616,16 @@ theorem wf_installed {E : Env} {s : State} (h : Wf E s) (v : Nat) (hv : v ≤ s.
   have hq : ∀ X : State, Wf E X → Wf E { X with skipQ := some v } :=
     fun X h => wf_frame h rfl rfl rfl rfl rfl rfl rfl rfl (fun _ => rfl)
   have ha := wf_activate h1 v hv
-  unfold installed; simp only []
+  unfold installed0; simp only []
   split <;> split <;> first
     | exact ha
     | exact hw _ h1 rfl
     | exact hq _ ha
     | exact hq _ (hw _ h1 rfl)
+
+theorem wf_installed {E : Env} {s : State} (h : Wf E s) (v : Nat) (hv : v ≤ s.dep) : Wf E (installed v s) :=
+  wf_installed0 (wf_frame h (by simp) (by simp) (by simp) (by simp) (by simp) (by simp) (by simp) (by simp)
+    (fun u => by unfold replaceW; split <;> (try split) <;> simp)) v (by simpa using hv)
 
 theorem serve_isB {E : Env} {s : State} (h : Wf E s) {c : Option Nat} {bb : Nat} {p : Nat × Nat}
     (hsv : serve E s = (c, bb, p)) : IsB E .js p.1 ∧ IsB E .wasm p.2 := by
@@ -3317,15 +3840,13 @@ theorem wf_step {E : Env} {s : State} {e : Event} (h : Wf E s) (he : en E s e = 
     suffices hw : Wf E (wipe s) by wf_fr hw
     unfold wipe
     have hr : ∀ u, ((redund s).tabs u).running = (s.tabs u).running := by
-      intro u; unfold redund; split
-      · simp only [mapTabs_tabs]; unfold onRedundant; split <;> rfl
-      · rfl
-    have hd : (redund s).dep = s.dep := by unfold redund; split <;> rfl
-    have hh : (redund s).http = s.http := by unfold redund; split <;> rfl
+      intro u; simp
+    have hd : (redund s).dep = s.dep := rfl
+    have hh : (redund s).http = s.http := rfl
     refine ⟨fun _ h => by simp [clearInst] at h, fun _ h => by simp at h, fun _ h => by simp at h,
       fun w hw => ?_, fun _ _ h => by simp at h, fun a x hx => ?_, fun _ _ h => by simp [clearInst] at h,
       fun u => ?_⟩
-    · have : (redund s).rW = s.rW := by unfold redund; split <;> rfl
+    · have : (redund s).rW = s.rW := rfl
       simp only [clearInst] at hw; rw [this] at hw; simp only [clearInst, hd]; exact a4 w hw
     · simp only [clearInst, hh] at hx; exact a6 a x hx
     · simp only [clearInst_tabs]; rw [hr]; exact a8 u
@@ -3492,19 +4013,22 @@ theorem ni_activate {E : Env} {s : State} (h : NI E s) (v : Nat) : NI E (activat
     · subst hu; simp only [↓reduceIte] at hx; exact a9 _ _ _ hx
     · simp only [hu, ↓reduceIte] at hx; cases hx
 
-theorem ni_installed {E : Env} {s : State} (h : NI E s) (v : Nat) : NI E (installed v s) := by
+theorem ni_installed0 {E : Env} {s : State} (h : NI E s) (v : Nat) : NI E (installed0 v s) := by
   have h1 : NI E (mapTabs (onInstalled v) (clearInst s)) :=
     ni_frame (ni_clear h) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
   have hw : ∀ X : State, NI E X → NI E { X with waiting := some v } :=
     fun X h => ni_frame h rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
   have hq : ∀ X : State, NI E X → NI E { X with skipQ := some v } :=
     fun X h => ni_frame h rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
-  unfold installed; simp only []
+  unfold installed0; simp only []
   split <;> split <;> first
     | exact ni_activate h1 v
     | exact hw _ h1
     | exact hq _ (ni_activate h1 v)
     | exact hq _ (hw _ h1)
+
+theorem ni_installed {E : Env} {s : State} (h : NI E s) (v : Nat) : NI E (installed v s)  :=
+  ni_installed0 (ni_frame h (by simp) (by simp) (by simp) (by simp) (by simp) (by simp) (by simp) (by simp) (by simp) (by simp) (by simp) (by simp)) v
 
 theorem ni_boot {E : Env} {s : State} (h : NI E s) (t : Bool) (auto : Bool) (sv : Option Nat × Nat × (Nat × Nat)) :
     NI E (bootFrom E t auto sv s) := by
@@ -3694,14 +4218,14 @@ theorem ni_step {E : Env} (hH : Injective E.H) {s : State} {e : Event} (h : NI E
     refine ⟨fun _ _ _ h => by simp at h, fun _ _ _ _ h => by simp at h, fun _ _ h => by simp at h,
       fun _ h => by simp [clearInst] at h, fun _ _ h => by simp [clearInst] at h,
       fun _ _ h => by simp [clearInst] at h, ?_, ?_, fun _ _ _ h => by simp at h, fun l w m hf => ?_⟩
-    · intro l x hx; have : (redund s).rsLz = s.rsLz := by unfold redund; split <;> rfl
+    · intro l x hx; have : (redund s).rsLz = s.rsLz := rfl
       simp only [clearInst, this] at hx ⊢
-      have : (redund s).rMan = s.rMan := by unfold redund; split <;> rfl
+      have : (redund s).rMan = s.rMan := rfl
       rw [this]; exact a7 l x hx
     · show (redund s).lzBad = false
-      unfold redund; split <;> simpa using a8
-    · have e1 : (redund s).lzF = s.lzF := by unfold redund; split <;> rfl
-      have e2 : (redund s).dep = s.dep := by unfold redund; split <;> rfl
+      simpa using a8
+    · have e1 : (redund s).lzF = s.lzF := rfl
+      have e2 : (redund s).dep = s.dep := rfl
       simp only [clearInst, e1, e2] at hf ⊢; exact a10 l w m hf
   | chkEval t =>
     simp only [step]; split
@@ -3937,7 +4461,7 @@ theorem navigation_never_net_while_live (E : Env) (s : State) (t : Bool) {v : Na
 section lslotlemmas
 variable (E : Env) (s : State) (v : Nat) (t : Bool) (auto : Bool)
 @[simp] theorem installed_lslot : (installed v s).lslot = fun _ => none := by
-  unfold installed; simp only []; split <;> split <;> rfl
+  unfold installed installed0; simp only []; split <;> split <;> rfl
 @[simp] theorem installFailed_lslot : (installFailed v s).lslot = fun _ => none := rfl
 @[simp] theorem startInst_lslot : (startInst s).lslot = fun _ => none := rfl
 @[simp] theorem clearInst_lslot : (clearInst s).lslot = fun _ => none := rfl
@@ -4105,14 +4629,14 @@ theorem cs_activate {E : Env} {s : State} (h : CS E s) (v : Nat) : CS E (activat
   · exact a1 u p hg hp
   · cases hp
 
-theorem cs_installed {E : Env} {s : State} (h : CS E s) (v : Nat) : CS E (installed v s) := by
+theorem cs_installed0 {E : Env} {s : State} (h : CS E s) (v : Nat) : CS E (installed0 v s) := by
   have h1 : CS E (mapTabs (onInstalled v) (clearInst s)) :=
     cs_frame (cs_clear h) rfl rfl rfl rfl rfl rfl rfl rfl
   have hw : ∀ X : State, CS E X → CS E { X with waiting := some v } :=
     fun X h => cs_frame h rfl rfl rfl rfl rfl rfl rfl rfl
   have hq : ∀ X : State, CS E X → CS E { X with skipQ := some v } :=
     fun X h => cs_frame h rfl rfl rfl rfl rfl rfl rfl rfl
-  unfold installed; simp only []
+  unfold installed0; simp only []
   split <;> split <;> first
     | exact cs_activate h1 v
     | exact hw _ h1
@@ -4141,6 +4665,9 @@ theorem serve_build {E : Env} {s : State} (hn : NI E s) (h : CS E s) {c : Option
         rw [hn']; exact h.1 v q hg hc
       · obtain ⟨m, hm, hq⟩ := hn.1 v q hg hc
         rw [hm]; exact hq
+
+theorem cs_installed {E : Env} {s : State} (h : CS E s) (v : Nat) : CS E (installed v s)  :=
+  cs_installed0 (cs_frame h (by simp) (by simp) (by simp) (by simp) (by simp) (by simp) (by simp) (by simp)) v
 
 theorem cs_boot {E : Env} {s : State} (h : CS E s) (t : Bool) (auto : Bool) {c : Option Nat} {b : Nat}
     {p : Nat × Nat} (hp : p = E.bytes b) : CS E (bootFrom E t auto (c, b, p) s) := by
@@ -4313,12 +4840,12 @@ theorem cs_step {E : Env} (hH : Injective E.H) {s : State} {e : Event} (h : CS E
     simp only [step]
     suffices hw : CS E (wipe s) by c_fr hw
     unfold wipe
-    have er : (redund s).rW = s.rW := by unfold redund; split <;> rfl
+    have er : (redund s).rW = s.rW := rfl
     refine ⟨fun _ _ _ h => by simp at h, fun _ h => by simp [clearInst] at h,
       fun _ h => by simp [clearInst] at h, fun _ h => by simp [clearInst] at h, ?_, ?_⟩
     · intro w hw; simp only [clearInst, er] at hw; exact a5 w hw
     · show (redund s).mixedBoot = false
-      unfold redund; split <;> simpa using a6
+      simpa using a6
   | landReload t =>
     -- the reload the wingbeat waited for boots whatever serves when it lands
     exact cs_reload hn hs t true
@@ -4437,13 +4964,16 @@ theorem k3_activate {s : State} (h : K3 s) (v : Nat) : K3 (activate v s) := by
   · exact h.2 u m hm
   · cases hm
 
-theorem k3_installed {s : State} (h : K3 s) (v : Nat) : K3 (installed v s) := by
+theorem k3_installed0 {s : State} (h : K3 s) (v : Nat) : K3 (installed0 v s) := by
   have h1 : K3 (mapTabs (onInstalled v) (clearInst s)) := k3_frame h rfl (fun u => by simp)
-  unfold installed; simp only []
+  unfold installed0; simp only []
   split <;> split <;> first
     | exact k3_activate h1 v
     | exact k3_frame h1 rfl (fun _ => rfl)
     | exact k3_frame (k3_activate h1 v) rfl (fun _ => rfl)
+
+theorem k3_installed {s : State} (h : K3 s) (v : Nat) : K3 (installed v s)  :=
+  k3_installed0 (k3_frame h (by simp) (fun u => by unfold replaceW; split <;> (try split) <;> simp)) v
 
 theorem k3_installFailed {s : State} (h : K3 s) (v : Nat) : K3 (installFailed v s) :=
   k3_frame h rfl (fun u => by simp [installFailed])
@@ -4560,9 +5090,7 @@ theorem k3_step {E : Env} {s : State} {e : Event} (h : K3 s) (he : en E s e = tr
     suffices hw : K3 (wipe s) by k_fr hw
     unfold wipe
     refine ⟨fun u => ?_, fun _ _ hm => by simp at hm⟩
-    simp only [clearInst_tabs]; unfold redund; split
-    · simp [hf u]
-    · exact hf u
+    simp [hf u]
   | chkEval t =>
     simp only [step]; split
     · have h1 : K3 (updT t (fun x => { x with chk := none }) s) := by k_fr h
@@ -4640,7 +5168,7 @@ theorem lookup_takes_held {E : Env} {s : State} (h : Reachable E s) {a : Asset} 
 section slotlemmas
 variable (E : Env) (s : State) (v : Nat) (t : Bool) (auto : Bool)
 @[simp] theorem installed_slot : (installed v s).slot = fun _ => .none := by
-  unfold installed; simp only []; split <;> split <;> rfl
+  unfold installed installed0; simp only []; split <;> split <;> rfl
 @[simp] theorem installFailed_slot : (installFailed v s).slot = fun _ => .none := rfl
 @[simp] theorem startInst_slot : (startInst s).slot = fun _ => .none := rfl
 @[simp] theorem clearInst_slot : (clearInst s).slot = fun _ => .none := rfl
@@ -4826,9 +5354,10 @@ theorem startForce_game : ((startForce u X).tabs t).game = (X.tabs t).game := by
   unfold startForce; simp only []
   split <;> (by_cases hut : t = u <;> simp [hut])
 theorem installed_game : ((installed v X).tabs t).game = (X.tabs t).game := by
-  unfold installed; simp only []; split <;> split <;> simp [mapTabs, activate, clearInst, claim]
+  unfold installed installed0; simp only []; split <;> split <;> simp [mapTabs, activate, clearInst, claim] <;>
+    unfold replaceW <;> split <;> (try split) <;> simp
 theorem redund_game : ((redund X).tabs t).game = (X.tabs t).game := by
-  unfold redund; split <;> simp
+  simp
 theorem installFailed_game : ((installFailed v X).tabs t).game = (X.tabs t).game := by
   simp [installFailed]
 theorem showBtn_game : ((showBtn u v X).tabs t).game = (X.tabs t).game := by
@@ -4853,7 +5382,7 @@ theorem no_game_start_while_updating {E : Env} {s : State} {e : Event} {t : Bool
   | resetFire u =>
     simp only [step]
     rw [updT_game_of (f := fun x => { x with applyK := .idle, pend := true, coming := true }) (hf := fun _ => rfl)]
-    simp [wipe, redund_game, hg]
+    simp [wipe, hg]
   | _ =>
     clear he
     simp only [step, reload]
@@ -4979,11 +5508,11 @@ theorem stable_deploy_installs {E : Env} (hH : Injective E.H) {s : State}
     refine ⟨step E s6 .nCheck, leads_trans l12 (leads_trans l3 (leads_trans l4 (leads_trans l5
       (leads_trans l6 (leads_step _ ?_ (by simp)))))), ?_, ?_, ?_⟩
     · simp [en, newInst, i6, hg, k6]
-    · simp only [step, i6, c6, Option.isSome_some, ↓reduceIte, installed]
+    · simp only [step, i6, c6, Option.isSome_some, ↓reduceIte, installed, installed0]
       split <;> simp [mapTabs, clearInst, a6, d6]
-    · simp only [step, i6, c6, Option.isSome_some, ↓reduceIte, installed]
+    · simp only [step, i6, c6, Option.isSome_some, ↓reduceIte, installed, installed0]
       split <;> simp [mapTabs, clearInst, a6]
-    · simp only [step, i6, c6, Option.isSome_some, ↓reduceIte, installed]
+    · simp only [step, i6, c6, Option.isSome_some, ↓reduceIte, installed, installed0]
       split <;> simp [mapTabs, clearInst, a6, c6]
   · -- the old design: probe, both downloads from the origin, the tail
     have hg' : E.newGen s.dep = false := by simpa using hg
@@ -4996,7 +5525,7 @@ theorem stable_deploy_installs {E : Env} (hH : Injective E.H) {s : State}
       · simp [en, oldInst, step, i2, hg', w2]
       · simp [en, oldInst, step, i2, hg']
     refine ⟨step E s3 .installEnd, leads_trans l12 l3, ?_, ?_, ?_⟩ <;>
-      simp only [s3, step, i2, d2, beq_self_eq_true, Bool.and_self, ↓reduceIte, installed] <;>
+      simp only [s3, step, i2, d2, beq_self_eq_true, Bool.and_self, ↓reduceIte, installed, installed0] <;>
       split <;> simp_all [mapTabs, clearInst, Env.bytes]
 
 end WebState.ServiceWorker

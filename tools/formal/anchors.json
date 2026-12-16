@@ -825,7 +825,8 @@
     "rust/crates/dingbat-core/src/gba/savestate.rs#load_storage_state": "f55531455d60579d"
   },
   "WebState/ServiceWorker": {
-    "web/index.js#applyUpdate": "760405296156b9e1",
+    "web/index.js#applyUpdate": "73956d34051ea303",
+    "web/index.js#takeOverWhenInstalled": "ac7fea0e86e49a58",
     "web/index.js#beginUpdating": "cb16c16f4b702669",
     "web/index.js#checkForUpdate": "2973dfafa6bf8236",
     "web/index.js#endUpdating": "51ced95e544a44af",
@@ -844,11 +845,11 @@
     "web/sw.js#hex": "4b38c6ced0bb00bd",
     "web/sw.js#sha256": "cc37f8abc9a25360",
     "web/sw.js#digest": "c336b15cc68c5eb3",
-    "web/sw.js#fetchManifest": "b4dbb5e06bbce2dd",
+    "web/sw.js#fetchManifest": "fc89281d94dce47d",
     "web/sw.js#fetchFresh": "38b169253701efc6",
     "web/sw.js#verified": "fd008a7e1589c3f2",
     "web/sw.js#assetCaches": "4e618a88c940eda2",
-    "web/sw.js#heldCopy": "989b81bbe2ec3776",
+    "web/sw.js#heldCopy": "81b467f37a4ecae9",
     "web/sw.js#tell": "eebfa990eab275fa",
     "web/sw.js#tracker": "cdc40bcd69c76483",
     "web/sw.js#assetBytes": "a9c389b681e75868",
@@ -866,7 +867,7 @@
     "web/sw.js#cached": "e07d2a7e4ea6c148",
     "web/sw.js#lazyFrom": "43db12a056e8e716",
     "web/sw.js#on:activate": "5626d21e6d11f6d4",
-    "web/sw.js#on:fetch": "83807e7d3512f7d3",
+    "web/sw.js#on:fetch": "65999405eea1b94c",
     "web/sw.js#on:install": "57d066e348a196aa",
     "web/sw.js#on:message": "1839dd64dc946f6d"
   },
