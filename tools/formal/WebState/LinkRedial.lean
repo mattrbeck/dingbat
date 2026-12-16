@@ -1,6 +1,8 @@
 -- What this models, for tools/formal/anchors.mjs (which lists stale models):
 -- @models web/netplay.js: rbDropped rbWatchDisconnected rbBeginResume rsDetach rsRestart rsStop rsDial rsStartRtc rsAdopt rsResumeIn rbLeaveNote
--- @models rust/crates/dingbat-signaling/src/main.rs: onText teardown notifyClosed normalizeId handleClient handleClientBody leaveNote
+-- @models rust/crates/dingbat-signaling/src/hub.rs: on_message relay rendezvous evict_stale_seat leave_room end close close_with fail send normalize_id note_for leave_note
+-- @models rust/crates/dingbat-signaling/src/conn.rs: websocket on_bytes on_deadline write_loop
+-- @models rust/crates/dingbat-signaling/src/http.rs: bye
 -- @models web/signaling/server.js: attach leave closeRoom relayFrom normalizeId leaveNote
 
 /-
@@ -104,6 +106,16 @@ the code from another page is answered `bye` and closed. A redial socket's
   180 s of the friend's last message.
 * BYE on a live channel is `LinkResume`'s; here a `quit` from a live
   session is heard through the note, after the friend's drop.
+* A drop during a re-sync (`LinkSync`) ends the session instead of
+  redialing (`rbDropped` -> `netPeerGone`, which posts the note), and so
+  does a redial's rendezvous answered "update" (the server's minimum
+  client version): each is a `quit`.
+* The server: as `LinkPairing` (the Rust server, `hub.rs`, and server.js
+  agree on every transition here, 2026-12-15), and `POST /bye`
+  (`http.rs` `bye` -> `leave_note`; server.js `leaveNote`). The note's rate
+  limit and the cap on notes held are a note that never arrives, which a
+  beacon may be anyway. Both servers close the leaver's own seat; its page
+  closed it already, so `byeSeat` drops it without an `onclose`.
 
 ## Results
 
@@ -358,8 +370,8 @@ def srvMeet (k : Nat) (s : State) : State :=
     else if (s.socks g).owner == o then evict g (some h) k s
     else srvClose k (push k .inUse s)
 
-/-- The `rendezvous` branch: a goodbye note on the code from another page
-    answers `bye` and closes the socket. -/
+/-- `rendezvous`: a goodbye note on the code from another page answers `bye`
+    and closes the socket (`note_for`, checked before the stale seat). -/
 def srvRz (k : Nat) (s : State) : State :=
   if s.note == some (s.socks k).owner.other then srvClose k (push k .bye s) else srvMeet k s
 
@@ -369,8 +381,8 @@ def byeSeat (c : Cl) (k : Nat) (s : State) : State :=
   if (s.socks k).owner = c then updK k (fun x => { x with srv := false }) s
   else srvClose k (push k .bye s)
 
-/-- `leaveNote`: c's `POST /bye` arrives. The note is kept; the code's room,
-    if any, is gone. -/
+/-- `leave_note` (server.js `leaveNote`): c's `POST /bye` arrives. The note is
+    kept; the code's room, if any, is gone. -/
 def leaveNote (c : Cl) (s : State) : State :=
   let s := { s with note := some c, post := fun d => if d = c then false else s.post d }
   match s.room with

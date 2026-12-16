@@ -1,6 +1,7 @@
 -- What this models, for tools/formal/anchors.mjs (which lists stale models):
 -- @models web/netplay.js: armManualFallback makeSession netFail netShutdown onSigMessage rtcGaveUp sigConnect sigDialAgain sigRedial sigRendezvous sigRewait startRtc wireChannel on:click
--- @models rust/crates/dingbat-signaling/src/main.rs: onText teardown notifyClosed normalizeId handleClient handleClientBody
+-- @models rust/crates/dingbat-signaling/src/hub.rs: on_message relay rendezvous evict_stale_seat leave_room end close close_with fail send normalize_id
+-- @models rust/crates/dingbat-signaling/src/conn.rs: websocket on_bytes on_deadline write_loop
 -- @models web/signaling/server.js: attach leave closeRoom relayFrom normalizeId
 
 /-
@@ -81,8 +82,24 @@ without anyone pressing Connect again. The fixes, by function:
   the 20 s pairing deadline does not fire on a side whose peer's channel is
   already open on it (`peerOpenOnMe`); that side's own channel follows
   within a round trip. Slow networks are otherwise free to let any timer
-  win, and the server's room TTL and rate limits are not modelled.
+  win.
 * A dial that fails before opening is `die` on a connecting socket.
+* The server is the Rust one (`hub.rs`: every room transition runs to
+  completion on one thread, so each is one event here) and its twin
+  server.js; they match on every transition modelled (2026-12-15: create,
+  join, a third arrival, relay, a stale seat, close, socket death, who is
+  told what and in which order). Not modelled: the per-address caps, the
+  rendezvous rate limit, the room TTL, the relay allowlist and byte budget,
+  the 64 KB message cap and the Rust outbox bound (a client that stops
+  reading is ended). Each ends a socket with an `error` (the client's
+  `netFail`) or without a word, and the latter is `die` then `srvNotice`.
+  So is a socket that has not rendezvoused 30 s after it connected (Rust
+  drops it silently; server.js sends "no rendezvous" first).
+* The 90 s reaper: Rust pings a socket quiet for 30 s and drops it after
+  90 s with nothing received (`conn.rs`); server.js sweeps every 30 s, so
+  90 to 120 s. A server close is a TCP shutdown after the queued frames
+  (Rust) or a close frame after them (server.js); either way the browser
+  delivers what came first, then `onclose` (`srvClosed`).
 
 ## Results
 
@@ -110,8 +127,8 @@ with an open path between the players:
   socket, and A fails "The other side left".
 
 Proved for the fixed code: the linked-close race and both suspension traces
-now link with no further click (`regress_*`; the fixed client alone, on the
-server still deployed, recovers from its ghost seat only if the friend comes
+now link with no further click (`regress_*`; the fixed client alone, on a
+server without the stale-seat drop, recovers from its ghost seat only if the friend comes
 after its deadline: `regress_own_ghost_client_only`,
 `client_only_ghost_still_in_use`); a peer that leaves before the
 descriptions crossed sends the survivor back to waiting instead of an
@@ -211,7 +228,8 @@ structure Cfg where
 
 def Cfg.old : Cfg := ⟨false, false⟩
 def Cfg.new : Cfg := ⟨true, true⟩
-/-- The fixed web app against the server still deployed. -/
+/-- The fixed web app against a server without the stale-seat drop (both servers
+    have it now). -/
 def Cfg.newClient : Cfg := ⟨true, false⟩
 
 structure State where
@@ -243,7 +261,7 @@ def updK (k : Nat) (f : Sock → Sock) (s : State) : State :=
 def updP (p : Nat) (f : PC → PC) (s : State) : State :=
   { s with pcs := fun j => if j = p then f (s.pcs j) else s.pcs j }
 
-/-! ## The server (hub.rs `on_message` / `end`; server.js `attach`) -/
+/-! ## The server (hub.rs `on_message` / `rendezvous` / `end`; server.js `attach` / `leave`) -/
 
 /-- The server sends `m` on `k`: lost if it no longer holds `k`, the
     connection is gone, or the client has closed its end. -/
@@ -279,7 +297,9 @@ def pair (h k : Nat) (s : State) : State :=
 /-- Fixed server: arrival `k` carries the id of seat `j`'s page, so `j` is that
     page's stale socket (it redialed). `j` is dropped without a word; the other
     seat `i`, if any, is told `peer-closed` (its pairing was with the stale
-    socket) and goes back to waiting; `k` holds the room. -/
+    socket) and goes back to waiting; `k` holds the room (`evict_stale_seat`).
+    Both servers also close `j`; its page closed it before redialing, so no
+    `onclose` is missing here. -/
 def evict (j : Nat) (i : Option Nat) (k : Nat) (s : State) : State :=
   let s := updK j (fun x => { x with srv := false }) s
   let s := match i with
@@ -287,7 +307,7 @@ def evict (j : Nat) (i : Option Nat) (k : Nat) (s : State) : State :=
     | none => s
   push k .waiting { s with room := some ⟨k, none⟩ }
 
-/-- The `rendezvous` branch of `onText`. -/
+/-- `rendezvous` (hub.rs; server.js `attach`'s `rendezvous` branch). -/
 def srvRz (cfg : Cfg) (k : Nat) (s : State) : State :=
   let o := (s.socks k).owner
   match s.room with
@@ -300,7 +320,10 @@ def srvRz (cfg : Cfg) (k : Nat) (s : State) : State :=
     else if cfg.server && (s.socks g).owner == o then evict g (some h) k s
     else srvClose k (push k .inUse s)
 
-/-- Post-pair relay: only between the room's two seats. -/
+/-- Post-pair relay (hub.rs `relay`, server.js `relayFrom`): only between the
+    room's two seats. A frame from a socket in no pairing is unreachable here
+    (a client sends a description only once paired); the servers would
+    answer it with an error and close it. -/
 def relay (k p : Nat) (s : State) : State :=
   match s.room with
   | some ⟨h, some g⟩ =>
@@ -605,7 +628,7 @@ theorem bug_linked_close_fails_both :
   decide
 
 /-- Fixed client: B has the offer, so `peer-closed` means A most likely linked;
-    B's channel opens. Holds on the server still deployed. -/
+    B's channel opens. Holds without the server's fix too. -/
 theorem regress_linked_close :
     witnesses .newClient (handshake ++ [.dcOpen .a, .srvRecv 0, .deliver 1, .dcOpen .b])
       bothLinked = true ∧
