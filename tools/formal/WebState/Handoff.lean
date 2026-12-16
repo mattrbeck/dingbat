@@ -264,6 +264,11 @@ Line numbers above are bfe5d5c5's; the code since, by function:
 * The flush sends a DS game's ROM last and not while a DS game runs, and
   `unloadGame` of a DS game schedules a flush: no ROM and no DS game is
   modelled here. `loadRom` no longer toasts that DS games stay here.
+* 53a5d16c: the keep is stamped past the record there
+  (`keepReplacedSave`), so every keep stores, as `keepOld` already had it;
+  and nothing is kept for a game loaded or loading when its download ends,
+  as `keepOld` already sits in `fileStep`'s closed-game branch (the files
+  pass never writes an open game's save).
 -/
 
 namespace WebState.Handoff

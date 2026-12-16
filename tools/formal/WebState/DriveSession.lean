@@ -86,7 +86,10 @@ Caught up to 2bd23963 (2026-12-16, "DS games sync to Drive"):
   (`keepOldSave`): an IndexedDB write of `oldsave:<game>` and a
   `markUpload` of it, before the write segment: here a `write` and a `mark`
   of that key, events the model lets run at any time (the pull itself is
-  opaque). What the keep buys is `DriveLibrary.Keep`'s.
+  opaque). What the keep buys is `DriveLibrary.Keep`'s. Checked again
+  against 53a5d16c: the keep is asked only for a game not loaded when its
+  download ends, and stamped past the record there (`keepReplacedSave`):
+  the same write and mark, or none.
 
 ## `Queue`: the dirty queue, the flusher, the lamp (one account, linked)
 

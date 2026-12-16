@@ -125,6 +125,9 @@ writes a DS game's picture as any library game's (its write of
 `frame:<name>`, for any name), and keeps a replaced save aside before its
 save write (no picture work). None changes a writer, reader or object URL
 modelled here.
+Checked again against 53a5d16c (2026-12-16): the pull keeps no save aside
+for a game loaded or loading when its download ends, and stamps a keep past
+the record there: no picture work.
 
 ## Writers of "frame:<name>"
 * `storeLastFrame` (6383–6405): copies the wasm framebuffer

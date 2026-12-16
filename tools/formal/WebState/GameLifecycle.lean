@@ -88,6 +88,11 @@ neither the last synced nor Drive's aside before its write segment
 file here); the write segment's checks (the game neither loaded nor
 loading, then the write) are as before, so `pullW` stands for it. What the
 keep buys and misses is `DriveLibrary.Keep`'s.
+Checked again against 53a5d16c (2026-12-16): the pull keeps nothing for a
+game loaded or loading when its download ends (no awaits then before the
+write segment's check, which skips the write in the same segment), and
+stamps a keep past the record there (`keepReplacedSave`): a write fewer, and
+the same `pullW` otherwise.
 
 | JS                                             | lines        |
 |------------------------------------------------|--------------|

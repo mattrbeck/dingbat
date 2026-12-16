@@ -1335,12 +1335,13 @@ and `Handoff` changed, the other six (`GameLifecycle`, `Modals`, `Netplay`,
 - `DriveLibrary.Keep` (new, Layer 4): one game's save, its kept record
   (`oldsave:<game>`, one per game; `storeKeptRecord` keeps the later `kept`
   stamp), Drive's copies, Restore, and other devices' saves and records
-  landing at any time; the pull's iteration split at each await. Proved:
-  `pull_write_keeps` (when the write segment runs over a save Drive never
-  had, untouched since the pull read it, the save survives or is the kept
-  record, unless the keep was refused), `refused_only_ahead` (refused only
-  by a record from another device whose clock was ahead of this one),
-  `pull_write_keeps_unsent`; `regress_unsent_save_replaced` against
+  landing at any time; the pull's iteration split at each await. `Code` runs
+  the pull before 2bd23963, at it, and at 53a5d16c (below); proved of
+  53a5d16c: `pull_write_keeps` (when the write segment runs over a save
+  Drive never had, untouched since the pull read it, the save survives or
+  is the kept record), `refused_only_touched` (a keep is refused only when
+  a Restore's record lands inside the keep's own requests),
+  `no_keep_when_loaded`; `regress_unsent_save_replaced` against
   `bug_unsent_save_replaced_v1` (the code before), `synced_save_not_kept`.
 - `Handoff`: the files pass keeps the save aside (`keepOld`, field `old`,
   counted by `kept`); `edge_closed_copy_yields` changes meaning: device 1's
@@ -1349,33 +1350,54 @@ and `Handoff` changed, the other six (`GameLifecycle`, `Modals`, `Netplay`,
   (`s.a.old`, `kept ... = true`).
 
 **New (Low): one kept save per game, and a keep drops the one before.**
-The keep holds one record per game and the later stamp wins, so the
-keep's guarantee lasts until the next keep. Four ways to lose a save Drive
-never had, each a `DriveLibrary.Keep` trace and, but the last, reproduced
-against web/index.js (scratch tests, two devices on the fake Drive):
-1. `bug_second_replace_drops_first`: a save kept by one pull (1); the
-   player plays on from Drive's (3) and another device's save lands before
-   this device's flush; the next pull keeps 3 over 1. The kept record has
-   reached Drive by then, and its flush sends 3 over it: 1 is nowhere.
-2. `bug_keep_without_write_drops_first`: the same, but the game is opened
-   during the download. The keep does not ask; the write segment then
-   skips the loaded game. 3 is both the save and the kept record, nothing
-   was replaced, and 1 is gone.
-3. `bug_restore_then_pull_drops_switch_back`: Restore during the pull's
-   download puts 1 back and keeps 3 ("Restore again to switch back"); the
-   pull reads 1, which Drive never had, keeps it over 3, and writes Drive's
-   save: 3 is gone.
-4. `bug_restore_during_pull_lost`: a Restore whose save put lands between
-   the pull's read and its write: the write segment does not re-read the
-   save, so the restored save is written over (a two-request window; not
-   reproduced).
-**New (Low): a refused keep still writes, with no toast.**
-`bug_keep_refused_still_writes`: a kept record from a device whose clock
-is ahead of this one (a Restore there leaves a "restored" record stamped by
-its clock) makes `storeKeptRecord` refuse this device's keep; `keepOldSave`
-returning false only stops the toast, and the write goes on. Reproduced
-with one device an hour ahead. A fix for all five could make the write
-segment depend on the keep (skip the write when the keep was asked and did
-not store, or when the save changed since it was read), and keep more than
-one record, or never let a "replaced" keep displace a record that is still
-unsynced; that is a product choice, so the models record the traces.
+The keep holds one record per game and a new keep wins, so the keep's
+guarantee lasts until the next keep. Ways to lose a save Drive never had,
+each a `DriveLibrary.Keep` trace, those marked reproduced against
+web/index.js with scratch tests (two devices on the fake Drive):
+1. `bug_second_replace_drops_first` (open; reproduced): a save kept by one
+   pull (1); the player plays on from Drive's (3) and another device's save
+   lands before this device's flush; the next pull keeps 3 over 1. The kept
+   record has reached Drive by then, and its flush sends 3 over it: 1 is
+   nowhere.
+2. `bug_keep_without_write_drops_first_v1` (fixed by 53a5d16c; reproduced):
+   the same, but the game is opened during the download. The keep did not
+   ask; the write segment then skipped the loaded game: 3 was both the save
+   and the kept record, nothing was replaced, and 1 was gone. Now
+   `regress_keep_without_write_drops_first`. What is left:
+   `bug_open_during_keep_drops_first` (open; not reproduced): the game
+   opened during the keep's own four IndexedDB requests, after the check at
+   the download's end, still drops the record before.
+3. `bug_restore_then_pull_drops_switch_back` (open; reproduced): Restore
+   during the pull's download puts 1 back and keeps 3 ("Restore again to
+   switch back"); the pull reads 1, which Drive never had, keeps it over 3,
+   and writes Drive's save: 3 is gone.
+4. `bug_restore_during_pull_lost` (open; not reproduced): a Restore whose
+   save put lands between the pull's read and its write: the write segment
+   does not re-read the save, so the restored save is written over (a
+   two-request window).
+
+**New (Low), fixed by 53a5d16c: a refused keep still wrote, with no
+toast.** `bug_keep_refused_still_writes_v1`: a kept record from a device
+whose clock is ahead of this one (a Restore there leaves a "restored"
+record stamped by its clock) made `storeKeptRecord` refuse this device's
+keep; `keepOldSave` returning false only stopped the toast, and the write
+went on. Reproduced with one device an hour ahead.
+
+## Fixed (2026-12-16, 53a5d16c)
+
+`keepReplacedSave` (the pull, and `resumeMoment`) stamps a keep
+`max(now, the record's kept + 1)`, and the pull keeps nothing for a game
+loaded or loading when its download ends. web/tests/sync-ds.test.mjs ("an
+unsent save is kept over a record stamped by a clock ahead", "a game opened
+while Drive's save comes down keeps its save and its kept record").
+`DriveLibrary.Keep.regress_keep_refused_still_writes` and
+`regress_keep_without_write_drops_first`, on the traces of their `_v1`
+bugs; `pull_write_keeps` lost its "unless refused" premise
+(`refused_only_ahead` and `pull_write_keeps_unsent` gave way to
+`refused_only_touched`: what can still refuse a keep is a Restore's record
+landing inside the keep's requests, which `touched` already excepts). Open
+as they were: `bug_second_replace_drops_first`,
+`bug_restore_then_pull_drops_switch_back`, `bug_restore_during_pull_lost`,
+and the narrowed `bug_open_during_keep_drops_first`. The models of
+`pullSyncInner` and `resumeMoment` (DriveSession, GameLifecycle, Handoff,
+SavePersistence, Thumbnails) say why the fix changes nothing of theirs.

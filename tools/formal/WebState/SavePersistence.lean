@@ -63,6 +63,10 @@ here); `loadRom` no longer toasts that DS games stay here; `unloadGame` of a
 DS game schedules a flush when files are queued (a DS game's battery is the
 DS core's). The pull's keep of a save it replaces (`keepOldSave`) is
 `DriveLibrary.Keep`'s and `Handoff`'s.
+Checked again against 53a5d16c (2026-12-16): `resumeMoment` keeps the save
+it leaves through `keepReplacedSave` (one more `dbGet` of the kept record,
+and a stamp past it): the copy under `oldsave:` is still not modelled, and
+the awaits before `launchRom` are merged as before.
 
 * The core (Rust, dingbat-core) keeps the cart's battery RAM in memory and
   marks it dirty when the game writes it (gb `ram_dirty`, gba
