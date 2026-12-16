@@ -626,7 +626,8 @@ export const loadApp = async ({ localStorageSeed = {}, confirmResult = true,
     };
   }
   // The app's one question (index.js askConfirm): recorded as it opens and
-  // answered at once from state.confirmResult.
+  // answered at once from state.confirmResult; null leaves it open for the
+  // test to press a button.
   const confirmEl = document.getElementById("confirm-modal");
   const confirmOpen = confirmEl.classList.add.bind(confirmEl.classList);
   confirmEl.classList.add = (...cs) => {
@@ -634,6 +635,7 @@ export const loadApp = async ({ localStorageSeed = {}, confirmResult = true,
     if (!cs.includes("open")) return;
     const said = (id) => String(document.getElementById(id).textContent);
     confirms.push([said("confirm-title"), said("confirm-text"), said("confirm-note")].filter(Boolean).join(" "));
+    if (state.confirmResult === null) return;
     const answer = state.confirmResult ? "confirm-ok" : "confirm-cancel";
     queueMicrotask(() => document.getElementById(answer).dispatch("click"));
   };

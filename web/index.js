@@ -9571,14 +9571,20 @@ const applyImportedSave = async (bytes, fileName) => {
     showNotice(unwrapped.error);
     return;
   }
+  const asked = currentOriginalName;
   const notes = [];
-  if (stripExt(fileName) !== stripExt(currentOriginalName)) notes.push("The file's name doesn't match this game.");
+  if (stripExt(fileName) !== stripExt(asked)) notes.push("The file's name doesn't match this game.");
   if (unwrapped.warning) notes.push(unwrapped.warning[0].toUpperCase() + unwrapped.warning.slice(1) + ".");
   if (!(await askConfirm({
     title: "Replace this game's save?",
-    text: "The save for “" + displayName(currentOriginalName) + "” is replaced with " + fileName + ".",
+    text: "The save for “" + displayName(asked) + "” is replaced with " + fileName + ".",
     note: notes.join(" "), ok: "Replace Save", danger: true,
   }))) return;
+  // A ROM dropped behind the question has booted: the file is not its save.
+  if (currentOriginalName !== asked) {
+    showToast("Save not replaced: another game was opened");
+    return;
+  }
   bytes = unwrapped.bytes;
   // Detached first, as Reset: the save being replaced must not be persisted
   // on the way out (the flush would write the core's own RAM over the
@@ -11357,13 +11363,13 @@ statesLoadBtn.addEventListener("click", async () => {
 
 statesDeleteBtn.addEventListener("click", async () => {
   if (!currentOriginalName || !slotHasState[selectedSlot]) return;
+  // Taken now: another game or slot may be the current one by the answer.
+  const keys = [slotStateKey(currentOriginalName, selectedSlot), slotMetaKey(currentOriginalName, selectedSlot)];
   const label = selectedSlot === 0 ? "the Quick slot" : "slot " + (selectedSlot + 1);
   if (!(await askConfirm({ title: "Delete the state in " + label + "?", text: "This can't be undone.",
                            ok: "Delete", danger: true }))) return;
-  await dbDelete(slotStateKey(currentOriginalName, selectedSlot));
-  await dbDelete(slotMetaKey(currentOriginalName, selectedSlot));
-  markDelete(slotStateKey(currentOriginalName, selectedSlot));
-  markDelete(slotMetaKey(currentOriginalName, selectedSlot));
+  for (const key of keys) await dbDelete(key);
+  for (const key of keys) markDelete(key);
   showToast("Deleted " + label);
   await renderStatesGrid();
 });

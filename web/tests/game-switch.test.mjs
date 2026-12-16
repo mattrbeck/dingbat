@@ -14,7 +14,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
-import { loadApp, jsonRes, bytesRes, u8, eq, settle, gameTiles } from "./helpers.mjs";
+import { loadApp, jsonRes, bytesRes, u8, eq, settle, gameTiles, fakeFile } from "./helpers.mjs";
 
 // A ROM is [id, ...]; a battery save is [id of the game that wrote it, n].
 const ROM = { "A.gba": 0x0a, "B.gba": 0x0b, "C.gba": 0x0c };
@@ -641,6 +641,49 @@ test("an imported save survives the reboot, and no Resume offers the replaced on
   assert.equal(core(app).applied, 0, "no Resume puts the replaced battery back");
   await autosave(app);
   eq(app.idb.get("save:A.gba"), imported);
+});
+
+// The question names the game it was asked of. A ROM dropped behind the open
+// dialog boots, and the answer must not land on that game
+// (bug_import_lands_on_other_game).
+const dropBehindDialog = async (app) => {
+  const rom = u8(ROM["B.gba"], 0, 0, 0xea); // an ARM branch: passes the file check
+  app.idb.set("rom:B.gba", { name: "B.gba", data: rom });
+  app.runIn("handleDroppedFile")(fakeFile("B.gba", rom));
+  await drain();
+  assert.equal(named(app), "B.gba", "B booted behind the dialog");
+  app.document.getElementById("confirm-ok").dispatch("click");
+  await drain();
+};
+
+test("an import does not land on a game loaded behind its dialog", async () => {
+  const app = await boot();
+  await play(app, "B.gba");
+  const b = gameSaves(app, 3);
+  await autosave(app);
+  await playAThenHome(app);
+  await play(app, "A.gba");
+  app.setConfirmResult(null);
+  app.runIn("applyImportedSave")(u8(0x0a, 0x42), "A.sav");
+  await drain();
+  await dropBehindDialog(app);
+  eq(app.idb.get("save:B.gba"), b, "B keeps its own save");
+  eq(core(app).ram, [...b], "and runs on it");
+});
+
+test("deleting a state does not delete one of a game loaded behind its dialog", async () => {
+  const app = await boot();
+  await play(app, "A.gba");
+  const key = (n) => app.runIn("slotStateKey")(n, 2);
+  app.idb.set(key("A.gba"), u8(1));
+  app.idb.set(key("B.gba"), u8(2));
+  app.runIn("selectedSlot = 2; slotHasState = [false, false, true];");
+  app.setConfirmResult(null);
+  app.document.getElementById("states-delete").dispatch("click");
+  await drain();
+  await dropBehindDialog(app);
+  eq(app.idb.get(key("B.gba")), u8(2), "B keeps its state");
+  assert.equal(app.idb.get(key("A.gba")), undefined, "A's, the one asked about, is gone");
 });
 
 // ── Low: the quota retry (SavePersistence) ──────────────────────────────────
