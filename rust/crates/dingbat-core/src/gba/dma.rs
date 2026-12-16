@@ -421,7 +421,7 @@ impl Gba {
 
     /// Dispatch the events due by the burst's cycle, as preempt_point does
     pub fn fifo_drain(&mut self) {
-        self.apu_catchup_all();
+        psg_catchup_all(self);
         let next_step = self.apu_next_step();
         if self.bus_now() >= core::cmp::min(self.scheduler.next_event, next_step) {
             let inside = self.bus.in_catch_up;
@@ -647,7 +647,7 @@ impl Gba {
                 if preemptible {
                     // The PSG waveform deadlines are not in evbuf but must gate the
                     // drain, or scheduler.cycles lags and schedule() anchors early.
-                    self.apu_catchup_all();
+                    psg_catchup_all(self);
                     let next_step = self.apu_next_step();
                     if self.bus_now() >= core::cmp::min(self.scheduler.next_event, next_step) {
                         self.catch_up();

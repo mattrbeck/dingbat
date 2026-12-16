@@ -527,7 +527,7 @@ impl Gb {
             // apu/*).
             0xFF76 => {
                 if self.cgb_enabled {
-                    self.apu_catchup_all();
+                    psg_catchup_all(self);
                     self.apu_env_late_due();
                     let mut lo = self.apu.channel1.sq_dac_input();
                     let mut hi = self.apu.channel2.sq_dac_input();
@@ -546,7 +546,7 @@ impl Gb {
             }
             0xFF77 => {
                 if self.cgb_enabled {
-                    self.apu_catchup_all();
+                    psg_catchup_all(self);
                     self.apu_env_late_due();
                     self.apu.channel3.ch3_dac_input() | (self.apu.channel4.ch4_dac_input() << 4)
                 } else {

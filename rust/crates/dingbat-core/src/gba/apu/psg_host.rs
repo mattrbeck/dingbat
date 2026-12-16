@@ -17,6 +17,10 @@ impl PsgHost for Gba {
     fn psg_now(&mut self) -> CycleCount {
         self.scheduler.cycles
     }
+    #[inline(always)]
+    fn psg_sched(&mut self) -> &mut Scheduler {
+        &mut self.scheduler
+    }
     // The GB's absolute rates on a 4x faster clock: GBATEK gives channel 3 as
     // 2097152/(2048-n) Hz on both machines.
     #[inline(always)]
@@ -104,8 +108,6 @@ impl PsgApu for APU {
     }
 }
 
-pub const GBA_NO_STEP: CycleCount = PSG_NO_STEP;
-
 // Cycles after a SOUNDCNT_X master-on in which an NRx4 length enable is
 // clocked as in a length period's first half whatever the sequencer says. AGB
 // SP: payloads/fsfirst.s triggers ch2 with counter 1 four cycles after
@@ -118,7 +120,7 @@ impl Gba {
     #[inline]
     pub fn length_half(&self) -> bool {
         self.apu.first_half_of_length_period
-            || (self.apu.power_on_at != GBA_NO_STEP
+            || (self.apu.power_on_at != PSG_NO_STEP
                 && self.scheduler.cycles - self.apu.power_on_at < PSG_POWER_ON_WINDOW as CycleCount)
     }
 }
@@ -136,7 +138,7 @@ pub const PSG_S0_APU_PHASE: u32 = 2u32;
 knob!(PSG_S0_AFTER_SHIFT: bool = true);
 
 /// When a trigger written at cycle t that failed the shift-0 check stops the
-/// channel, or GBA_NO_STEP when the check never sees it. AGB SP, SOUNDCNT_X
+/// channel, or PSG_NO_STEP when the check never sees it. AGB SP, SOUNDCNT_X
 /// read 3 cycles apart after the trigger at 16 phases:
 /// - slow (s0_slow: no sweep calculation since a master-on and no 512 Hz step
 ///   while the CPU was halted, tick_frame_sequencer): taken on the next edge of
@@ -162,7 +164,7 @@ pub fn ch1_s0_kill_at(t: CycleCount, slow: bool, anchor: u8, after: u8) -> Cycle
             u = (u + 10) & 15;
         }
         if u == 12 || u == 13 {
-            return GBA_NO_STEP;
+            return PSG_NO_STEP;
         }
         if u >= 14 {
             return t + (26 - u as isize) as CycleCount;
@@ -182,7 +184,7 @@ pub fn ch1_s0_kill_at(t: CycleCount, slow: bool, anchor: u8, after: u8) -> Cycle
     } else {
         let into = ((t + 1 - anchor as CycleCount) as u32) & 7; // 0 = on a 2 MHz edge
         if into == 0 {
-            return GBA_NO_STEP;
+            return PSG_NO_STEP;
         }
         let taken = t + (8 - into) as CycleCount;
         result = taken + (if (((taken - anchor as CycleCount) as u32) & 15) == 15 { 5 } else { 1 });
@@ -227,7 +229,7 @@ impl Gba {
     #[inline]
     pub fn ch1_settle(&mut self) {
         if self.apu.channel1.kill_at <= self.scheduler.cycles {
-            self.apu.channel1.kill_at = GBA_NO_STEP;
+            self.apu.channel1.kill_at = PSG_NO_STEP;
             self.apu.channel1.enabled = false;
         }
     }

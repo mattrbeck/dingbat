@@ -18,6 +18,10 @@ impl PsgHost for Gb {
         self.scheduler.cycles
     }
     #[inline(always)]
+    fn psg_sched(&mut self) -> &mut Scheduler {
+        &mut self.scheduler
+    }
+    #[inline(always)]
     fn psg_shl(&mut self) -> u8 {
         self.scheduler.speed()
     }
@@ -117,8 +121,6 @@ impl PsgApu for GbApu {
         &mut self.env_late_pending
     }
 }
-
-pub const GB_NO_STEP: CycleCount = PSG_NO_STEP;
 
 impl Gb {
     /// One APU tick in scheduler cycles: the frequency timers run at 1 MHz

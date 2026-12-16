@@ -160,7 +160,7 @@ halving is the code-0 carve-out `channel_4_frequency_alignment` derived independ
 NR43 write re-interprets both stages: the shift picks a different bit of the count already
 reached, and the divisor countdown keeps running, reloading with the new divisor only when
 it expires — except a write on the exact increment cycle, where the reload is the new
-divisor rounded up onto the 512 kHz grid. Code: `GbChannel4.div_counter` / `div_next`,
+divisor rounded up onto the 512 kHz grid. Code: `PsgNoise.div_counter` / `div_next`,
 `ch4_steps_to_rise`, the NR43 arm of `ch4_write`; `psg_noise_first_inc` stays the trigger's
 single source of truth. The divisor stage is advanced lazily (`ch4_advance_divisor`) —
 eagerly it cost measurable instructions for state nothing reads between writes.
@@ -200,7 +200,7 @@ only by a register write or a power-on, so a rollback snapshot that replays the 
 reconstructs it. Serialising them costs a GB payload revision bump; if one happens for any
 reason, add all of them:
 
-`GbApu.tick_phase`, `GbApu.div_skip`, `GbApu.noise_phase`, `GbChannel1/2.sample_bit`,
+`GbApu.tick_phase`, `GbApu.div_skip`, `GbApu.noise_phase`, `PsgSquare.sample_bit`,
 `PsgSquare.last_step_at` (cleared by `apu_rebase`), `PsgSweepSquare.sweep_check_at`
 (cleared on CH1 state load so a stale deadline cannot fire against loaded registers),
 `PsgWave.wave_fetched`, `PsgEnvChannel.env_extra_tick`, `PsgNoise.div_counter` /

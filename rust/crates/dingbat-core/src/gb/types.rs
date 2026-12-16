@@ -869,13 +869,6 @@ impl DerefMut for GbFifoPpu {
 
 // ---- APU ----
 
-pub type GbSoundChannel = PsgChannel;
-pub type GbVolumeEnvChannel = PsgEnvChannel;
-pub type GbChannel1 = PsgSweepSquare;
-pub type GbChannel2 = PsgSquare;
-pub type GbChannel3 = PsgWave;
-pub type GbChannel4 = PsgNoise;
-
 #[derive(Clone, Default)]
 pub struct GbApu {
     pub sound_enabled: bool,
@@ -908,10 +901,10 @@ pub struct GbApu {
     pub stretch: Option<Box<crate::common::timestretch::TimeStretch>>,
     pub stretch_engaged: bool,
     pub owns_audio: bool,
-    pub channel1: GbChannel1,
-    pub channel2: GbChannel2,
-    pub channel3: GbChannel3,
-    pub channel4: GbChannel4,
+    pub channel1: PsgSweepSquare,
+    pub channel2: PsgSquare,
+    pub channel3: PsgWave,
+    pub channel4: PsgNoise,
     pub dc_cap_left: f32,
     pub dc_cap_right: f32,
     // gambatte's `_outaudio0/1` verdict is every sample of the final frame, at

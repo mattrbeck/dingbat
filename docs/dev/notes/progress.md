@@ -9,7 +9,7 @@ Dated work logs live in git history. This is where each subsystem stands.
 | CPU (ARM/THUMB) | Complete; jsmolka gba-tests, FuzzARM, armwrestler (`tests/results.md`) |
 | Bus | Cycle-counted waitstates, prefetch, open bus; mGBA suite tallies in `tests/results_mgba_suite.md` |
 | PPU | Modes 0–5, sprites, windows, blending, mosaic; compositing per window span |
-| APU | PSG 1–4 lazily caught up in closed form (observation points listed above `apu_catchup_all` in `gba/apu.rs`); Direct Sound FIFO with true-phase cubic reconstruction (`fifo_interp`), bit-true DAC mode available |
+| APU | PSG 1–4 lazily caught up in closed form; Direct Sound FIFO with true-phase cubic reconstruction (`fifo_interp`), bit-true DAC mode available |
 | DMA | Four channels, priority preemption, video capture |
 | Timers | Scheduler-driven, cascade, overflow IRQ |
 | Serial | Multi, Normal 8/16/32; in-process link, TCP, WebRTC; input-rollback netplay |

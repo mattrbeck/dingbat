@@ -585,7 +585,7 @@ impl Gba {
         }
         // PSG next_step deadlines are absolute cycles outside the scheduler: catch
         // up first (all deadlines then lie ahead) and move them with the events.
-        self.apu_catchup_all();
+        psg_catchup_all(self);
         // Channel 4's divisor deadline can be in the past (catch-up stops at the
         // last LFSR shift): settle it before the clock moves (as gb_rebase).
         ch4_advance_divisor(self);

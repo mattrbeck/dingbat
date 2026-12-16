@@ -117,7 +117,7 @@ impl Gba {
         result.soundbias = SOUNDBIAS(0x200u16);
         result.buffer_pos = 0;
         result.frame_sequencer_stage = 0;
-        result.power_on_at = GBA_NO_STEP;
+        result.power_on_at = PSG_NO_STEP;
         result.first_half_of_length_period = false;
         result.sync = true;
         result.channel_mask = [true, true, true, true, true, true];
@@ -238,14 +238,6 @@ mod audio_dump {
 pub use audio_dump::*;
 
 impl Gba {
-    #[inline]
-    pub fn apu_catchup_all(&mut self) {
-        ch1_catchup(self);
-        ch2_catchup(self);
-        ch3_catchup(self);
-        ch4_catchup(self);
-    }
-
     /// Scheduler events in all but name: whatever skips the clock forward on
     /// "nothing is scheduled until X" must count them (the waitloop path).
     #[inline]
@@ -268,7 +260,7 @@ impl Gba {
     pub fn apu_rebase(&mut self, base: CycleCount) {
         macro_rules! adj {
             ($ch:expr) => {
-                if $ch.next_step != GBA_NO_STEP {
+                if $ch.next_step != PSG_NO_STEP {
                     $ch.next_step -= base;
                 }
             };
@@ -277,17 +269,17 @@ impl Gba {
         adj!(self.apu.channel2);
         adj!(self.apu.channel3);
         adj!(self.apu.channel4);
-        if self.apu.channel4.div_next != GBA_NO_STEP {
+        if self.apu.channel4.div_next != PSG_NO_STEP {
             self.apu.channel4.div_next -= base;
         }
-        self.apu.channel1.last_step_at = GBA_NO_STEP;
-        self.apu.channel2.last_step_at = GBA_NO_STEP;
+        self.apu.channel1.last_step_at = PSG_NO_STEP;
+        self.apu.channel2.last_step_at = PSG_NO_STEP;
         self.ch1_settle();
-        if self.apu.channel1.kill_at != GBA_NO_STEP {
+        if self.apu.channel1.kill_at != PSG_NO_STEP {
             self.apu.channel1.kill_at -= base;
         }
-        if self.apu.power_on_at != GBA_NO_STEP {
-            self.apu.power_on_at = if self.apu.power_on_at >= base { self.apu.power_on_at - base } else { GBA_NO_STEP };
+        if self.apu.power_on_at != PSG_NO_STEP {
+            self.apu.power_on_at = if self.apu.power_on_at >= base { self.apu.power_on_at - base } else { PSG_NO_STEP };
         }
         self.apu.dma_channels.last_update_cycle[0] -= base as i64;
         self.apu.dma_channels.last_update_cycle[1] -= base as i64;
@@ -410,7 +402,7 @@ impl Gba {
             // channel up first. But a shift-0 stop in flight is observed here as
             // a mixing sample would: ch1_settle switches the channel off without
             // catching up, freezing its duty phase where the last observer left it.
-            if self.apu.channel1.kill_at != GBA_NO_STEP {
+            if self.apu.channel1.kill_at != PSG_NO_STEP {
                 self.ch1_settle();
                 if self.apu.channel1.enabled {
                     ch1_catchup_at(self, APU_SAMPLE_PERIOD as u32);
@@ -705,7 +697,7 @@ impl Gba {
             ch4_catchup(self);
         } else if io_addr == 0x84 {
             self.ch1_settle();
-            self.apu_catchup_all();
+            psg_catchup_all(self);
         }
         if psg_in_range(io_addr) {
             let nr = GBA_PSG_NR[(io_addr - 0x60) as usize] as isize;
@@ -751,11 +743,11 @@ impl Gba {
                         apu.channel1.wave_duty_position = 0;
                         apu.channel2.wave_duty_position = 0;
                         apu.channel3.wave_ram_position = 0;
-                        apu.channel1.next_step = GBA_NO_STEP;
-                        apu.channel2.next_step = GBA_NO_STEP;
-                        apu.channel3.next_step = GBA_NO_STEP;
-                        apu.channel4.next_step = GBA_NO_STEP;
-                        apu.channel4.div_next = GBA_NO_STEP;
+                        apu.channel1.next_step = PSG_NO_STEP;
+                        apu.channel2.next_step = PSG_NO_STEP;
+                        apu.channel3.next_step = PSG_NO_STEP;
+                        apu.channel4.next_step = PSG_NO_STEP;
+                        apu.channel4.div_next = PSG_NO_STEP;
                         apu.channel4.div_counter = 0;
                         apu.channel1.frequency_shadow = 0;
                         if FIFO_MASTER_RESET {

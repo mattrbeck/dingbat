@@ -613,42 +613,6 @@ impl Gba {
 
 // ---- APU ----
 
-pub fn save_channel_base(ch: &SoundChannel, w: &mut Writer) {
-    w.write_bool(ch.enabled);
-    w.write_bool(ch.dac_enabled);
-    w.write_i32(ch.length_counter as i32);
-    w.write_bool(ch.length_enable);
-}
-
-pub fn load_channel_base(ch: &mut SoundChannel, r: &mut Reader) -> Result<(), StateError> {
-    ch.enabled = r.read_bool()?;
-    ch.dac_enabled = r.read_bool()?;
-    ch.length_counter = r.read_i32()? as isize;
-    ch.length_enable = r.read_bool()?;
-    Ok(())
-}
-
-pub fn save_channel_env(ch: &VolumeEnvelopeChannel, w: &mut Writer) {
-    save_channel_base(ch, w);
-    w.write_u8(ch.starting_volume);
-    w.write_bool(ch.envelope_add_mode);
-    w.write_u8(ch.period);
-    w.write_u8(ch.volume_envelope_timer);
-    w.write_u8(ch.current_volume);
-    w.write_bool(ch.vol_env_is_updating);
-}
-
-pub fn load_channel_env(ch: &mut VolumeEnvelopeChannel, r: &mut Reader) -> Result<(), StateError> {
-    load_channel_base(ch, r)?;
-    ch.starting_volume = r.read_u8()?;
-    ch.envelope_add_mode = r.read_bool()?;
-    ch.period = r.read_u8()?;
-    ch.volume_envelope_timer = r.read_u8()?;
-    ch.current_volume = r.read_u8()?;
-    ch.vol_env_is_updating = r.read_bool()?;
-    Ok(())
-}
-
 impl Gba {
     pub fn save_apu_state(&mut self, w: &mut Writer) {
         w.write_tag(GBA_SEC_APU);
@@ -750,7 +714,7 @@ impl Gba {
             let shadow = r.read_u16()?;
             ch.frequency_shadow = shadow & 0x7FFu16;
             let kill_in = (shadow >> 11) & 0xFu16;
-            ch.kill_at = if kill_in == 0 { GBA_NO_STEP } else { now + kill_in as CycleCount };
+            ch.kill_at = if kill_in == 0 { PSG_NO_STEP } else { now + kill_in as CycleCount };
             ch.sweep_armed = (shadow & 0x8000u16) != 0;
             ch.sweep_enabled = r.read_bool()?;
             ch.negate_used = r.read_bool()?;
@@ -1253,27 +1217,18 @@ impl Gba {
 
 // ---- The PSG's in-flight state (rev 10) ----
 
-impl Writer {
-    /// An absolute deadline as its distance from the payload's clock, which may
-    /// be negative for a stamp in the past; GBA_NO_STEP as a flag.
-    pub fn gba_savestate_write_deadline(&mut self, at: CycleCount, now: CycleCount) {
-        self.write_bool(at != GBA_NO_STEP);
-        self.write_i32(if at == GBA_NO_STEP { 0i32 } else { (at as i64 - now as i64) as i32 });
-    }
-}
-
 impl Reader {
     pub fn gba_savestate_read_deadline(&mut self, now: CycleCount, field: &str) -> Result<CycleCount, StateError> {
         let pending = self.read_bool()?;
         let d = self.read_i32()? as i64;
         if !pending {
-            return Ok(GBA_NO_STEP);
+            return Ok(PSG_NO_STEP);
         }
         // Every one carried is settled at the frame rebase (a stamp older than the
         // frame is dropped there), so it is within a frame of the clock.
         check_range(d as isize, -(1 << 20), 1 << 20, field)?;
         if now as i64 + d < 0 {
-            return Ok(GBA_NO_STEP);
+            return Ok(PSG_NO_STEP);
         }
         Ok((now as i64 + d) as CycleCount)
     }
@@ -1288,15 +1243,15 @@ impl Gba {
         w.write_bool(ch1.s0_slow);
         w.write_u8(ch1.s0_anchor | (ch1.s0_after_shift << 5));
         w.write_bool(ch1.sweep_armed);
-        w.gba_savestate_write_deadline(ch1.kill_at, now);
-        w.gba_savestate_write_deadline(apu.power_on_at, now);
+        w.write_psg_deadline(ch1.kill_at, now);
+        w.write_psg_deadline(apu.power_on_at, now);
         w.write_u8(ch1.sample_bit);
         w.write_u8(apu.channel2.sample_bit);
         w.write_bool(ch1.env_extra_tick != 0);
         w.write_bool(apu.channel2.env_extra_tick != 0);
         w.write_bool(apu.channel4.env_extra_tick != 0);
         w.write_u16(apu.channel4.div_counter);
-        w.gba_savestate_write_deadline(apu.channel4.div_next, now);
+        w.write_psg_deadline(apu.channel4.div_next, now);
         w.write_u8(apu.channel3.wave_play_bank);
     }
 
@@ -1321,10 +1276,10 @@ impl Gba {
         apu.channel4.div_counter = r.read_u16()?;
         apu.channel4.div_next = r.gba_savestate_read_deadline(now, "ch4.div_next")?;
         apu.channel3.wave_play_bank = r.read_u8()? & 1;
-        // Not in the payload: the frame rebase clears it, so it is GBA_NO_STEP at
+        // Not in the payload: the frame rebase clears it, so it is PSG_NO_STEP at
         // every boundary a state is written on.
-        apu.channel1.last_step_at = GBA_NO_STEP;
-        apu.channel2.last_step_at = GBA_NO_STEP;
+        apu.channel1.last_step_at = PSG_NO_STEP;
+        apu.channel2.last_step_at = PSG_NO_STEP;
         Ok(())
     }
 
@@ -1333,10 +1288,10 @@ impl Gba {
     /// position selects.
     pub fn default_psg_state(&mut self) {
         let apu = &mut self.apu;
-        apu.power_on_at = GBA_NO_STEP;
+        apu.power_on_at = PSG_NO_STEP;
         for ch in [&mut *apu.channel1, &mut apu.channel2] {
             ch.sample_bit = PSG_DUTY[(ch.duty & 3) as usize][(ch.wave_duty_position & 7) as usize];
-            ch.last_step_at = GBA_NO_STEP;
+            ch.last_step_at = PSG_NO_STEP;
         }
         for ch in [&mut **apu.channel1, &mut *apu.channel2, &mut *apu.channel4] {
             ch.env_extra_tick = 0;
@@ -1354,35 +1309,11 @@ impl Gba {
 
     // ---- PSG waveform deadlines <-> scheduler events ----
 
-    pub fn apu_arm_state_events(&mut self) {
-        // The catch-up guarantees each deadline is in the future (positive delay)
-        self.apu_catchup_all();
-        macro_rules! arm {
-            ($ch:ident, $et:expr) => {
-                if self.apu.$ch.next_step != GBA_NO_STEP {
-                    let c = (self.apu.$ch.next_step - self.scheduler.cycles) as isize;
-                    self.scheduler.schedule(c, $et);
-                }
-            };
-        }
-        arm!(channel1, EventType::ApuChannel1);
-        arm!(channel2, EventType::ApuChannel2);
-        arm!(channel3, EventType::ApuChannel3);
-        arm!(channel4, EventType::ApuChannel4);
-    }
-
-    pub fn apu_disarm_state_events(&mut self) {
-        self.scheduler.clear(EventType::ApuChannel1);
-        self.scheduler.clear(EventType::ApuChannel2);
-        self.scheduler.clear(EventType::ApuChannel3);
-        self.scheduler.clear(EventType::ApuChannel4);
-    }
-
     pub fn apu_extract_state_events(&mut self) {
         // `$arm` is evaluated at its one use, after the clear.
         macro_rules! take {
             ($ch:ident, $et:expr, $arm:expr) => {
-                self.apu.$ch.next_step = GBA_NO_STEP;
+                self.apu.$ch.next_step = PSG_NO_STEP;
                 for ev in self.scheduler.events() {
                     if ev.kind == $et {
                         self.apu.$ch.next_step = ev.cycles;
@@ -1422,9 +1353,9 @@ impl Gba {
         self.save_cpu_state(&mut w);
         self.save_bus_state(&mut w);
         w.write_tag(GBA_SEC_SCHED);
-        self.apu_arm_state_events();
+        psg_arm_state_events(self);
         self.scheduler.save_to(&mut w, in_process);
-        self.apu_disarm_state_events();
+        psg_disarm_state_events(self);
         self.save_irq_state(&mut w);
         self.save_mmio_state(&mut w);
         self.save_keypad_state(&mut w);

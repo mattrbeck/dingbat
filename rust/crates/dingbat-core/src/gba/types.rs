@@ -1344,13 +1344,6 @@ impl Default for PPU {
 
 // ---- APU ----
 
-pub type SoundChannel = PsgChannel;
-pub type VolumeEnvelopeChannel = PsgEnvChannel;
-pub type Channel1 = PsgSweepSquare;
-pub type Channel2 = PsgSquare;
-pub type Channel3 = PsgWave;
-pub type Channel4 = PsgNoise;
-
 /// Owned by `APU.dma_channels`.
 #[derive(Clone, Default)]
 pub struct DMAChannels {
@@ -1383,10 +1376,10 @@ pub struct APU {
     pub frame_sequencer_stage: isize,
     pub first_half_of_length_period: bool,
     pub power_on_at: CycleCount,
-    pub channel1: Channel1,
-    pub channel2: Channel2,
-    pub channel3: Channel3,
-    pub channel4: Channel4,
+    pub channel1: PsgSweepSquare,
+    pub channel2: PsgSquare,
+    pub channel3: PsgWave,
+    pub channel4: PsgNoise,
     pub dma_channels: DMAChannels,
     pub sync: bool,
     pub channel_mask: [bool; 6],

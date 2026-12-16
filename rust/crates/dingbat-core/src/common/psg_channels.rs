@@ -13,7 +13,8 @@
 //! The SameSuite rows behind the GB model: docs/dev/samesuite-apu.md.
 
 use crate::common::psg::*;
-use crate::common::scheduler::CycleCount;
+use crate::common::scheduler::{CycleCount, EventType, Scheduler};
+use crate::common::serialize::{Reader, StateError, Writer};
 
 /// Which channel a function that serves several works on.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -75,6 +76,7 @@ pub trait PsgHost {
     fn psg_apu(&mut self) -> &mut Self::Apu;
 
     fn psg_now(&mut self) -> CycleCount;
+    fn psg_sched(&mut self) -> &mut Scheduler;
     fn psg_shl(&mut self) -> u8;
     fn psg_length_half(&mut self) -> bool;
     fn psg_cgb(&mut self) -> bool;
@@ -1925,5 +1927,86 @@ pub fn psg_seq_step<H: PsgHost>(h: &mut H) {
     *h.psg_apu().psg_frame_sequencer_stage() += 1;
     if *h.psg_apu().psg_frame_sequencer_stage() > 7 {
         *h.psg_apu().psg_frame_sequencer_stage() = 0;
+    }
+}
+
+// ---- Save states ----
+
+#[inline]
+pub fn psg_catchup_all<H: PsgHost>(h: &mut H) {
+    ch1_catchup(h);
+    ch2_catchup(h);
+    ch3_catchup(h);
+    ch4_catchup(h);
+}
+
+/// The waveform deadlines go into the state as scheduler events, armed for
+/// the scheduler section and taken out again after it.
+pub fn psg_arm_state_events<H: PsgHost>(h: &mut H) {
+    // The catch-up guarantees each deadline is in the future.
+    psg_catchup_all(h);
+    let steps = [h.psg_ch1().next_step, h.psg_ch2().next_step, h.psg_ch3().next_step, h.psg_ch4().next_step];
+    let kinds = [EventType::ApuChannel1, EventType::ApuChannel2, EventType::ApuChannel3, EventType::ApuChannel4];
+    let sched = h.psg_sched();
+    for (at, kind) in steps.into_iter().zip(kinds) {
+        if at != PSG_NO_STEP {
+            let c = (at - sched.cycles) as isize;
+            sched.schedule(c, kind);
+        }
+    }
+}
+
+pub fn psg_disarm_state_events<H: PsgHost>(h: &mut H) {
+    let sched = h.psg_sched();
+    sched.clear(EventType::ApuChannel1);
+    sched.clear(EventType::ApuChannel2);
+    sched.clear(EventType::ApuChannel3);
+    sched.clear(EventType::ApuChannel4);
+}
+
+pub fn save_channel_base(ch: &PsgChannel, w: &mut Writer) {
+    w.write_bool(ch.enabled);
+    w.write_bool(ch.dac_enabled);
+    w.write_i32(ch.length_counter as i32);
+    w.write_bool(ch.length_enable);
+}
+
+pub fn load_channel_base(ch: &mut PsgChannel, r: &mut Reader) -> Result<(), StateError> {
+    ch.enabled = r.read_bool()?;
+    ch.dac_enabled = r.read_bool()?;
+    ch.length_counter = r.read_i32()? as isize;
+    ch.length_enable = r.read_bool()?;
+    Ok(())
+}
+
+pub fn save_channel_env(ch: &PsgEnvChannel, w: &mut Writer) {
+    save_channel_base(ch, w);
+    w.write_u8(ch.starting_volume);
+    w.write_bool(ch.envelope_add_mode);
+    w.write_u8(ch.period);
+    w.write_u8(ch.volume_envelope_timer);
+    w.write_u8(ch.current_volume);
+    w.write_bool(ch.vol_env_is_updating);
+}
+
+pub fn load_channel_env(ch: &mut PsgEnvChannel, r: &mut Reader) -> Result<(), StateError> {
+    load_channel_base(ch, r)?;
+    ch.starting_volume = r.read_u8()?;
+    ch.envelope_add_mode = r.read_bool()?;
+    ch.period = r.read_u8()?;
+    ch.volume_envelope_timer = r.read_u8()?;
+    ch.current_volume = r.read_u8()?;
+    ch.vol_env_is_updating = r.read_bool()?;
+    Ok(())
+}
+
+impl Writer {
+    /// An absolute deadline as its distance from the payload's clock, which
+    /// may be negative for a stamp in the past; PSG_NO_STEP as a flag. Each
+    /// core reads it back by its own rule (gb_savestate_read_deadline,
+    /// gba_savestate_read_deadline).
+    pub fn write_psg_deadline(&mut self, at: CycleCount, now: CycleCount) {
+        self.write_bool(at != PSG_NO_STEP);
+        self.write_i32(if at == PSG_NO_STEP { 0i32 } else { (at as i64 - now as i64) as i32 });
     }
 }

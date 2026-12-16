@@ -1832,9 +1832,9 @@ fn run_gba_inflight() {
     let loaded9 = e.apply_state_payload_rev(&p9, 9).is_ok();
     check(loaded9, "a rev-9 payload still loads", "");
     if loaded9 {
-        check(e.apu.power_on_at == gba::GBA_NO_STEP, "rev 9: no master-on window (the stamp was never carried)", "");
+        check(e.apu.power_on_at == gba::PSG_NO_STEP, "rev 9: no master-on window (the stamp was never carried)", "");
         check(
-            e.apu.channel1.kill_at == gba::GBA_NO_STEP && !e.apu.channel1.sweep_armed,
+            e.apu.channel1.kill_at == gba::PSG_NO_STEP && !e.apu.channel1.sweep_armed,
             "rev 9: clear spare bits read as a disarmed shift-0 check",
             "",
         );

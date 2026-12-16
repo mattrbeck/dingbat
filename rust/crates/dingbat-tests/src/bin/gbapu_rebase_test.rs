@@ -78,11 +78,11 @@ fn main() {
         let _ = emu.state_payload();
         if emu.apu.channel4.divisor_code == 3 {
             // After the write, the next LFSR shift is at most one period away.
-            emu.apu_catchup_all();
+            psg_catchup_all(&mut *emu);
             let ch = &emu.apu.channel4;
             let period = (3 << 4) as CycleCount; // DMG, single speed: 16 * code T-cycles
             let ahead = ch.next_step - emu.scheduler.cycles;
-            if !ch.enabled || ch.next_step == GB_NO_STEP || ahead == 0 || ahead > period {
+            if !ch.enabled || ch.next_step == PSG_NO_STEP || ahead == 0 || ahead > period {
                 if deadline_ok {
                     println!("  frame {}: next LFSR shift {} cycles ahead, period {}", f, ahead, period);
                 }

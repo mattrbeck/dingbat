@@ -5,7 +5,7 @@
 //! observe it (a new observer must catch up first). The frequency timer runs
 //! only while the channel is on: switching it off freezes the phase and only
 //! an APU power-off resets it (SameSuite channel_1_stop_restart), so a stopped
-//! channel parks next_step at GB_NO_STEP.
+//! channel parks next_step at PSG_NO_STEP.
 
 use super::*;
 use crate::common::timestretch::*;
@@ -170,30 +170,22 @@ impl Gb {
     }
 
     #[inline]
-    pub fn apu_catchup_all(&mut self) {
-        ch1_catchup(self);
-        ch2_catchup(self);
-        ch3_catchup(self);
-        ch4_catchup(self);
-    }
-
-    #[inline]
     pub fn apu_rebase(&mut self, base: CycleCount) {
         let apu = &mut self.apu;
-        if apu.channel4.div_next != GB_NO_STEP {
+        if apu.channel4.div_next != PSG_NO_STEP {
             apu.channel4.div_next -= base;
         }
-        if apu.channel4.restart_edge != GB_NO_STEP {
+        if apu.channel4.restart_edge != PSG_NO_STEP {
             apu.channel4.restart_edge =
-                if apu.channel4.restart_edge >= base { apu.channel4.restart_edge - base } else { GB_NO_STEP };
+                if apu.channel4.restart_edge >= base { apu.channel4.restart_edge - base } else { PSG_NO_STEP };
         }
-        if apu.channel1.sweep_arrived_at != GB_NO_STEP {
+        if apu.channel1.sweep_arrived_at != PSG_NO_STEP {
             apu.channel1.sweep_arrived_at =
-                if apu.channel1.sweep_arrived_at >= base { apu.channel1.sweep_arrived_at - base } else { GB_NO_STEP };
+                if apu.channel1.sweep_arrived_at >= base { apu.channel1.sweep_arrived_at - base } else { PSG_NO_STEP };
         }
         macro_rules! adj_sweep {
             ($field:ident) => {
-                if apu.channel1.$field != GB_NO_STEP {
+                if apu.channel1.$field != PSG_NO_STEP {
                     apu.channel1.$field -= base;
                 }
             };
@@ -201,17 +193,17 @@ impl Gb {
         adj_sweep!(sweep_check_at);
         adj_sweep!(sweep_stop_at);
         adj_sweep!(sweep_load_at);
-        apu.channel1.last_step_at = GB_NO_STEP;
-        apu.channel2.last_step_at = GB_NO_STEP;
+        apu.channel1.last_step_at = PSG_NO_STEP;
+        apu.channel2.last_step_at = PSG_NO_STEP;
         for which in [Ch1, Ch2] {
             let ch = apu.psg_square(which);
-            if ch.start_at != GB_NO_STEP {
-                ch.start_at = if ch.start_at >= base { ch.start_at - base } else { GB_NO_STEP };
+            if ch.start_at != PSG_NO_STEP {
+                ch.start_at = if ch.start_at >= base { ch.start_at - base } else { PSG_NO_STEP };
             }
         }
         macro_rules! adj {
             ($ch:expr) => {
-                if $ch.next_step != GB_NO_STEP {
+                if $ch.next_step != PSG_NO_STEP {
                     $ch.next_step -= base;
                 }
             };
@@ -255,11 +247,11 @@ impl Gb {
         if dots == 0 {
             return;
         }
-        self.apu_catchup_all();
+        psg_catchup_all(self);
         let d = (dots as CycleCount) << self.scheduler.speed();
         macro_rules! pull {
             ($x:expr) => {
-                if $x != GB_NO_STEP && $x >= d {
+                if $x != PSG_NO_STEP && $x >= d {
                     $x -= d;
                 }
             };
@@ -284,20 +276,20 @@ impl Gb {
             return;
         }
         self.apu.spsw_rephase_pending = false;
-        self.apu_catchup_all();
+        psg_catchup_all(self);
         let sh = self.scheduler.speed();
         let lead = ((if self.quirks.spsw_apu_rephase_2mhz { APU_SPSW_REPHASE_LEAD3_T } else { APU_SPSW_REPHASE_LEAD_T })
             as CycleCount)
             << sh;
         for which in [Ch1, Ch2] {
             let ch = self.apu.psg_square(which);
-            if ch.next_step != GB_NO_STEP && ch.next_step >= lead {
+            if ch.next_step != PSG_NO_STEP && ch.next_step >= lead {
                 ch.next_step -= lead;
             }
         }
         let lead3 = (APU_SPSW_REPHASE_LEAD3_T as CycleCount) << sh;
         let c3 = &mut self.apu.channel3;
-        if c3.next_step != GB_NO_STEP && c3.next_step >= lead3 {
+        if c3.next_step != PSG_NO_STEP && c3.next_step >= lead3 {
             c3.next_step -= lead3;
         }
         let g = (APU_SPSW_REPHASE_GRID_T as CycleCount) << sh;
@@ -306,7 +298,7 @@ impl Gb {
     }
 
     pub fn apu_rescale_speed(&mut self, old_speed: u8, new_speed: u8) {
-        self.apu_catchup_all();
+        psg_catchup_all(self);
         if self.apu.env_late_pending {
             self.apu.apu_env_late_run();
         }
@@ -323,14 +315,14 @@ impl Gb {
         };
         macro_rules! adj {
             ($ch:expr) => {
-                if $ch.next_step != GB_NO_STEP {
+                if $ch.next_step != PSG_NO_STEP {
                     $ch.next_step = conv($ch.next_step);
                 }
             };
         }
         macro_rules! adj_sweep {
             ($field:ident) => {
-                if self.apu.channel1.$field != GB_NO_STEP {
+                if self.apu.channel1.$field != PSG_NO_STEP {
                     self.apu.channel1.$field = conv(self.apu.channel1.$field);
                 }
             };
@@ -343,11 +335,11 @@ impl Gb {
         adj!(self.apu.channel3);
         adj!(self.apu.channel4);
         ch4_advance_divisor(self);
-        if self.apu.channel4.div_next != GB_NO_STEP {
+        if self.apu.channel4.div_next != PSG_NO_STEP {
             self.apu.channel4.div_next = conv(self.apu.channel4.div_next);
         }
-        self.apu.channel4.restart_edge = GB_NO_STEP;
-        self.apu.channel1.sweep_arrived_at = GB_NO_STEP;
+        self.apu.channel4.restart_edge = PSG_NO_STEP;
+        self.apu.channel1.sweep_arrived_at = PSG_NO_STEP;
         // Re-anchored, not rescaled: no test pins the grids' phase across a
         // switch (SameSuite switches speed before the APU power-on).
         self.apu.tick_phase = self.scheduler.cycles % ((4 as CycleCount) << new_speed);
@@ -355,7 +347,7 @@ impl Gb {
     }
 
     pub fn gb_rebase(&mut self) -> CycleCount {
-        self.apu_catchup_all();
+        psg_catchup_all(self);
         ch4_advance_divisor(self);
         let result = self.scheduler.rebase(0);
         self.apu_rebase(result);
@@ -687,7 +679,7 @@ impl Gb {
         match idx {
             0xFF10..=0xFF23 => self.apu_catchup_reg((idx - 0xFF10) as isize),
             0xFF30..=0xFF3F => ch3_catchup(self),
-            0xFF26 => self.apu_catchup_all(),
+            0xFF26 => psg_catchup_all(self),
             _ => {}
         }
         match idx {
@@ -728,20 +720,20 @@ impl Gb {
                     apu.channel1.wave_duty_position = 0;
                     apu.channel2.wave_duty_position = 0;
                     apu.channel3.wave_ram_position = 0;
-                    apu.channel1.next_step = GB_NO_STEP;
+                    apu.channel1.next_step = PSG_NO_STEP;
                     apu.env_late_pending = false;
-                    apu.channel1.sweep_check_at = GB_NO_STEP;
-                    apu.channel1.sweep_stop_at = GB_NO_STEP;
-                    apu.channel1.sweep_load_at = GB_NO_STEP;
+                    apu.channel1.sweep_check_at = PSG_NO_STEP;
+                    apu.channel1.sweep_stop_at = PSG_NO_STEP;
+                    apu.channel1.sweep_load_at = PSG_NO_STEP;
                     apu.channel1.sweep_operand = 0;
                     apu.channel1.sweep_operand_valid = false;
                     apu.channel1.sweep_frozen = 0;
                     apu.channel1.sweep_arrival_after = false;
-                    apu.channel1.sweep_arrived_at = GB_NO_STEP;
-                    apu.channel2.next_step = GB_NO_STEP;
-                    apu.channel3.next_step = GB_NO_STEP;
-                    apu.channel4.next_step = GB_NO_STEP;
-                    apu.channel4.div_next = GB_NO_STEP;
+                    apu.channel1.sweep_arrived_at = PSG_NO_STEP;
+                    apu.channel2.next_step = PSG_NO_STEP;
+                    apu.channel3.next_step = PSG_NO_STEP;
+                    apu.channel4.next_step = PSG_NO_STEP;
+                    apu.channel4.div_next = PSG_NO_STEP;
                     apu.channel4.div_counter = 0;
                     self.apu_drop_spsw_lag();
                 } else if (val & 0x80) != 0 && !self.apu.sound_enabled {
