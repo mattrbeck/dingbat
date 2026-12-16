@@ -371,8 +371,11 @@ final class GameSession: NSObject, ObservableObject {
         if !resume { pausedBySystem = false }
         guard systemHolds.isEmpty, pausedBySystem else { return }
         pausedBySystem = false
-        if AppModel.shared.screen == .play { setPaused(false) }
+        AppModel.shared.giveBackHold()
     }
+
+    /// An interruption or the app's trip away is holding the game.
+    var systemHeld: Bool { !systemHolds.isEmpty }
 
     /// Headphones unplugged or a controller gone mid-play: the game stops
     /// with the menu open, as the controller's menu shortcut leaves it, and
@@ -934,6 +937,7 @@ final class GameSession: NSObject, ObservableObject {
         // Not relayed: the friend unfreezes on its own start.
         if paused {
             paused = false
+            pausedBySystem = false // the session started it: a hold's end is not to give it back
             UIApplication.shared.isIdleTimerDisabled = true
             AudioOutput.shared.refreshSession()
         }

@@ -388,7 +388,20 @@ final class AppModel: ObservableObject {
     /// does; the hamburger does not), so closing it resumes.
     private var menuPausedGame = false
 
+    /// The end of a pause put on the game for the player (systemRelease):
+    /// it plays on only with nothing over it. Under a sheet or the menu it
+    /// is theirs to give back when they close, as for a game that was
+    /// running when they opened; on the home screen, Resume's (web giveBackHold).
+    func giveBackHold() {
+        guard screen == .play else { return }
+        if sheet != nil { sheetPausedGame = true }
+        else if menuOpen { menuPausedGame = true }
+        else { session.setPaused(false) }
+    }
+
     func openMenu(paused: Bool) {
+        // One left by a way out that skipped closeMenu (Library) is not this menu's.
+        if !menuOpen { menuPausedGame = false }
         if paused, session.game != nil, !session.paused {
             session.setPaused(true)
             menuPausedGame = true

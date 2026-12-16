@@ -132,7 +132,8 @@ final class ClipExporter: ObservableObject {
         dingbat_audio_capture_clear()
         if !recording { setNativeAudio(false) }
         GameSession.shared.holdForClip(false)
-        if AppModel.shared.screen == .play && AppModel.shared.sheet == nil {
+        // An interruption meanwhile keeps the game until it ends (systemRelease).
+        if AppModel.shared.screen == .play && AppModel.shared.sheet == nil && !GameSession.shared.systemHeld {
             GameSession.shared.setPaused(wasPaused)
         }
         GameRenderer.shared.present()
