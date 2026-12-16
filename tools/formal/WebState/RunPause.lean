@@ -1,5 +1,5 @@
 -- What this models, for tools/formal/anchors.mjs (which lists stale models):
--- @models web/index.js: abortRetroClip clipEncode closeClipScrubber closeReportModal closeRewindScrubber emulationActive endClipExport finishRetroClip holdForFlight launchRom loadRom openClipScrubber openReportModal openRewindScrubber playerPaused releaseFlight resumeFromHero resumeGame shortcutKeyHandler showMainMenu startClipExport syncWakeLock takePendingFlight takePlayerPause togglePause unloadGame on:visibilitychange on:pointerup
+-- @models web/index.js: abortRetroClip clipEncode closeClipScrubber closeReportModal closeRewindScrubber emulationActive endClipExport finishRetroClip holdForFlight launchRom loadRom openClipScrubber openReportModal openRewindScrubber playerPaused releaseFlight resumeFromHero resumeGame shortcutKeyHandler showMainMenu startClipExport syncWakeLock takePendingFlight takePlayerPause togglePause unloadGame on:visibilitychange ndsSyncPower ndsOffFor coreFault stopFaultedGame stopForLostPad openPadMenu settlePadMenu
 -- @models web/netplay.js: acquireWakeLock closeNetModal netDismissModal netFail netShutdown openNetConnect rbConnect rbStartIfReady rbTeardown releaseWakeLock
 
 /-
@@ -12,6 +12,65 @@ models the code as fixed in fbdb7975 ("web: a picture flight's hold is not
 the player's pause; no drops over a recording clip"), at whose index.js and
 netplay.js the line numbers are. The 03f88d6c counterexamples it fixed are
 replayed below as `regress_*` theorems.
+
+## Re-audit at fe41c8ab (2026-12-15)
+
+Line numbers in this file are still fbdb7975's; what is new cites function
+names. Checked since: `loadRom` (a DS game's core, BIOS and ROM are awaited
+before its save is read: more awaits before the one commit, which the model
+already lets land at any time; the commit does the same to the run state for
+both cores), `launchRom` (returns at once under an update's reload,
+`appUpdating`: a launch fewer), `unloadGame` (a DS game's `ndsUnload`),
+`showMainMenu` (the flight home starts dimmed), `togglePause` (clears
+`audioHold`), `openClipScrubber` (not for a DS game: a refusal),
+`openRewindScrubber` (`scrubApi`, either core: the same run state),
+`shortcutKeyHandler` (key releases now pass during a clip replay; DS keys for
+screens, lid and microphone, none of which writes `paused`), and netplay.js's
+`closeNetModal`, `netShutdown` (settles the different-game question; netMode,
+not modelled), `openNetConnect` (a probe that may turn to the manual exchange;
+the freeze also undims) and `rbConnect` (HELLO fields): none of these changes
+`paused`, the icon or a lock beyond what is said here.
+
+New in the model:
+* `emulationActive` is also `!ndsOffFor()`: a DS game the program switched off
+  (`ndsSyncPower`, after frames, a frame advance, a state or a rewind commit)
+  stops without a pause; `ndsSyncPower` releases the lock at once
+  (`ds_off_releases`). Field `dsOff`, event `dsPower`; a load or a close
+  clears it.
+* A core fault (472515f7, `coreFault` -> `stopFaultedGame`): `paused = true`,
+  the lock synced, the AudioContext suspended, the fault card up for good (only
+  Reload leaves it), and the tick returns at once from then on, so it neither
+  steps the core nor re-syncs the lock. Field `fault`. The icon is not
+  touched, so `label` now excludes a faulted game; neither Pause nor an
+  overlay's opener is reachable under the card (it is a `.modal-overlay` with
+  the focus trapped, and it closes the menu). `bug_fault_wakes_screen`.
+* Two holds a pause is put on for the player (196d4d24, 2026-11-06, unmodelled
+  until now): `audioHold` (an iOS audio interruption, `initAudio`'s
+  "statechange" listener inside `Module.onRuntimeInitialized`, not an anchor)
+  and `lostPadPaused` (`stopForLostPad`, undone by the game menu's
+  `MutationObserver`, an expression statement, not an anchor). Fields
+  `audioHold`, `padHold`; events `audioInterrupt`, `audioBack`, `padLost`,
+  `menuClose`; the overlay openers and Main Menu hide the menu first, so the
+  observer's give-back is folded into them (`padRelease`). Giving either hold
+  back over something that holds the game breaks the discipline:
+  `bug_audio_hold_home_runs_game`, `bug_audio_hold_under_report`,
+  `bug_audio_hold_report_sticks_paused`, `bug_audio_hold_under_link_modal`,
+  `bug_audio_interrupt_export_label`, `bug_lost_pad_home_runs_game`. The
+  discipline is now proved for every state reached without such a step
+  (`holdBreaks`, `SafeReachable`), and the traces show each such step loses it.
+* The "running" statechange is its own event (`audioBack`): `gesture` and
+  `pageshow` only ask for it (`resumeAudio`), as the browser answers later.
+* The gamepad's own menu (`openPadMenu` / `settlePadMenu`, 3e669c52) pauses and
+  resumes through `togglePause` only with nothing over the game, in the game
+  view, and drops its flag on the home screen: each is a `pauseTap` here.
+* The `on:pointerup` anchor named the settings sheet's drag and now the DS
+  canvas's touch end; neither was ever this machine's (the pause button's
+  pointerup sits in a block, as `togglePause`'s caller): dropped.
+* Not modelled: `updateForNewerState` and `showRequired` (the required-update
+  card) set `paused = true` ahead of a reload; the openNetConnect order in
+  which a session must be ended first (its awaits let the menu's observer run
+  before the freeze; the result is the frozen modal the model has for a running
+  game).
 
 The core steps in the rAF `tick` (index.js 16148) iff `!paused` and a game is
 loaded; rAF does not fire while the tab is hidden. So "running" is
@@ -159,6 +218,10 @@ structure Pz where
   replay     : Bool   -- clipReplayActive (12303), with the progress panel open
   exportWas  : Bool   -- clipExportWasPaused (12310)
   flight     : Bool   -- flightHeld (14149)
+  dsOff      : Bool   -- ndsOffFor(): a DS game the program switched off (ndsSyncPower)
+  fault      : Bool   -- faultStopped: the core faulted, the fault card is up (coreFault)
+  audioHold  : Bool   -- audioHold: the game stopped for an audio interruption (initAudio's statechange)
+  padHold    : Bool   -- lostPadPaused: the game stopped, menu open, for a lost controller (stopForLostPad)
 
 /-- The page-lifecycle, wake-lock and audio part of the state. -/
 structure Wk where
@@ -182,7 +245,8 @@ def init : State :=
   { p := { loaded := false, rb := false, paused := false, lit := false, home := false,
            report := false, reportWas := false, rw := false, rwWas := false,
            clip := false, clipWas := false, netModal := false, netFroze := false,
-           replay := false, exportWas := false, flight := false },
+           replay := false, exportWas := false, flight := false, dsOff := false,
+           fault := false, audioHold := false, padHold := false },
     w := { visible := true, bfcache := false, ctxRunning := false, sentinel := none,
            requesting := false, netLock := none, netPending := 0, idxLocks := [],
            netLocks := [], relQ := [], nextId := 0 } }
@@ -218,12 +282,22 @@ inductive Event where
   | relFire                           -- a queued "release" event is dispatched (listener 11579)
   | uaRevoke                          -- the UA drops the page's held lock (battery, ...)
   | pagehide | pageshow | gesture     -- 16049 / 16069 / resumeAudio (15878) on a user gesture
+  -- Since the 2026-12-15 re-audit (fe41c8ab):
+  | dsPower (off : Bool)              -- ndsSyncPower after frames, a frame advance, a state or a rewind
+                                      --   commit: the program switched the DS off (or back on)
+  | coreFault                         -- coreFault -> stopFaultedGame: the core trapped
+  | audioInterrupt                    -- audioCtx "statechange" to "interrupted" (initAudio)
+  | audioBack                         -- audioCtx "statechange" to "running" (a gesture's or pageshow's
+                                      --   resumeAudio, or the interruption ending)
+  | padLost                           -- pollGamepads: the last controller gone -> stopForLostPad
+  | menuClose                         -- the game menu hidden (B, the scrim, Escape, an item that
+                                      --   closes it), then the menu's MutationObserver
   deriving DecidableEq, Repr
 
 def anyModal (p : Pz) : Bool := p.report || p.rw || p.clip || p.netModal
 
-/-- emulationActive (11562). -/
-def active (p : Pz) : Bool := p.loaded && !p.paused
+/-- emulationActive: since the DS core, also `!ndsOffFor()`. -/
+def active (p : Pz) : Bool := p.loaded && !p.paused && !p.dsOff
 /-- syncWakeLock's `want` (11566): running and visible. -/
 def want (s : State) : Bool := active s.p && s.w.visible
 
@@ -278,7 +352,25 @@ peer is not state here, nor (since 2026-10-20) the home screen's and Report a
 Bug's (`relayHoldPause`): this side's run state is the same with or without
 them. The pause across the link is `LinkResume`'s. -/
 def togglePause (p : Pz) : Pz :=
-  { p with paused := !playerP p, lit := !playerP p, flight := false }
+  { p with paused := !playerP p, lit := !playerP p, flight := false, audioHold := false }
+
+/-- The game menu's MutationObserver (after stopForLostPad), run when the menu
+hides: a lost controller's pause is undone if the player's choice is still
+paused and no dialog is open (`anyModalOpen`, the `.modal-overlay.open`
+elements: the home screen is not one). -/
+def padRelease (p : Pz) : Pz :=
+  if p.padHold then
+    let p := { p with padHold := false }
+    if playerP p && !(p.report || p.rw || p.clip || p.netModal) then togglePause p else p
+  else p
+
+/-- The "running" statechange with `audioHold` set: `if (playerPaused()) togglePause()`,
+with no check of what is over the game. -/
+def audioRelease (p : Pz) : Pz :=
+  if p.audioHold then
+    let p := { p with audioHold := false }
+    if playerP p then togglePause p else p
+  else p
 
 def closeReportM (p : Pz) : Pz :=      -- closeReportModal (9255)
   if p.report then { p with report := false, paused := p.reportWas } else p
@@ -318,7 +410,7 @@ closeClipScrubber(); closeReportModal(); an open Link Cable modal:
 netDismissModal (11737); paused = false; the button reset; body.running. -/
 def commitLoad (p : Pz) : Pz :=
   { closeNetM (closeReportM (closeClipM (closeRwM (abortClip p)))) with
-      loaded := true, paused := false, lit := false, home := false }
+      loaded := true, paused := false, lit := false, home := false, dsOff := false }
 
 /-- What the commit leaves: every overlay and the replay closed, the new game
 running with the icon to match, and the Link Cable freeze gone with the modal. -/
@@ -327,9 +419,12 @@ theorem commitLoad_fields (p : Pz) :
     (commitLoad p).netModal = false ∧ (commitLoad p).replay = false ∧
     (commitLoad p).loaded = true ∧ (commitLoad p).paused = false ∧
     (commitLoad p).lit = false ∧ (commitLoad p).home = false ∧ (commitLoad p).rb = p.rb ∧
+    (commitLoad p).padHold = p.padHold ∧
     ((commitLoad p).netFroze = true → p.netFroze = true ∧ p.netModal = false) := by
-  unfold commitLoad closeNetM closeReportM closeClipM closeRwM abortClip thaw
-  (repeat' split) <;> simp_all
+  obtain ⟨loaded, rb, paused, lit, home, report, reportWas, rw, rwWas, clip, clipWas, netModal,
+    netFroze, replay, exportWas, flight, dsOff, fault, audioHold, padHold⟩ := p
+  cases replay <;> cases rw <;> cases clip <;> cases report <;> cases netModal <;> cases netFroze <;>
+    simp [commitLoad, closeNetM, closeReportM, closeClipM, closeRwM, abortClip, thaw]
 
 /-- netShutdown of a session (netplay.js 1547-1568): thaw (a no-op in a
 session); the session hands the game back as it is; rbTeardown ->
@@ -345,17 +440,21 @@ def stepP (p : Pz) : Event → Pz
     else if p.report then { p with reportWas := on, lit := on }
     else if p.paused != on then togglePause p else p
   -- 9226 / 9827 / 12894: takePlayerPause()
-  | .openReport => { p with reportWas := playerP p, paused := true, report := true, flight := false }
+  -- each opener hides the game menu first; the menu's observer then finds a
+  -- dialog open, so it only drops a lost controller's hold (padRelease)
+  | .openReport => padRelease { p with reportWas := playerP p, paused := true, report := true, flight := false }
   | .closeReport => closeReportM p
-  | .openRw => { p with rwWas := playerP p, paused := true, rw := true, flight := false }
+  | .openRw => padRelease { p with rwWas := playerP p, paused := true, rw := true, flight := false }
   | .closeRw => closeRwM p
-  | .openClip => { p with clipWas := playerP p, paused := true, clip := true, flight := false }
+  | .openClip => padRelease { p with clipWas := playerP p, paused := true, clip := true, flight := false }
   | .closeClip => closeClipM p
   | .clipSave => startClip (closeClipM p)
   | .clipDone => { p with replay := false, paused := p.exportWas }   -- endClipExport 12397
   | .clipCancel => abortClip p
   -- releaseFlight (13559), then paused = true; the button is untouched
-  | .mainMenu => { p with paused := true, home := true, flight := false }
+  -- showMainMenu hides the game menu first; its observer runs after the whole
+  -- handler, with the home screen up and no dialog open (padRelease)
+  | .mainMenu => padRelease { p with paused := true, home := true, flight := false }
   | .resume => { p with paused := false, lit := false, home := false }
   -- resumeGame, then holdForFlight (14162): paused = true again, the button unlit
   | .resumeFly => { p with paused := true, lit := false, home := false, flight := true }
@@ -364,12 +463,15 @@ def stepP (p : Pz) : Event → Pz
   | .loadRomFly => { commitLoad p with paused := true, flight := true }
   | .flightEnd => releaseFlight p
   | .unload => { p with loaded := false, paused := true, lit := false, home := false,
-                        flight := false }
+                        flight := false, dsOff := false }   -- a DS game's ndsUnload: power synced
   | .openNet =>
     -- netFrozeGame = !!currentRomName && !takePlayerPause() (netplay.js 206)
+    -- the menu's Link Cable item hides the menu, and openNetConnect (no session
+    -- to end first) runs to the end in the same handler: the observer then sees
+    -- the modal open and only drops a lost controller's hold
     let fr := p.loaded && !playerP p
     { p with netModal := true, netFroze := fr, paused := p.paused || fr, lit := p.lit || fr,
-             flight := if p.loaded then false else p.flight }
+             flight := if p.loaded then false else p.flight, padHold := false }
   | .netDismiss => { thaw p with netModal := false }
   | .netFailKeep => p                                     -- the modal stays open: no thaw (1556)
   | .netStart =>                                          -- netFrozeGame = false; enterRollbackMode
@@ -378,6 +480,16 @@ def stepP (p : Pz) : Event → Pz
   | .netEnd => endSession p
   -- pagehide (16049-16051): netShutdown() in a session, as beforeunload
   | .pagehide => if p.rb then endSession p else p
+  | .dsPower off => { p with dsOff := off }
+  | .coreFault => { p with paused := true, fault := true }          -- stopFaultedGame
+  -- "interrupted": `!rollbackMode && body.running && currentRomName && !playerPaused()`
+  -- -> togglePause(); audioHold = true
+  | .audioInterrupt =>
+    if !p.rb && p.loaded && !p.home && !playerP p then { togglePause p with audioHold := true } else p
+  | .audioBack => audioRelease p
+  -- stopForLostPad: togglePause(); lostPadPaused = true; the menu opens
+  | .padLost => { togglePause p with padHold := true }
+  | .menuClose => padRelease p
   | _ => p
 
 def stepW (p : Pz) (w : Wk) : Event → Wk
@@ -393,7 +505,7 @@ def stepW (p : Pz) (w : Wk) : Event → Wk
   | .tabShow =>
     let w := syncW p { w with visible := true }
     if p.netModal then { w with netPending := w.netPending + 1 } else w   -- netplay.js 965
-  | .tick => syncW p w
+  | .tick => if p.fault then w else syncW p w   -- the tick returns at once on faultStopped
   | .wakeGrant =>
     if !w.visible then { w with requesting := false }      -- rejected: .catch (11583)
     else
@@ -430,21 +542,32 @@ def stepW (p : Pz) (w : Wk) : Event → Wk
   | .pagehide =>
     let w := if p.rb then releaseNetLock w else w
     { w with ctxRunning := false, bfcache := true }
-  | .pageshow => { w with bfcache := false, ctxRunning := w.ctxRunning || p.loaded }  -- 16069
-  | .gesture => { w with ctxRunning := true }
+  -- pageshow and gestures call resumeAudio, whose resume() lands later as the
+  -- "running" statechange: the `audioBack` event
+  | .pageshow => { w with bfcache := false }
+  | .dsPower off => if off then syncW { p with dsOff := true } w else w  -- ndsSyncPower
+  | .coreFault => syncW { p with paused := true } { w with ctxRunning := false }  -- ctx.suspend()
+  | .audioInterrupt => { w with ctxRunning := false }
+  | .audioBack => { w with ctxRunning := true }
   | _ => w
 
 def step (s : State) (e : Event) : State := { p := stepP s.p e, w := stepW s.p s.w e }
 
 /-- When the event can happen. -/
 def en (s : State) : Event → Bool
-  | .pauseTap => s.w.visible && s.p.loaded && !anyModal s.p && !s.p.home && !s.p.replay
-  | .pauseKey => s.w.visible && s.p.loaded && !anyModal s.p && !s.p.replay  -- 13207, 13227, 13236
+  -- the fault card is a `.modal-overlay` over the page, its focus trapped: no
+  -- pause tap or key reaches the game under it (shortcutKeyHandler's anyModalOpen)
+  | .pauseTap => s.w.visible && s.p.loaded && !anyModal s.p && !s.p.home && !s.p.replay && !s.p.fault
+  | .pauseKey => s.w.visible && s.p.loaded && !anyModal s.p && !s.p.replay && !s.p.fault  -- 13207, 13227, 13236
   | .remotePause _ => s.p.rb
-  | .openReport => s.w.visible && !anyModal s.p && !s.p.replay   -- the menu, or the hero's ⋯ (6711)
+  -- the fault card closes the menu and covers the page and the hero: no
+  -- overlay opens under it (coreFault)
+  | .openReport => s.w.visible && !anyModal s.p && !s.p.replay && !s.p.fault  -- the menu, or the hero's ⋯ (6711)
   | .closeReport | .closeRw | .closeClip => s.w.visible  -- buttons; Escape runs every closer (7396-7415)
-  | .openRw => s.w.visible && s.p.loaded && !s.p.rb && !s.p.home && !anyModal s.p && !s.p.replay  -- 9822-9825, styles 1159
-  | .openClip => s.w.visible && s.p.loaded && !s.p.rb && !s.p.home && !anyModal s.p && !s.p.replay
+  | .openRw => s.w.visible && s.p.loaded && !s.p.rb && !s.p.home && !anyModal s.p && !s.p.replay &&
+               !s.p.fault  -- 9822-9825, styles 1159
+  | .openClip => s.w.visible && s.p.loaded && !s.p.rb && !s.p.home && !anyModal s.p && !s.p.replay &&
+                 !s.p.fault
   | .clipSave => s.w.visible && s.p.clip
   | .clipDone => s.p.replay
   | .clipCancel => s.w.visible && s.p.replay
@@ -456,7 +579,7 @@ def en (s : State) : Event → Bool
   | .loadRom | .loadRomFly => !s.p.rb
   | .flightEnd => true
   | .unload => s.p.loaded && !s.p.rb
-  | .openNet => s.w.visible && !anyModal s.p && !s.p.rb && !s.p.replay
+  | .openNet => s.w.visible && !anyModal s.p && !s.p.rb && !s.p.replay && !s.p.fault
   | .netDismiss => s.w.visible && s.p.netModal && !s.p.rb
   | .netFailKeep => s.p.netModal && !s.p.rb
   | .netStart => s.p.netModal && s.p.loaded && !s.p.rb
@@ -471,6 +594,16 @@ def en (s : State) : Event → Bool
   | .pagehide => !s.w.visible && !s.w.bfcache
   | .pageshow => s.w.bfcache
   | .gesture => s.w.visible
+  -- frames (the tick), a frame advance, a state or a rewind commit: a DS game
+  -- open and visible; DS games do not link (netplay.js's Link Cable item)
+  | .dsPower _ => s.w.visible && s.p.loaded && !s.p.rb
+  | .coreFault => s.p.loaded && !s.p.fault
+  | .audioInterrupt => s.w.ctxRunning
+  | .audioBack => !s.w.ctxRunning && !s.w.bfcache
+  -- pollGamepads runs in the tick; stopForLostPad's own guards
+  | .padLost => s.w.visible && s.p.loaded && !s.p.home && !s.p.rb && !playerP s.p &&
+                !anyModal s.p && !s.p.replay && !s.p.padHold
+  | .menuClose => s.w.visible && s.p.padHold
 
 inductive Reachable : State → Prop
   | init : Reachable init
@@ -526,7 +659,8 @@ structure Inv (p : Pz) : Prop where
   frozen   : p.loaded = true → (p.report || p.rw || p.clip || p.netModal || p.home) = true →
                p.paused = true
   label    : p.loaded = true → (p.report || p.rw || p.clip || p.netModal) = false →
-               p.home = false → p.replay = false → p.flight = false → p.paused = p.lit
+               p.home = false → p.replay = false → p.flight = false → p.fault = false →
+               p.paused = p.lit
   restoreReport : p.loaded = true → p.report = true → p.reportWas = (p.lit || p.home)
   restoreRw     : p.loaded = true → p.rw = true → p.rwWas = p.lit
   restoreClip   : p.loaded = true → p.clip = true → p.clipWas = p.lit
@@ -538,36 +672,71 @@ structure Inv (p : Pz) : Prop where
                 p.lit = true
   fly       : p.flight = true → p.loaded = true ∧ p.rb = false ∧ p.home = false ∧
                 p.lit = false ∧ p.replay = false ∧ (p.report || p.rw || p.clip || p.netModal) = false
+  padCalm   : p.padHold = true → p.home = false ∧ p.replay = false ∧
+                (p.report || p.rw || p.clip || p.netModal) = false
 
 theorem inv_init : Inv init.p := by
   constructor <;> simp [init]
 
 theorem commitLoad_flight (p : Pz) : (commitLoad p).flight = p.flight := by
-  unfold commitLoad closeNetM closeReportM closeClipM closeRwM abortClip thaw
-  (repeat' split) <;> rfl
+  obtain ⟨loaded, rb, paused, lit, home, report, reportWas, rw, rwWas, clip, clipWas, netModal,
+    netFroze, replay, exportWas, flight, dsOff, fault, audioHold, padHold⟩ := p
+  cases replay <;> cases rw <;> cases clip <;> cases report <;> cases netModal <;> cases netFroze <;>
+    simp [commitLoad, closeNetM, closeReportM, closeClipM, closeRwM, abortClip, thaw]
 
 theorem inv_commitLoad {p : Pz} (h : Inv p) (hrb : p.rb = false) : Inv (commitLoad p) := by
-  obtain ⟨c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11⟩ := commitLoad_fields p
+  obtain ⟨c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, cp, c11⟩ := commitLoad_fields p
   have c12 := commitLoad_flight p
   have nf : (commitLoad p).netFroze = false := by
     cases hf : (commitLoad p).netFroze
     · rfl
     · obtain ⟨a, b⟩ := c11 hf; rw [(h.netFroze1 a).1] at b; cases b
-  constructor <;> simp [c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c12, hrb, nf]
+  constructor <;> simp [c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c12, hrb, nf, cp]
 
 /-- A boot that lands under the launch's flight. -/
 theorem inv_commitLoadFly {p : Pz} (h : Inv p) (hrb : p.rb = false) :
     Inv { commitLoad p with paused := true, flight := true } := by
-  obtain ⟨c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11⟩ := commitLoad_fields p
+  obtain ⟨c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, cp, c11⟩ := commitLoad_fields p
   have nf : (commitLoad p).netFroze = false := by
     cases hf : (commitLoad p).netFroze
     · rfl
     · obtain ⟨a, b⟩ := c11 hf; rw [(h.netFroze1 a).1] at b; cases b
-  constructor <;> simp [c1, c2, c3, c4, c5, c6, c8, c9, c10, hrb, nf]
+  constructor <;> simp [c1, c2, c3, c4, c5, c6, c8, c9, c10, hrb, nf, cp]
+
+/-- The steps that break the discipline: a hold put on the game for the
+player (an audio interruption, a lost controller) given back over something
+that holds the game itself. Each is a `bug_*` trace below; everything else
+keeps `Inv`.
+* "running" with `audioHold` while Report a Bug, a scrubber, the Link Cable
+  modal, the home screen or a clip export has the game: `togglePause` runs it
+  behind them (`bug_audio_hold_home_runs_game`, `bug_audio_hold_under_report`).
+* "interrupted" during a clip export: `togglePause` pauses the replay and lights
+  the button, which the export's end then contradicts
+  (`bug_audio_interrupt_export_label`).
+* Main Menu while a lost controller's hold is on: the menu's observer, run
+  after `showMainMenu`, finds no dialog and unpauses behind the home screen
+  (`bug_lost_pad_home_runs_game`). -/
+def holdBreaks (s : State) : Event → Bool
+  | .audioBack => s.p.audioHold && playerP s.p &&
+                  (s.p.report || s.p.rw || s.p.clip || s.p.netModal || s.p.home || s.p.replay)
+  | .audioInterrupt => s.p.replay && !s.p.rb && s.p.loaded && !s.p.home && !playerP s.p
+  | .mainMenu => s.p.padHold
+  | _ => false
+
+/-- The states reachable without a `holdBreaks` step. -/
+inductive SafeReachable : State → Prop
+  | init : SafeReachable init
+  | step {s e} : SafeReachable s → en s e = true → holdBreaks s e = false →
+      SafeReachable (step s e)
+
+theorem SafeReachable.reachable {s : State} (h : SafeReachable s) : Reachable s := by
+  induction h with
+  | init => exact .init
+  | step _ he _ ih => exact .step ih he
 
 set_option maxHeartbeats 4000000 in
-theorem inv_step {s : State} {e : Event} (h : Inv s.p) (he : en s e = true) :
-    Inv (step s e).p := by
+theorem inv_step {s : State} {e : Event} (h : Inv s.p) (he : en s e = true)
+    (hb : holdBreaks s e = false) : Inv (step s e).p := by
   cases e
   case loadRom =>
     simp only [en, Bool.not_eq_eq_eq_not, Bool.not_true] at he
@@ -576,24 +745,28 @@ theorem inv_step {s : State} {e : Event} (h : Inv s.p) (he : en s e = true) :
     simp only [en, Bool.not_eq_eq_eq_not, Bool.not_true] at he
     exact inv_commitLoadFly h he
   all_goals
-    obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17⟩ := h
-    simp only [en, anyModal] at he
+    obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18⟩ := h
+    simp only [en, anyModal, holdBreaks, playerP] at he hb
     constructor <;> simp only [step, stepP, togglePause, playerP, closeReportM, closeRwM,
-      closeClipM, thaw, endSession, startClip, abortClip, releaseFlight] <;> (repeat' split) <;> grind
+      closeClipM, thaw, endSession, startClip, abortClip, releaseFlight, padRelease,
+      audioRelease] <;> (repeat' split) <;> grind
 
-/-- **The run/pause discipline holds in every reachable state**, whatever the
-interleaving of taps, keys, the peer, overlays, the home screen, loads, closes,
-link sessions, clip exports (and their Cancel, and their ends landing late),
-flights (and whatever the player does while one holds the game), hides and
-page lifecycle. -/
-theorem inv_reachable {s : State} (h : Reachable s) : Inv s.p := by
+/-- **The run/pause discipline holds in every state reached without giving a
+hold back over a cover** (`holdBreaks`), whatever the interleaving of taps,
+keys, the peer, overlays, the home screen, loads, closes, link sessions, clip
+exports (and their Cancel, and their ends landing late), flights (and whatever
+the player does while one holds the game), a DS switched off, a core fault,
+audio interruptions and their end, a lost controller and its menu closing,
+hides and page lifecycle. Until 2026-11-06 (196d4d24: `audioHold`, the lost
+controller) this was every reachable state; it no longer is (`bug_*` below). -/
+theorem inv_reachable {s : State} (h : SafeReachable s) : Inv s.p := by
   induction h with
   | init => exact inv_init
-  | step _ he ih => exact inv_step ih he
+  | step _ he hb ih => exact inv_step ih he hb
 
 /-- Corollary (frozen): a loaded game never runs behind Report a Bug, a
 scrubber, the Link Cable modal or the home screen. -/
-theorem frozen_reachable {s : State} (h : Reachable s) (hl : s.p.loaded = true)
+theorem frozen_reachable {s : State} (h : SafeReachable s) (hl : s.p.loaded = true)
     (ho : (anyModal s.p || s.p.home) = true) : active s.p = false := by
   have := (inv_reachable h).frozen hl
   simp only [anyModal] at ho
@@ -601,22 +774,22 @@ theorem frozen_reachable {s : State} (h : Reachable s) (hl : s.p.loaded = true)
 
 /-- Corollary (label): with nothing over the game and no flight on its way,
 the icon says what the core does. -/
-theorem label_reachable {s : State} (h : Reachable s) (hl : s.p.loaded = true)
+theorem label_reachable {s : State} (h : SafeReachable s) (hl : s.p.loaded = true)
     (hm : anyModal s.p = false) (hh : s.p.home = false) (hr : s.p.replay = false)
-    (hf : s.p.flight = false) : s.p.paused = s.p.lit :=
-  (inv_reachable h).label hl hm hh hr hf
+    (hf : s.p.flight = false) (hx : s.p.fault = false) : s.p.paused = s.p.lit :=
+  (inv_reachable h).label hl hm hh hr hf hx
 
 /-- Corollary: a pause tap always flips the player's choice, and the core
 follows it, during a flight too (the flight's hold is not the choice). -/
-theorem pause_tap_flips {s : State} (h : Reachable s) (he : en s .pauseTap = true) :
+theorem pause_tap_flips {s : State} (h : SafeReachable s) (he : en s .pauseTap = true) :
     (step s .pauseTap).p.lit = !s.p.lit ∧ (step s .pauseTap).p.paused = (step s .pauseTap).p.lit ∧
     (step s .pauseTap).p.flight = false := by
   have hI := inv_reachable h
   simp only [en, anyModal, Bool.and_eq_true, Bool.not_eq_eq_eq_not, Bool.not_true] at he
-  obtain ⟨⟨⟨⟨hv, hl⟩, hm⟩, hh⟩, hr⟩ := he
+  obtain ⟨⟨⟨⟨⟨hv, hl⟩, hm⟩, hh⟩, hr⟩, hx⟩ := he
   have hm' : (s.p.report || s.p.rw || s.p.clip || s.p.netModal) = false := hm
   cases hf : s.p.flight
-  · have := hI.label hl hm' hh hr hf
+  · have := hI.label hl hm' hh hr hf hx
     simp [step, stepP, togglePause, playerP, hf, this]
   · simp [step, stepP, togglePause, playerP, hf]
 
@@ -630,7 +803,8 @@ def runsBehind (s : State) : Bool :=
 /-- Nothing covers the game, no flight is on its way to it, and the pause
 button's icon/title contradicts `paused`. -/
 def labelWrong (s : State) : Bool :=
-  s.p.loaded && !anyModal s.p && !s.p.home && !s.p.replay && !s.p.flight && (s.p.paused != s.p.lit)
+  s.p.loaded && !anyModal s.p && !s.p.home && !s.p.replay && !s.p.flight && !s.p.fault &&
+    (s.p.paused != s.p.lit)
 
 /-- Was `bug_space_on_home_runs_game`: Space (or Period) on the home screen.
 `shortcutKeyHandler` now acts on the game keys only with `body.running`
@@ -800,6 +974,103 @@ theorem flight_alone_lands :
     witnesses [.loadRom, .pauseTap, .mainMenu, .resume, .loadStart, .loadRomFly, .flightEnd]
       (fun s => !s.p.paused && !s.p.lit && !labelWrong s) = true := by decide
 
+/-! ### Holds given back for the player (196d4d24), found 2026-12-15
+
+An audio interruption (iOS: a call, an alarm, Siri, another app's audio) and a
+lost controller each pause the game for the player through `togglePause`, and
+set a flag (`audioHold`, `lostPadPaused`) so that the end of the interruption,
+or the menu closing, plays on. The give-back asks only `playerPaused()`, and
+the lost controller's also `anyModalOpen()`: neither asks whether the home
+screen, or (the audio's) a dialog, now holds the game. -/
+
+/-- The intended path: the interruption ends with the game still in view, and
+it plays on, the icon to match. -/
+theorem audio_hold_plays_on :
+    witnesses [.audioBack, .loadRom, .audioInterrupt, .audioBack]
+      (fun s => !s.p.paused && !s.p.lit && !s.p.audioHold && !labelWrong s) = true := by
+  decide
+
+/-- A pause or resume of the player's own during the interruption wins: the
+game they paused stays paused when the audio comes back. -/
+theorem audio_hold_player_wins :
+    witnesses [.audioBack, .loadRom, .audioInterrupt, .pauseTap, .pauseTap, .audioBack]
+      (fun s => s.p.paused && s.p.lit && !labelWrong s) = true := by
+  decide
+
+/-- **Bug** (`initAudio`'s statechange listener, `showMainMenu`): the game is
+interrupted (paused, `audioHold`), the player goes to the home screen, and
+the audio coming back (`resumeAudio` on their next tap, or the interruption
+ending) runs `togglePause`: the game plays on behind the home screen, heard
+and not seen. -/
+theorem bug_audio_hold_home_runs_game :
+    witnesses [.audioBack, .loadRom, .audioInterrupt, .mainMenu, .audioBack]
+      (fun s => s.p.home && runsBehind s) = true := by
+  decide
+
+/-- **Bug**: the same under Report a Bug (opened from the menu while the
+audio was interrupted): the game runs behind the report... -/
+theorem bug_audio_hold_under_report :
+    witnesses [.audioBack, .loadRom, .audioInterrupt, .openReport, .audioBack]
+      (fun s => s.p.report && runsBehind s) = true := by
+  decide
+
+/-- ...and closing the report gives back the paused state it took, under a
+Pause icon. -/
+theorem bug_audio_hold_report_sticks_paused :
+    witnesses [.audioBack, .loadRom, .audioInterrupt, .openReport, .audioBack, .closeReport]
+      labelWrong = true := by
+  decide
+
+/-- **Bug**: and under the Link Cable modal (opened on the interrupted game, so
+not frozen by it): the game runs while the player enters a code. -/
+theorem bug_audio_hold_under_link_modal :
+    witnesses [.audioBack, .loadRom, .audioInterrupt, .openNet, .audioBack]
+      (fun s => s.p.netModal && runsBehind s) = true := by
+  decide
+
+/-- **Bug** (`initAudio`'s statechange listener has no clip-export guard): an
+interruption during a clip export pauses the replay and lights the button;
+Cancel (or the export's end) gives back the paused state the export took,
+running, under the Resume icon, and the audio's return then leaves it so. -/
+theorem bug_audio_interrupt_export_label :
+    witnesses [.audioBack, .loadRom, .openClip, .clipSave, .audioInterrupt, .clipCancel, .audioBack]
+      labelWrong = true := by
+  decide
+
+/-- The lost controller's intended path: the menu closes over the game and it
+plays on. -/
+theorem lost_pad_menu_close_plays_on :
+    witnesses [.loadRom, .padLost, .menuClose]
+      (fun s => !s.p.paused && !s.p.lit && !s.p.padHold && !labelWrong s) = true := by
+  decide
+
+/-- A dialog opened from that menu keeps the pause until the player's call. -/
+theorem lost_pad_dialog_keeps_pause :
+    witnesses [.loadRom, .padLost, .openReport, .closeReport]
+      (fun s => s.p.paused && s.p.lit && !s.p.padHold && !labelWrong s) = true := by
+  decide
+
+/-- **Bug** (`stopForLostPad`'s MutationObserver, `showMainMenu`): the
+controller dies, the game stops with the menu open, and the player picks Main
+Menu. `showMainMenu` hides the menu and pauses; the observer, run after it,
+sees the player's pause and no dialog (the home screen is not a
+`.modal-overlay`) and calls `togglePause`: the game runs behind the home
+screen. (The pad's own menu, `openPadMenu`, clears its flag on the home
+screen; this one does not.) -/
+theorem bug_lost_pad_home_runs_game :
+    witnesses [.loadRom, .padLost, .mainMenu]
+      (fun s => s.p.home && runsBehind s) = true := by
+  decide
+
+/-- The discipline no longer holds in every reachable state: the game runs
+behind a surface, and the icon contradicts the core. (`inv_step`: every other
+step keeps it.) -/
+theorem discipline_lost :
+    (∃ s, Reachable s ∧ runsBehind s = true) ∧ (∃ s, Reachable s ∧ labelWrong s = true) :=
+  ⟨witness_sound (es := [.loadRom, .padLost, .mainMenu]) (by decide),
+   witness_sound (es := [.audioBack, .loadRom, .openClip, .clipSave, .audioInterrupt, .clipCancel])
+     (by decide)⟩
+
 /-! ## Part 2: the Screen Wake Lock -/
 
 /-- The wake-lock bookkeeping of index.js, which holds in every reachable state. -/
@@ -869,6 +1140,9 @@ theorem winv_step {s : State} {e : Event} (h : WInv s.w) (he : en s e = true) :
     | skip
   case loadRom => split; exact hr; exact ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩
   case loadRomFly => split; exact hr; exact ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩
+  case tick => split; exact ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩; exact hs
+  case dsPower => split; exact winv_syncW _ ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩; exact ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩
+  case coreFault => exact winv_syncW _ ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩
   case pagehide =>
     obtain ⟨g1, g2, g3, g4, g5, g6, g7, g8⟩ : WInv (if s.p.rb = true then releaseNetLock s.w else s.w) := by
       split; exact hr; exact ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩
@@ -983,8 +1257,10 @@ theorem syncW_visible (p : Pz) (w : Wk) : (syncW p w).visible = w.visible := by
     · rfl
 
 /-- Progress: one rAF tick later the lock matches "running and visible" -- held
-or requested when wanted, released when not. -/
-theorem wake_tick_converges {s : State} (h : Reachable s) :
+or requested when wanted, released when not. Since 472515f7 only with no core
+fault: the tick then returns before `syncWakeLock` (see
+`bug_fault_wakes_screen`). -/
+theorem wake_tick_converges {s : State} (h : Reachable s) (hx : s.p.fault = false) :
     (want (step s .tick) = true →
        (step s .tick).w.sentinel.isSome = true ∨ (step s .tick).w.requesting = true) ∧
     (want (step s .tick) = false →
@@ -1001,9 +1277,9 @@ theorem wake_tick_converges {s : State} (h : Reachable s) :
     · exact h1
     · rw [hs] at hl'; cases hl'
   have hwt : want (step s .tick) = (active s.p && s.w.visible) := by
-    simp only [want, step, stepP, stepW, syncW_visible]
+    simp only [want, step, stepP, stepW, hx, Bool.false_eq_true, ↓reduceIte, syncW_visible]
   rw [hwt]
-  simp only [step, stepW]
+  simp only [step, stepW, hx, Bool.false_eq_true, ↓reduceIte]
   unfold syncW
   cases hwv : (active s.p && s.w.visible)
   · refine ⟨(fun h => by cases h), fun _ => ?_⟩
@@ -1020,6 +1296,44 @@ theorem wake_tick_converges {s : State} (h : Reachable s) :
       rcases hs : s.w.sentinel with _ | l
       · cases hr : s.w.requesting <;> simp_all
       · simp
+
+/-- A DS game switching itself off lets the screen sleep at once:
+`ndsSyncPower` calls `syncWakeLock`, and `emulationActive` is false while
+`ndsOffFor()`. -/
+theorem ds_off_releases {s : State} (h : Reachable s) :
+    (step s (.dsPower true)).w.sentinel = none ∧ (step s (.dsPower true)).w.idxLocks = [] := by
+  have hw := winv_reachable h
+  have hid : ∀ l, s.w.sentinel = some l → s.w.idxLocks = [] ∨ s.w.idxLocks = [l] := by
+    intro l hs
+    rcases hw.held with h1 | ⟨l', hl', h1, _⟩
+    · exact Or.inl h1
+    · rw [hs] at hl'; cases hl'; exact Or.inr h1
+  have hnone : s.w.sentinel = none → s.w.idxLocks = [] := by
+    intro hs
+    rcases hw.held with h1 | ⟨l', hl', _⟩
+    · exact h1
+    · rw [hs] at hl'; cases hl'
+  simp only [step, stepW, ↓reduceIte]
+  unfold syncW
+  simp only [active, Bool.not_true, Bool.and_false, Bool.false_and, Bool.false_eq_true,
+    ↓reduceIte, Bool.not_false]
+  rcases hs : s.w.sentinel with _ | l
+  · simp [hs, hnone hs]
+  · simp only [relIdx]
+    rcases hid l hs with h' | h' <;> simp [h']
+
+/-- **Bug** (`emulationActive` does not ask `faultStopped`; the tick, which
+re-syncs the lock, stops at a fault): a game that faults while a flight holds
+it (a launch from the home screen: `loadRom`'s calls into the new core after
+`takePendingFlight` trap) is unpaused by the flight's end; the fault card is
+up and nothing runs, but the next return to the tab requests the screen lock
+(`visibilitychange` -> `syncWakeLock`) and nothing lets it go: the screen
+stays awake under the card until the tab is hidden. A peer's resume in a
+rollback session (`applyRemotePause`) does the same. -/
+theorem bug_fault_wakes_screen :
+    witnesses [.loadRomFly, .coreFault, .flightEnd, .tabHide, .tabShow, .wakeGrant]
+      (fun s => s.p.fault && s.w.visible && s.w.sentinel.isSome) = true := by
+  decide
 
 /-- netplay.js's modal lock, now: `acquireWakeLock` lets go of the lock it held
 before storing a new one, and stores it only while the modal is up
@@ -1064,7 +1378,7 @@ theorem ni_step {s : State} {e : Event} (h : NI s) : NI (step s e) := by
   obtain ⟨a, b⟩ := h
   obtain ⟨r1, r2⟩ := releaseNetLock_clears a
   cases e <;> simp only [NI, step, stepP, stepW, closeReportM, closeRwM, closeClipM, startClip,
-    abortClip, releaseFlight]
+    abortClip, releaseFlight, padRelease, audioRelease, togglePause]
   all_goals first
     | exact ⟨a, b⟩
     | ((repeat' split) <;> exact ⟨a, b⟩)
@@ -1094,7 +1408,15 @@ theorem ni_step {s : State} {e : Event} (h : NI s) : NI (step s e) := by
     split
     · simp only [this.1, this.2]; exact ⟨a, b⟩
     · rw [this.1, this.2]; exact ⟨a, b⟩
-  case tick => rw [(syncW_net _ _).1, (syncW_net _ _).2]; exact ⟨a, b⟩
+  case tick =>
+    split
+    · exact ⟨a, b⟩
+    · rw [(syncW_net _ _).1, (syncW_net _ _).2]; exact ⟨a, b⟩
+  case dsPower =>
+    split
+    · rw [(syncW_net _ _).1, (syncW_net _ _).2]; exact ⟨a, b⟩
+    · exact ⟨a, b⟩
+  case coreFault => rw [(syncW_net _ _).1, (syncW_net _ _).2]; exact ⟨a, b⟩
   case netGrant =>
     split
     · exact ⟨a, b⟩
@@ -1141,7 +1463,7 @@ paused core just stops pushing buffers, so output falls silent once the queued
 lead drains. -/
 theorem obs_pause_keeps_audio_context :
     ∃ s, Reachable s ∧ (s.p.paused && s.p.loaded && s.w.ctxRunning && s.w.visible) = true :=
-  witness_sound (es := [.gesture, .loadRom, .pauseTap]) (by decide)
+  witness_sound (es := [.gesture, .audioBack, .loadRom, .pauseTap]) (by decide)
 
 /-- What pagehide does promise: a page entering the bfcache has suspended its
 context (pageshow and gestures, the only resumers, cannot fire while cached). -/
