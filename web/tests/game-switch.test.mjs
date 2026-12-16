@@ -645,7 +645,7 @@ test("an imported save survives the reboot, and no Resume offers the replaced on
 
 // The question names the game it was asked of. A ROM dropped behind the open
 // dialog boots, and the answer must not land on that game
-// (bug_import_lands_on_other_game).
+// (SavePersistence.regress_import_lands_on_other_game).
 const dropBehindDialog = async (app) => {
   const rom = u8(ROM["B.gba"], 0, 0, 0xea); // an ARM branch: passes the file check
   app.idb.set("rom:B.gba", { name: "B.gba", data: rom });

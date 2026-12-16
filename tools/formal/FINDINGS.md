@@ -1113,3 +1113,130 @@ on the other devices. `SavePersistence.bug_import_lands_on_other_game`;
 The same pattern, found by reading and not modelled: the Save States
 window's Delete (`statesDeleteBtn`, 11358-11363) deletes the slot of
 whatever game is loaded when Delete is pressed.
+
+## The web models caught up (2026-12-15, fe41c8ab)
+
+`DriveLibrary`, `DriveSession`, `Handoff`, `RunPause`, `Thumbnails`,
+`ServiceWorker`, `Modals` and `SavePersistence` were re-read against the
+code at fe41c8ab, function by function since each model's stamp (most
+around 8204ca16, 2026-11-17), and are stamped again: `anchors.mjs` lists no
+stale model. Each file's header has a dated section saying what changed and
+what is left out. New counterexamples, most serious first; none is fixed,
+and each failing test is kept out of the repo.
+
+**New (Medium): another device's rename brings its save onto a different
+game of the same name.** `settleRomClashes` (27c92fa0) runs at the start of
+`pullSyncInner`, before the rename pass. Two devices each hold a different
+"Game.gba"; the first, synced, renames its game to "Better.gba"; the second
+signs in later (its entry older than the rename, so the marker is not
+spent). Its pull settles against a listing with no `rom:Game.gba`: no
+clash. The rename pass (`applyRemoteRename`) moves its own game to
+"Better.gba", and the same pull's download pass, finding that ROM here,
+writes the first device's `save:Better.gba` over it. The next sync's
+settling moves the game aside to "Better (2).gba" with the other game's
+save. The second device's own save, never uploaded, is gone everywhere.
+`DriveLibrary.bug_remote_rename_lands_on_clash`; reproduced against
+web/index.js. A fix could settle again after the rename pass, or have the
+rename pass leave a never-synced ROM (`rom:<from>` not in `sigs`) under its
+name when Drive's ROM at the new name differs.
+
+**New (Medium): a DS game's files go to Drive, and its save comes down over
+another device's.** The pull's reconcile pass (`pullSyncInner`, "Reconcile
+upward") queues every local key the listing lacks without asking
+`driveExcluded`, so the flush uploads a DS game's ROM (up to 512 MB), save,
+states and picture. A second device with the same DS game then pulls that
+save over its own unsent progress. `DriveSession.Queue.bug_ds_files_reach_drive`;
+reproduced.
+
+**New (Medium): Keep both writes over a game added under its name meanwhile.**
+`placeRom` / `askRomClash` choose the numbered name before the same-name
+question, and `handleRomFile`, `handleZipFile` and `reviewNotAdded` add the
+file under it after the answer without checking it is still free. The
+question does not stop a drop. Open a different "Pocket.gba"; with "Keep
+both" offering "Pocket (2)", drop "Pocket (2).gba" (another game) and its
+.sav; press Keep both: the first file replaces "Pocket (2).gba", which then
+boots on, and writes over, the other game's save.
+`Modals.KeepBoth.bug_keep_both_takes_claimed_name`; reproduced.
+
+**New (Medium): a pause given back over the home screen.** Two writers of
+`paused` from 196d4d24, never modelled before, give their pause back with
+`togglePause` without asking what holds the game now. A lost controller
+(`stopForLostPad`) pauses and opens the game menu, whose MutationObserver
+plays on when the menu hides unless a dialog is open: pick Main Menu, and
+the game runs unseen behind the library (`RunPause.bug_lost_pad_home_runs_game`;
+reproduced). On an iPhone the end of an audio interruption (`initAudio`'s
+statechange listener, `audioHold`) does the same behind the home screen
+(`bug_audio_hold_home_runs_game`; reproduced), behind Report a Bug
+(`bug_audio_hold_under_report`, `bug_audio_hold_report_sticks_paused`) and
+behind the Link Cable modal (`bug_audio_hold_under_link_modal`); during a
+clip export it leaves the game running under the Resume icon
+(`bug_audio_interrupt_export_label`, Low). `inv_reachable` now covers the
+states reached without such a step (`SafeReachable`).
+
+**New (Low; a save lost): Switch hands a clash-held game another game's
+save.** `pullSyncInner`'s hand-off section, `handoffNews`, `takeHandoff` and
+`switchToHandoff` do not ask `romClashHeld`. With a clash whose move was
+refused (an aborted IndexedDB transaction, as on a full device) and that
+game paused in memory, the pull offers "Switch"; taking it lands the other
+game's save and session under this game's name, and its own unsent save is
+gone. `Handoff.bug_clash_held_switch_takes_other_game`; reproduced with a
+forced abort.
+
+**New (Low): a checkpoint landing after a core fault takes the Resume
+away.** `storeCheckpoint` awaits `persistSave`, which stores nothing once
+`faultStopped`, then stores the session anyway, with a battery no stored
+save matches: after the card's Reload a tap boots the older in-game save,
+and the next sync sends that session over the other devices'.
+`Handoff.bug_fault_checkpoint_unresumable`; reproduced.
+
+**New (Low): a faulted game can keep the screen awake.** `emulationActive`
+does not ask `faultStopped`, and the tick that re-syncs the lock stops at a
+fault; a flight's end (`releaseFlight`) after a fault unpauses, and the next
+return to the tab takes the lock. `RunPause.bug_fault_wakes_screen`;
+reproduced.
+
+**New (Low): the boot's ring outlives a token lost during tokeninfo.**
+`resumeDriveOnBoot` shows "syncing" (eccf3b10); a 401 elsewhere clears the
+token while tokeninfo hangs to its deadline, the boot takes that as
+offline, and its pull returns at `!syncActive()` without a status: the ring
+turns over nothing. `DriveSession.Queue.bug_boot_ring_outlives_token`;
+reproduced.
+
+**New (Low, nothing visible found): the app's question hands the focus trap
+to a removed overlay.** `settleConfirm` hands the trap back to the overlay
+under it if its class says "open"; a sync overlay's `dismiss`
+(`buildSyncModal`) removes it from the page and keeps the class.
+`Modals.bug_confirm_hands_trap_to_removed_overlay`; `owner_open` now allows
+that overlay. Reproduced in the node harness.
+
+Found by reading, not modelled: two devices that each hold a different,
+never-synced game of one name and flush at the same moment both list Drive
+before the other's upload, both create `rom:<name>` (Drive keeps two files
+of one name; `driveListMap` shows one) and both record its sig, so neither
+settling ever runs for it and their saves cross (Low). A clash whose move is
+refused is still subject to the pull's tombstone and stale-generation passes
+(`convertStaleGame` drops a held game's ROM when the other game's library
+entry is of a newer generation), which skip only a game loaded or loading
+(Low, needs an aborted move). The first `loadThumbsBlank` of a page has no
+lock, so a blank mark can be lost in memory and the game tried again (Low).
+
+Fixed and now regressions: `SavePersistence.regress_import_lands_on_other_game`
+(fe41c8ab: the answer lands only on the game asked of; `provenance` covers
+every import again) and `regress_slot_delete_behind_dialog` (the Save States
+Delete takes its keys before asking). `ServiceWorker.regress_replaced_waiting_worker_is_asked`
+is a3bf2813's CI case, and `asked_takes_over` proves an asked worker always
+takes over; the old model had the hole and no theorem looking at it.
+
+Properties restated because the code changed, not weakened to build:
+`DriveSession.lamp_not_spinning_when_quiet` excepts the boot's ring, and
+`no_lost_upload` / `quiet_means_synced` speak of non-DS keys;
+`DriveLibrary.pullSave_writes_held` excepts a clash-held game, and
+`run_flush` / `resync_reasserts_tomb` speak of the settled library;
+`Thumbnails.GInv.menuUrlOpen` allows a closed menu's URL until its exit
+timer; `Modals.single_settings_restores` returns focus to where Settings
+opened from (it can open by address, with no opener);
+`RunPause.wake_tick_converges` assumes no fault. Still holding unchanged:
+`ServiceWorker.cache_is_its_build`, `lazy_served_is_its_build`,
+`cache_is_one_build`, `no_mixed_boot` (the moved rust/ copies are
+digest-checked like the rest), `Handoff`'s fourteen steps, and
+`Thumbnails`' three open traces.
