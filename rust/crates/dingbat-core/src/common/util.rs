@@ -34,6 +34,23 @@ pub fn bits_range<T: BitInt>(value: T, lo: isize, hi: isize) -> T {
     (value >> lo as u32) & ((T::ONE << (hi - lo + 1) as u32) - T::ONE)
 }
 
+// Little-endian words in byte buffers, off the per-access paths.
+
+#[inline(always)]
+pub fn get_le32(b: &[u8], i: usize) -> u32 {
+    u32::from_le_bytes(*b[i..].first_chunk::<4>().unwrap())
+}
+
+#[inline(always)]
+pub fn put_le16(b: &mut [u8], i: usize, v: u16) {
+    b[i..i + 2].copy_from_slice(&v.to_le_bytes());
+}
+
+#[inline(always)]
+pub fn put_le32(b: &mut [u8], i: usize, v: u32) {
+    b[i..i + 4].copy_from_slice(&v.to_le_bytes());
+}
+
 pub fn hex_str_u8(n: u8, prefix: bool) -> String {
     format!("{}{:02X}", if prefix { "0x" } else { "" }, n)
 }

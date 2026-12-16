@@ -264,10 +264,6 @@ pub fn put_addr(b: &mut [u8], at: usize, a: &[u8]) {
     b[at..at + 6].copy_from_slice(&a[..6]);
 }
 
-pub fn put16(b: &mut [u8], at: usize, v: u16) {
-    b[at..at + 2].copy_from_slice(&v.to_le_bytes());
-}
-
 /// The little-endian halfword at `at`; 0 past the end of `b`.
 pub fn get16(b: &[u8], at: usize) -> u16 {
     b.get(at..at + 2).map_or(0, |h| u16::from_le_bytes([h[0], h[1]]))
@@ -634,7 +630,7 @@ impl Wifi {
                     let s = self.next_seqno();
                     self.set_ram8(hdr * 2 + 12 + 22, (s & 0xFF) as u8);
                     self.set_ram8(hdr * 2 + 12 + 23, (s >> 8) as u8);
-                    put16(&mut b, 22, s);
+                    put_le16(&mut b, 22, s);
                 }
                 if b.len() >= 32 {
                     // the 64-bit timestamp: the sender's W_US_COUNT, in the sent copy
@@ -668,7 +664,7 @@ impl Wifi {
                 let s = self.next_seqno();
                 self.set_ram8(hdr * 2 + 12 + 22, (s & 0xFF) as u8);
                 self.set_ram8(hdr * 2 + 12 + 23, (s >> 8) as u8);
-                put16(&mut b, 22, s);
+                put_le16(&mut b, 22, s);
             }
             *self.reg_mut(0x0B6) = self.reg(0x0B6) | (1u16 << i);
             self.begin_tx(sched, i, Some(hdr), b, rate, if i == 1 { fkCmd } else { fkLoc });
@@ -732,12 +728,12 @@ impl Wifi {
     pub fn send_mp_ack(&mut self, sched: &mut NdsScheduler) {
         let mac = self.reg_mac(0x018);
         let mut b = vec![0u8; 28];
-        put16(&mut b, 0, 0x0218);
+        put_le16(&mut b, 0, 0x0218);
         put_addr(&mut b, 4, &MP_CMD_ACK_DA);
         put_addr(&mut b, 10, &mac);
         put_addr(&mut b, 16, &mac);
-        put16(&mut b, 22, (self.reg(0x210) & 0xFFF) << 4);
-        put16(&mut b, 26, self.mp_mask & !self.mp_replied);
+        put_le16(&mut b, 22, (self.reg(0x210) & 0xFFF) << 4);
+        put_le16(&mut b, 26, self.mp_mask & !self.mp_replied);
         let rate = self.tx_frame.as_ref().unwrap().rate;
         self.tx_src = -1;
         self.begin_tx(sched, 6, Some(self.tx_hdr as usize), b, rate, fkCmdAck);
@@ -860,16 +856,16 @@ impl Wifi {
             let hdr = (r2 & 0xFFF) as usize;
             let (mut b, rate) = self.frame_at(hdr);
             if b.len() >= 24 {
-                put16(&mut b, 22, (self.reg(0x210) & 0xFFF) << 4);
+                put_le16(&mut b, 22, (self.reg(0x210) & 0xFFF) << 4);
             }
             self.begin_tx(sched, 5, Some(hdr), b, rate, fkReply);
         } else {
             let mut b = vec![0u8; 24];
-            put16(&mut b, 0, 0x0158);
+            put_le16(&mut b, 0, 0x0158);
             put_addr(&mut b, 4, &self.reply_bssid);
             put_addr(&mut b, 10, &self.reg_mac(0x018));
             put_addr(&mut b, 16, &MP_REPLY_DA);
-            put16(&mut b, 22, (self.reg(0x210) & 0xFFF) << 4);
+            put_le16(&mut b, 22, (self.reg(0x210) & 0xFFF) << 4);
             self.begin_tx(sched, 5, None, b, 0x14, fkReply);
         }
     }

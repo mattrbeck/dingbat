@@ -9,6 +9,7 @@ use std::cell::{Cell, RefCell};
 
 use super::atomicfile::write_file_atomic;
 use super::inflate_bound::zlib_inflate_capped;
+use super::util::get_le32;
 use super::zippy::{BEST_SPEED, compress, dfZlib};
 
 ord_enum! {
@@ -589,7 +590,7 @@ pub fn seal_state(image: &[u8]) -> Option<Vec<u8>> {
     if image.len() <= h || !has_magic(image) || is_packed_state(image) {
         return None;
     }
-    let plen = le32(image, 24) as usize;
+    let plen = get_le32(image, 24) as usize;
     if plen > image.len() - h {
         return None;
     }
@@ -686,14 +687,6 @@ pub struct StateWholeRom {
     pub rom: WholeRom,
 }
 
-fn le32(data: &[u8], pos: isize) -> u32 {
-    let mut result = 0u32;
-    for i in 0..4 {
-        result |= (data[(pos + i) as usize] as u32) << (8 * i);
-    }
-    result
-}
-
 /// The whole-ROM identity trailer of a state image. Never fails and leaves
 /// last_state_reject_kind alone.
 pub fn parse_state_whole_rom(raw: &[u8]) -> StateWholeRom {
@@ -709,21 +702,22 @@ pub fn parse_state_whole_rom(raw: &[u8]) -> StateWholeRom {
     result.kind = WholeRomTrailer::Unreadable;
     // i64: every length here is a stranger's u32
     let size = data.len() as i64;
-    let mut pos = STATE_HEADER_SIZE as i64 + le32(&data, 24) as i64; // payload_len
+    let mut pos = STATE_HEADER_SIZE as i64 + get_le32(&data, 24) as i64; // payload_len
     if (flags & STATE_FLAG_THUMBNAIL) != 0 {
         if pos + 8 > size {
             return result;
         }
-        pos += 8 + le32(&data, pos as isize + 4) as i64; // w, h, len
+        pos += 8 + get_le32(&data, pos as usize + 4) as i64; // w, h, len
     }
     if pos + 4 > size {
         return result;
     }
-    let n = le32(&data, pos as isize) as i64;
+    let n = get_le32(&data, pos as usize) as i64;
     if n < WHOLE_ROM_TRAILER_LEN as i64 || pos + 4 + n > size {
         return result;
     }
-    result.rom = WholeRom { known: true, hash: le32(&data, pos as isize + 4), size: le32(&data, pos as isize + 8) };
+    result.rom =
+        WholeRom { known: true, hash: get_le32(&data, pos as usize + 4), size: get_le32(&data, pos as usize + 8) };
     result.kind = WholeRomTrailer::Present;
     result
 }
@@ -1205,8 +1199,8 @@ mod tests {
             let path = e.unwrap().path();
             let data = std::fs::read(&path).unwrap();
             let img = unpack_state(&data).unwrap();
-            let len = le32(&img, 24) as usize;
-            assert_eq!(fnv1a(&img[32..32 + len]), le32(&img, 28), "{path:?}");
+            let len = get_le32(&img, 24) as usize;
+            assert_eq!(fnv1a(&img[32..32 + len]), get_le32(&img, 28), "{path:?}");
             if is_packed_state(&data) {
                 packed += 1;
                 let again = pack_state(&img);

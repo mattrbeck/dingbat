@@ -581,8 +581,7 @@ impl Gba {
 
 // ---- low-level pointer reads ----
 
-// Little-endian loads and stores over byte buffers. The `_raw` forms take the
-// slice the fetch cache points into (see `fetch_buf`).
+// Little-endian loads and stores over byte buffers, per memory access.
 
 #[inline(always)]
 pub fn read_u16_ptr(buf: &[u8], offset: u32) -> u16 {
@@ -594,16 +593,6 @@ pub fn read_u16_ptr(buf: &[u8], offset: u32) -> u16 {
 pub fn read_u32_ptr(buf: &[u8], offset: u32) -> u32 {
     let o = offset as usize;
     u32::from_le_bytes(*buf[o..].first_chunk::<4>().unwrap())
-}
-
-#[inline(always)]
-pub fn read_u16_ptr_raw(p: &[u8], offset: u32) -> u16 {
-    read_u16_ptr(p, offset)
-}
-
-#[inline(always)]
-pub fn read_u32_ptr_raw(p: &[u8], offset: u32) -> u32 {
-    read_u32_ptr(p, offset)
 }
 
 #[inline(always)]
@@ -684,7 +673,7 @@ impl Gba {
     pub fn rom_read16(&self, address: u32) -> u16 {
         let idx = address & 0x01FFFFFFu32;
         if idx + 1 < self.bus.rom_len {
-            read_u16_ptr_raw(&self.cartridge.rom, idx)
+            read_u16_ptr(&self.cartridge.rom, idx)
         } else {
             (rom_open_bus(idx) as u16) | ((rom_open_bus(idx + 1) as u16) << 8)
         }
@@ -694,7 +683,7 @@ impl Gba {
     pub fn rom_read32(&self, address: u32) -> u32 {
         let idx = address & 0x01FFFFFFu32;
         if idx + 3 < self.bus.rom_len {
-            read_u32_ptr_raw(&self.cartridge.rom, idx)
+            read_u32_ptr(&self.cartridge.rom, idx)
         } else {
             (rom_open_bus(idx) as u32)
                 | ((rom_open_bus(idx + 1) as u32) << 8)
@@ -802,7 +791,7 @@ impl Gba {
                 }
             }
             0x1 => (self.read_open_bus_word(address) >> ((address & 2) * 8)) as u16,
-            0x2 => read_u16_ptr_raw(self.bus.ew_buf(), address & self.bus.ew_mask),
+            0x2 => read_u16_ptr(self.bus.ew_buf(), address & self.bus.ew_mask),
             0x3 => read_u16_ptr(&self.bus.wram_chip[..], address & 0x7FFFu32),
             0x4 => {
                 let lo = self.read_byte_internal(address) as u16;
@@ -864,7 +853,7 @@ impl Gba {
                 }
             }
             0x1 => self.read_open_bus_word(address),
-            0x2 => read_u32_ptr_raw(self.bus.ew_buf(), address & self.bus.ew_mask),
+            0x2 => read_u32_ptr(self.bus.ew_buf(), address & self.bus.ew_mask),
             0x3 => read_u32_ptr(&self.bus.wram_chip[..], address & 0x7FFFu32),
             0x4 => {
                 let b0 = self.read_byte_internal(address) as u32;

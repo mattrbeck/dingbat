@@ -96,7 +96,7 @@ pub fn init_key1(table: &[u8], idcode: u32, level: u32, modulo: usize) -> Key1 {
     assert!(table.len() == KEY1_TABLE_SIZE);
     let mut result = Key1::default();
     for (w, b) in result.buf.iter_mut().zip(table.chunks_exact(4)) {
-        *w = rd32le(b, 0);
+        *w = get_le32(b, 0);
     }
     result.code[0] = idcode;
     result.code[1] = idcode >> 1;
@@ -115,31 +115,21 @@ pub fn init_key1(table: &[u8], idcode: u32, level: u32, modulo: usize) -> Key1 {
     result
 }
 
-#[inline]
-fn rd32le(s: &[u8], i: usize) -> u32 {
-    u32::from_le_bytes(s[i..i + 4].try_into().unwrap())
-}
-
-#[inline]
-fn wr32le(s: &mut [u8], i: usize, v: u32) {
-    s[i..i + 4].copy_from_slice(&v.to_le_bytes());
-}
-
 pub fn gamecode(rom: &[u8]) -> u32 {
-    if rom.len() < 0x10 { 0u32 } else { rd32le(rom, 0x0C) }
+    if rom.len() < 0x10 { 0u32 } else { get_le32(rom, 0x0C) }
 }
 
 impl Key1 {
     pub fn crypt_block(&self, s: &mut [u8], at: usize, encrypt: bool) {
-        let mut lo = rd32le(s, at);
-        let mut hi = rd32le(s, at + 4);
+        let mut lo = get_le32(s, at);
+        let mut hi = get_le32(s, at + 4);
         if encrypt {
             self.encrypt64(&mut lo, &mut hi);
         } else {
             self.decrypt64(&mut lo, &mut hi);
         }
-        wr32le(s, at, lo);
-        wr32le(s, at + 4, hi);
+        put_le32(s, at, lo);
+        put_le32(s, at + 4, hi);
     }
 }
 
@@ -170,7 +160,7 @@ pub fn has_secure_area(rom: &[u8]) -> bool {
     if rom.len() < 0x8000 {
         return false;
     }
-    let off = rd32le(rom, 0x20);
+    let off = get_le32(rom, 0x20);
     (0x4000u32..0x8000u32).contains(&off)
 }
 
@@ -185,7 +175,7 @@ pub fn secure_area_form(rom: &[u8], table: &[u8]) -> SecureAreaForm {
     if id_is(&rom[0x4000..=0x4007]) {
         return SecureAreaForm::Decrypted;
     }
-    if rd32le(rom, 0x4000) == SECURE_DESTROYED && rd32le(rom, 0x4004) == SECURE_DESTROYED {
+    if get_le32(rom, 0x4000) == SECURE_DESTROYED && get_le32(rom, 0x4004) == SECURE_DESTROYED {
         return SecureAreaForm::Destroyed;
     }
     if table.len() == KEY1_TABLE_SIZE {
@@ -226,13 +216,13 @@ pub fn boot_secure_area(rom: &[u8], table: &[u8], area: &mut [u8]) -> bool {
     match secure_area_form(rom, table) {
         SecureAreaForm::Encrypted => {
             decrypt_secure_area(table, gamecode(rom), area);
-            wr32le(area, 0, SECURE_DESTROYED);
-            wr32le(area, 4, SECURE_DESTROYED);
+            put_le32(area, 0, SECURE_DESTROYED);
+            put_le32(area, 4, SECURE_DESTROYED);
             true
         }
         SecureAreaForm::Decrypted => {
-            wr32le(area, 0, SECURE_DESTROYED);
-            wr32le(area, 4, SECURE_DESTROYED);
+            put_le32(area, 0, SECURE_DESTROYED);
+            put_le32(area, 4, SECURE_DESTROYED);
             true
         }
         SecureAreaForm::Destroyed => true,

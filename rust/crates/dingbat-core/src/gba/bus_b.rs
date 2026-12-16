@@ -93,7 +93,7 @@ impl Gba {
         if self.bus.rom_free_since == self.bus_now() {
             self.bus.rom_hot = true;
         }
-        read_u16_ptr_raw(self.fetch_buf(), (address & self.bus.fetch_mask) & !1u32)
+        read_u16_ptr(self.fetch_buf(), (address & self.bus.fetch_mask) & !1u32)
     }
 
     #[inline]
@@ -126,7 +126,7 @@ impl Gba {
     #[cold]
     #[inline(never)]
     pub fn fetch_half_unmapped(&self, o: u32) -> u16 {
-        read_u16_ptr_raw(self.fetch_buf(), o)
+        read_u16_ptr(self.fetch_buf(), o)
     }
 
     #[inline]
@@ -157,7 +157,7 @@ impl Gba {
         if self.bus.rom_free_since == self.bus_now() {
             self.bus.rom_hot = true;
         }
-        read_u32_ptr_raw(self.fetch_buf(), (address & self.bus.fetch_mask) & !3u32)
+        read_u32_ptr(self.fetch_buf(), (address & self.bus.fetch_mask) & !3u32)
     }
 
     #[inline]
@@ -190,7 +190,7 @@ impl Gba {
     #[cold]
     #[inline(never)]
     pub fn fetch_word_unmapped(&self, o: u32) -> u32 {
-        read_u32_ptr_raw(self.fetch_buf(), o)
+        read_u32_ptr(self.fetch_buf(), o)
     }
 
     #[inline]
