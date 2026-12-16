@@ -317,6 +317,8 @@ final class DriveSync: ObservableObject {
     private var handoffOffered = ""
     private var handoffStash: (game: String, news: [(key: String, f: DriveFile, bytes: Data)])?
     private var chain: Task<Void, Never>?
+    /// Flushes and pulls queued or running.
+    private var runs = 0
     private var pullQueued = false
     private var debounce: Timer?
     private var cap: Timer?
@@ -784,9 +786,11 @@ final class DriveSync: ObservableObject {
     @MainActor
     private func runExclusive(_ fn: @escaping @MainActor () async -> Void) async {
         let prev = chain
+        runs += 1
         let t = Task { @MainActor in
             await prev?.value
             await fn()
+            self.runs -= 1
         }
         chain = t
         await t.value
@@ -1834,6 +1838,12 @@ final class DriveSync: ObservableObject {
         }
         // Not silent: it ends the ring init started.
         await pull(silent: false)
+        // A ring nothing ended (a pull that never ran, or ran as a quiet one
+        // already queued) comes down.
+        if status == .syncing && runs == 0 {
+            setStatus(.idle)
+            refreshStatus()
+        }
         if pendingCount > 0 { await flushNow() }
         #if DEBUG
         // `-drive-download a,b,...`: those games come down at once, as taps on
