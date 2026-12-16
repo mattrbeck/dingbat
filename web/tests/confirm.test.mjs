@@ -47,6 +47,34 @@ test("over another modal: Escape answers the question only, and the modal gets i
   assert.equal(app.runIn("modalTrapOverlay === settingsModal"), true);
 });
 
+// Modals.bug_confirm_hands_trap_to_removed_overlay: a sync overlay (here
+// "Games removed on another device") dismissed under the question, which then
+// hands the trap back only to a modal still open.
+test("answering the question does not hand the trap to a modal that closed under it", async () => {
+  const app = await loadApp({ confirmResult: null });
+  // A sync reaches the deleted-games prompt.
+  app.runIn("globalThis.__tomb = confirmTombstones(['Gone.gba'])");
+  await settle();
+  const tombOverlay = app.runIn("modalTrapOverlay");
+  assert.ok(tombOverlay && tombOverlay.classList.contains("sync-modal"));
+  // A question opens over it (the online link's "Different game files").
+  app.runIn("globalThis.__q = askConfirm({ title: 'Different game files', text: '', ok: 'Continue', cancel: 'Leave' })");
+  await settle();
+  assert.equal(app.runIn("modalTrapOverlay === confirmModal"), true);
+  // Escape: the prompt's capture listener dismisses it ("continue"), and
+  // stops the event before the handler that would answer the question.
+  const closeBtn = tombOverlay.children[0].children[0];
+  closeBtn.dispatch("click");
+  await settle();
+  assert.equal(await app.runIn("globalThis.__tomb"), "continue");
+  // The question is answered.
+  app.document.getElementById("confirm-ok").dispatch("click");
+  await settle();
+  assert.equal(await app.runIn("globalThis.__q"), true);
+  assert.notEqual(app.runIn("modalTrapOverlay"), tombOverlay,
+                  "the trap went back to the removed deleted-games prompt");
+});
+
 test("Delete in Save States asks, and a No deletes nothing", async () => {
   const app = await loadApp({ confirmResult: false });
   app.api.currentOriginalName = "G.gba";

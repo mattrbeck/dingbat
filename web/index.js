@@ -6716,6 +6716,8 @@ const buildSyncModal = ({ title, hint, onDismiss }) => {
     dismiss: () => {
       document.removeEventListener("keydown", onKey, true);
       releaseFocus(overlay);
+      // Not open, for a question over it that would hand it the trap back.
+      overlay.classList.remove("open");
       overlay.remove();
     },
   };
