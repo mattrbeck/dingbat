@@ -49,7 +49,10 @@ read it:
   linked, then core `load_state` -> `read_state_payload` ->
   `parse_state_payload`: refused (`StateError`, nothing changed) when
   missing, cut short, damaged, or made for another cart; an applied state
-  marks the battery dirty and `load_state_slot` clears the rewind ring.
+  marks the battery dirty and `load_state_slot` clears the rewind ring
+  (and thaws a GBA clock the state froze; clocks are not modelled). The
+  cores' `save_state` / `load_state` are serialize.rs `StateCore`'s, one
+  copy for GB and GBA (fe175b2d).
   `state_slot_read_path` also reads an older build's name when it names this
   cart; never written.
 * **Cheats** `<rom path minus extension>.cht` (`cheat_file_path`), read by
@@ -61,7 +64,11 @@ read it:
   `app.boot_overrides`, never into the config. `save_config_file` re-reads
   the file and writes only the keys this window changed since it last read
   or wrote it, atomically; called from `load_rom` (recents) and every
-  settings change.
+  settings change. Since 5e1ac3fb the file is JSON read by serde_json and
+  the module is dingbat-desktop's config.rs; the merge, the atomic write and
+  the move aside are the same code, so `cfg_ok` stands. A file serde_json
+  refuses (a comment, a trailing comma) is unparsable, as a damaged YAML
+  file was.
 * **Locks** (game_lock.rs): `load_rom` takes an OS lock on the game's
   `.sav`/`.cht` (`claim_files`, before the new core reads the `.sav`) and on
   its slots (`claim_states`, once the core says what cart it is); refused

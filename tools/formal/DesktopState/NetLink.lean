@@ -20,6 +20,15 @@ rounds as shipped; this pass checked it against the Rust and brought it in
 line (the tabs, `core_fault`, `service_netlink`, the order inside
 `load_rom`).
 
+Checked again against 25fa12b58 (2026-12-16, the Rust cleanup): pure moves
+for this machine. `main` reads `--listen`, `--connect` and the rest
+through dingbat-util's `Opts` (the same forms: `--k=v`, `--k:v`, the value
+as the next word); `parse_host_port` takes its port through dingbat-util's
+`parse_int`, which accepts what link_cable.rs's own did (a sign, digits,
+`_` after a digit). `load_rom` passes no frozen GB clock to `build_core`;
+`load_state_slot` is refused while linked as before, and thaws a GBA clock
+only after a load. No state, event or step changed.
+
 | Rust | what the model takes from it |
 |---|---|
 | main.rs `main` | the CLI, the loop's phases, what runs after the loop |

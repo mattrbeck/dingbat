@@ -6,6 +6,7 @@
 -- @models rust/crates/dingbat-core/src/gb/mbc/mbc.rs: load_cartridge
 -- @models rust/crates/dingbat-core/src/gba/gba.rs: handle_saves new_storage
 -- @models rust/crates/dingbat-core/src/gba/storage.rs: write_save
+-- @models rust/crates/dingbat-core/src/solo.rs: write_save
 
 /-
 # The game lifecycle: loading, switching, closing and resuming a game
@@ -93,8 +94,12 @@ game loaded or loading when its download ends (no awaits then before the
 write segment's check, which skips the write in the same segment), and
 stamps a keep past the record there (`keepReplacedSave`): a write fewer, and
 the same `pullW` otherwise.
+Checked again against 25fa12b58 (2026-12-16, the Rust cleanup): the solo
+machine is one enum (dingbat-core solo.rs `Solo`), so `wasm_flush_save` is
+`Solo::write_save`, which is GB `mbc_save` or GBA `write_save` as before. A
+pure move: no state, event or step changed.
 
-| JS                                             | lines        |
+| JS                                            | lines        |
 |------------------------------------------------|--------------|
 | `launchRom` (takes the load token, 6520;       | 6518-6547    |
 |   W after `getRomBytes` 6524; the session      |              |
@@ -147,7 +152,7 @@ the same `pullW` otherwise.
 |   `rom.<ext>` and `rom.sav` (gb `load_cartridge` -> `mbc_load`, gba          |
 |   `new_storage`) and flushes no outgoing core; the cores flush dirty cart    |
 |   RAM to `rom.sav` once per frame (`handle_saves` -> gb `mbc_save`, gba      |
-|   `write_save`), and on demand (`wasm_flush_save`)                           |
+|   `write_save`), and on demand (`wasm_flush_save` -> solo.rs `write_save`)   |
 
 ## State
 

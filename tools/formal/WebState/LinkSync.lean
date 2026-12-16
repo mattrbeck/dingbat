@@ -56,6 +56,18 @@ the friend's state is complete, if ours has gone, or the moment ours goes if
 theirs is in (rbResyncStep runs at the end of every message and every
 frame). Off: on a later frame of its own (`apply`), which lets the friend's
 first new inputs arrive first (`stale_input_if_restart_waits`).
+
+Checked again against 25fa12b58 (2026-12-16, the Rust cleanup): the GB and
+GBA rollback sessions are one generic `RollbackSession` (common/rollback.rs;
+`sync_flush`, `tick_session`, `feed_remote` and `fingerprint` as they were in
+each). One change in meaning: a checkpoint now keeps each core's held keys
+(`ring_held`; the GB's joypad already, the GBA's KEYINPUT new), restored
+with it in a rollback and put back after `sync_flush` takes a fingerprint
+from the ring. Without it a GBA rollback could leave the two sides' copies
+apart; the model takes "what a frame does to a game" as the same on both
+sides, which this makes true of the GBA too, and a divergence it misses is
+still `drift`. `rollback_tick`'s GB status type is renamed. No state, event
+or step changed.
 -/
 
 namespace WebState.LinkSync

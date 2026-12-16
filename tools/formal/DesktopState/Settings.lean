@@ -19,7 +19,33 @@
 # Settings: the config editor, the input-capture widgets, and the config file
 
 Models the Rust desktop app at 7d69f19a (2026-12-15):
-`rust/crates/dingbat-desktop/src/` and `dingbat-core` `common/config.rs`.
+`rust/crates/dingbat-desktop/src/`, its settings module then in
+`dingbat-core` `common/config.rs`.
+
+Checked again against 25fa12b58 (2026-12-16, the Rust cleanup). The
+settings module is dingbat-desktop's `config.rs` now, and the file is
+`dingbat.json`, read by serde_json (5e1ac3fb; it was `dingbat.yml` and a
+hand-written YAML reader). What that changes here:
+* `Disk.bad` is now any file serde_json refuses or whose top level is not
+  an object: hand-edited JSON with a comment or a trailing comma is one.
+  It is moved aside and the app starts from the defaults, as before
+  (`moveAside`). An old `dingbat.yml` is not read at all: to this build
+  that is `Disk.missing`, the defaults, and nothing is moved or written
+  over it.
+* A binding table that is empty (every key unbound) is written `{}` and
+  reads back empty. The YAML build wrote an empty `keybindings:`, which
+  read back as null, so the table came back as the defaults: `persist`
+  (load of a save is the config, whatever the keys) was wrong about that
+  build for this one config and is right about this one.
+* The migrations of retired keys (scanlines, frame_blend, a string
+  lcd_response) are gone; none of those fields is modelled.
+* `load_config_file`, `save_config_file` (the merge), `move_aside`,
+  `parse_config`'s defaults and `keycode_file_name` /
+  `keycode_from_file_name` are otherwise the same code. `main` reads its
+  options through dingbat-util's `Opts`, the same forms (`--hle`,
+  `--hle-after-bios`, `--run-bios`, `--skip-bios`, the BIOS and ROM
+  arguments), into `app.boot_overrides` as before.
+No state, event or step changed.
 
 History: first written against the Nim app at a2e038f82, whose behaviour is
 the `real` switches; every `bug_*` theorem is a trace of that code and stays
@@ -113,7 +139,7 @@ about it.
   `update_rumble`.
 * **The file**: `Disk.ok c` is "the file `save_config(c)` wrote"; `loadDisk`
   is `parse_config` of it. `Disk.bad` is a file `parse_config_text` rejects
-  (hand-edited, damaged). A write failure is not modelled (the model's save
+  (hand-edited, damaged; not JSON, or not a JSON object). A write failure is not modelled (the model's save
   always succeeds); the Rust keeps the old file then (`write_file_atomic`)
   and says so once. `save_config_file` drops keys it does not know (a
   retired one, or a newer build's); none is modelled.

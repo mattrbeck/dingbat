@@ -17,6 +17,12 @@ Models the Rust desktop app (`rust/crates/dingbat-desktop/src/`) at 7d69f19a
 Nim frontend); it stays as the record of what was fixed. Part 2 (`stepF`) is
 the code now: held_input.rs and the handle_input that calls it.
 
+Checked again against 25fa12b58 (2026-12-16, the Rust cleanup): pure moves
+for this machine. `main` reads its options through dingbat-util's `Opts`
+and its settings from config.rs in dingbat-desktop (dingbat.json); the loop,
+the rewind branch and `stepping` are unchanged. `load_rom` passes no frozen
+GB clock to `build_core`. No state, event or step changed.
+
 ## The loop
 
 `main` runs one `while app.running` loop whose phases run in a fixed order,

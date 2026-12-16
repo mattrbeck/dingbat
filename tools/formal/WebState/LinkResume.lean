@@ -117,6 +117,15 @@ no RESUME in 10 s, ICE failure, the server dropping a socket) is one
   checks (LinkSync's): no modelled message is short, and the checks read
   no state here. The rest is wording, the link's ROM offer and the held
   ROM, outside this model.
+* Checked again against 25fa12b58 (2026-12-16, the Rust cleanup): the GB
+  and GBA rollback sessions are one generic `RollbackSession`
+  (common/rollback.rs); `tick_session`'s window and `feed_remote`'s
+  intake are as they were, and `rollback_tick` only renames the GB status
+  type. A checkpoint now keeps the GBA's held keys (KEYINPUT) as it kept
+  the GB's joypad, so a GBA rollback no longer meets the checkpoint's
+  keypad-interrupt edge with the newest keys: "deterministic given the same
+  inputs" above, which a GBA rollback could break before, holds for the GBA
+  too. No state, event or step changed.
 
 ## Results
 

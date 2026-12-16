@@ -2,6 +2,8 @@
 -- @models web/index.js: dbPutRoomy loadRom netActive persistSave
 -- @models web/netplay.js: armManualFallback launchNetRom makeSession manualConfirmGo manualEnter manualPrepare netDismissModal netFail netHoldsCore netShutdown onSigMessage openNetConnect rbConnect rbStartIfReady rbTeardown rbTryInit sigConnect sigRedial startLocalLink startRtc wireChannel sigRewait sigDialAgain sigRendezvous rtcGaveUp
 -- @models rust/crates/dingbat-em/src/dingbat_wasm.rs: rollback_init rollback_exit rollback_exit_to_single init_from_emscripten
+-- @models rust/crates/dingbat-core/src/gb/gb.rs: leave_session
+-- @models rust/crates/dingbat-core/src/gba/rtc.rs: leave_session
 
 /-
 # Online link play: connection lifecycle (web/netplay.js, web/index.js @ 5ea4d552)
@@ -94,6 +96,14 @@ DS path checks `abandoned()` after each await, and a DS game cannot link;
 `net.ws`: the server probe (`probeSignalServer`, no rendezvous) and a started
 session's redial socket (`rsDial`, LinkRedial's) are not counted.
 
+Checked again against 25fa12b58 (2026-12-16, the Rust cleanup):
+`rollback_exit_to_single` takes our core out through its `leave_session`
+(GB gb.rs, GBA gba/rtc.rs): the cartridge clock back on the host's (GB: on
+by the time it stood still), then the battery written (`mbc_save` /
+`write_save`), and for the GBA the cable unplugged, as before. Clocks are
+not modelled; the battery the core holds and writes is the same, so no
+state, event or step changed.
+
 ## What is modelled
 
 * Sessions are numbered; `cur` is `net` (none = null). Sockets are numbered
@@ -113,7 +123,7 @@ session's redial socket (`rsDial`, LinkRedial's) are not counted.
 * Saves: `store g` is the IndexedDB `save:<g>` record as (whose battery data,
   version). The solo core holds `solo`; the rollback session's own core
   (`rollback_init` builds fresh cores; `rollback_exit_to_single` promotes
-  ours and writes its .sav, `write_save` / `mbc_save`) holds `(sessGame, rbV)`.
+  ours and writes its .sav, `leave_session` -> `mbc_save` / `write_save`) holds `(sessGame, rbV)`.
 
 ## Abstractions
 

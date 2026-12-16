@@ -37,7 +37,7 @@ app (`rust/crates/dingbat-desktop/src/`) at 7d69f19a, checked against it on
 | gba.rs / gb.rs `handle_saves`                              | a battery write every 280896 / 70224 cycles (one frame) |
 | atomicfile.rs `write_save_file` (app_fault.rs `save_writer`) | temp file, sync, rename: a write cut short leaves the last complete one |
 | persist.rs `state_file_name`, `state_file_path`            | `states/<rom file name>-<identity>[.slotN].state` |
-| `save_state_slot`, `load_state_slot` (refused while linked; clears rewind), `delete_state_slot`, `refresh_state_slots`, `process_pending_state` | slots |
+| `save_state_slot`, `load_state_slot` (refused while linked; clears rewind; thaws a GBA clock), `delete_state_slot`, `refresh_state_slots`, `process_pending_state` | slots |
 | gba `load_storage_state`, gb `load_mbc_state`              | a restored battery is marked dirty only if it differs |
 | save_states_widget.rs `render_save_states_widget`, `mark_stale`; main.rs `on_open` / `on_save` / `on_load` / `on_delete` | the Save States window; `mark_stale` makes the next draw refill the grid before any button acts |
 | app_ui.rs `render_imgui`                                   | File > Open ROM, Recent, Clear, Quick Save, Quick Load (off while linked), Save States, Exit; Emulation > Reset, Link Cable (a GB or GBA game) |
@@ -130,6 +130,19 @@ boundaries are the only interleaving points.
   are ghosts. `curPath` is a ghost in `step` (the path of the last successful
   load) and `app.cur_path` in `stepF`.
 
+## Checked again against 25fa12b58 (2026-12-16, the Rust cleanup)
+
+No state, event or step changed. `extract_zip_rom` no longer adopts an
+older build's zip cache folder (farmhash of the path as given): the model's
+`fix` side never had that folder in play (`zcCan` only), and a `.sav` left
+in such a folder is no longer read. `build_core` can freeze a GB cartridge
+clock (`gb_rtc_frozen_at`, online play only; `load_rom` passes none), and
+`load_cartridge_bytes` stamps a new HuC3 clock with the host's time:
+clocks are not modelled. After a load `load_state_slot` thaws a GBA clock
+the state froze (one kept from an online session; not while recording an
+input log): the battery and the rewind ring go as before. `main` reads its options through
+dingbat-util's `Opts`, the same forms.
+
 ## Contents
 
 * `stepX fix`: `step := stepX false` is the old code; `stepF := stepX true`
@@ -197,7 +210,7 @@ def Path.isZip : Path → Bool
 /-- Where a zip's ROM is extracted; none when it holds no ROM. The old code
 keyed the cache folder by a hash of the zip path as given; `zip_cache_dir`
 keys it by crc32 of the canonical path, one folder however the zip is
-named (adopting an older build's folder for the same zip). -/
+named (an older build's folder is no longer adopted, since 6798c597). -/
 def extractX (fix : Bool) : Path → Option Path
   | .zRel => some (if fix then .zcCan else .zcRel)
   | .zAbs => some (if fix then .zcCan else .zcAbs)
