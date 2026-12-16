@@ -1067,6 +1067,16 @@ final class DriveSync: ObservableObject {
             var renPending = Set<String>()
             for r in stableSorted(lib.ren, by: { $0.ts < $1.ts }) {
                 guard RomLibrary.shared.hasAnyLocalRecord(r.from) else { continue }
+                // A ROM here Drive never had from this device, other than
+                // Drive's under the new name, is another game than the one
+                // renamed: it moves aside, as a clash does, and the rename
+                // passes it by.
+                let rk = "rom:" + r.from
+                if state.sigs[rk] == nil, let theirs = remote.map["rom:" + r.to], let mine = readSyncBytes(rk),
+                   Self.romDiffers(theirs, mine) {
+                    if !(await moveClashAside(r.from, mine, remote)) { renPending.insert(r.from) }
+                    continue
+                }
                 guard let moved = applyRemoteRename(r.from, r.to) else { renPending.insert(r.from); continue }
                 let fk = RomLibrary.perGameKeys(r.from).all, tk = RomLibrary.perGameKeys(r.to).all
                 for (f, t) in zip(fk, tk) where remote.map[f] != nil && parseDriveFileName(f) != nil
@@ -1279,39 +1289,51 @@ final class DriveSync: ObservableObject {
         for (name, f) in remote.map where name.hasPrefix("rom:") {
             if let s = f.sha256 { driveRomSha[String(name.dropFirst(4))] = s }
         }
-        let lib = RomLibrary.shared
         for (key, p) in localSyncFiles() where p.kind == "rom" {
-            guard let f = remote.map[key], state.sigs[key] == nil, let bytes = readSyncBytes(key) else { continue }
-            let game = p.game
-            var same = true
-            if f.size > 0 && f.size != bytes.count { same = false }
-            else if let theirs = f.sha256 { same = Self.sha256(bytes) == theirs }
-            if same { continue }
-            let to = (2..<1000).lazy.map { RomLibrary.numberedName(game, $0) }.first { cand in
-                remote.map["rom:" + cand] == nil && !lib.recents.contains { $0.string("name") == cand }
-                    && !lib.hasAnyLocalRecord(cand)
-            }
-            guard let to, let moved = applyRemoteRename(game, to), moved > 0,
-                  !RomLibrary.hasKey("rom:" + game) else {
-                // Being played, or not all of it moved: nothing of it syncs yet.
-                romClashHeld.insert(game)
-                continue
-            }
-            // Nothing of the moved game is on Drive, whatever followed its keys.
-            for k in RomLibrary.perGameKeys(to).all { state.sigs[k] = nil; state.rmt[k] = nil }
-            _ = await lib.updateRecent { recents in
-                recents.map { r in
-                    guard r.string("name") == game else { return r }
-                    var o = r
-                    o["name"] = .string(to)
-                    return o
-                }
-            }
-            lib.noteRomSize(to, bytes.count)
-            saveState()
-            markGameUpload(to)
-            AppModel.shared.toast("“\(Self.display(game))” on this device is now “\(Self.display(to))” — your account already has a different game named “\(Self.display(game))”", duration: 6)
+            guard let f = remote.map[key], state.sigs[key] == nil, let bytes = readSyncBytes(key),
+                  Self.romDiffers(f, bytes) else { continue }
+            await moveClashAside(p.game, bytes, remote)
         }
+    }
+
+    /// Drive's ROM file `f` is another file than `bytes`, by its size or digest.
+    private static func romDiffers(_ f: DriveFile, _ bytes: Data) -> Bool {
+        if f.size > 0 && f.size != bytes.count { return true }
+        guard let theirs = f.sha256 else { return false }
+        return sha256(bytes) != theirs
+    }
+
+    /// The game here goes to the first free numbered name, with all it has,
+    /// and up as a game of its own. False, and held, when it could not move.
+    @MainActor
+    @discardableResult
+    private func moveClashAside(_ game: String, _ bytes: Data, _ remote: Listing) async -> Bool {
+        let lib = RomLibrary.shared
+        let to = (2..<1000).lazy.map { RomLibrary.numberedName(game, $0) }.first { cand in
+            remote.map["rom:" + cand] == nil && !lib.recents.contains { $0.string("name") == cand }
+                && !lib.hasAnyLocalRecord(cand)
+        }
+        guard let to, let moved = applyRemoteRename(game, to), moved > 0,
+              !RomLibrary.hasKey("rom:" + game) else {
+            // Being played, or not all of it moved: nothing of it syncs yet.
+            romClashHeld.insert(game)
+            return false
+        }
+        // Nothing of the moved game is on Drive, whatever followed its keys.
+        for k in RomLibrary.perGameKeys(to).all { state.sigs[k] = nil; state.rmt[k] = nil }
+        _ = await lib.updateRecent { recents in
+            recents.map { r in
+                guard r.string("name") == game else { return r }
+                var o = r
+                o["name"] = .string(to)
+                return o
+            }
+        }
+        lib.noteRomSize(to, bytes.count)
+        saveState()
+        markGameUpload(to)
+        AppModel.shared.toast("“\(Self.display(game))” on this device is now “\(Self.display(to))” — your account already has a different game named “\(Self.display(game))”", duration: 6)
+        return true
     }
 
     private func applyRemoteRename(_ from: String, _ to: String) -> Int? {

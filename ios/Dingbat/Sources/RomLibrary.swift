@@ -514,7 +514,9 @@ final class RomLibrary: ObservableObject {
             guard asking else { throw ImportError.nameTaken }
             switch await AppModel.shared.askRomClash(asked, fileName) {
             case .replace: fileName = asked; replace = true
-            case .both: break
+            // Claimed again: an add or a sync's move aside may have taken
+            // the name while the question was up.
+            case .both: fileName = Self.claimName(asked) { nameTaken($0, by: romData) }
             case nil: throw ImportError.declined
             }
         }
