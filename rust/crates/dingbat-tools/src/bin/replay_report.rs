@@ -304,7 +304,7 @@ fn main() {
         c.cartridge.sav_path = String::new(); // never write the game's save
         // The app keeps a Game Boy Printer on every GB game's link port.
         c.set_serial_driver(gb::GbSerialDriver {
-            kind: gb::GbSerialDriverKind::Printer(gb::GbPrinterDriver { printer: gb::new_gb_printer() }),
+            kind: gb::GbSerialDriverKind::Printer(gb::GbPrinterDriver { printer: gb::GbPrinter::default() }),
         });
         if !power_on && !c.load_state_bytes(&image) {
             quit_msg(&format!("the state does not load: {}", last_state_error()));

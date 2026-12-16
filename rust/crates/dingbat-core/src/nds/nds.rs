@@ -436,7 +436,7 @@ pub fn new_nds(
     n.dma9 = dma::new_dma(true);
     n.dma7 = dma::new_dma(false);
     n.ipc = ipc::new_ipc();
-    n.divsqrt = divsqrt::new_divsqrt();
+    n.divsqrt = DivSqrt::default();
     n.spi = Spi::new(if !firmware.is_empty() { firmware.clone() } else { boot::synth_firmware() });
     n.spi.set_sched();
     n.cart = Cart::new(rom);

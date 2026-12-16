@@ -77,10 +77,6 @@ impl GbSerialDriver {
     }
 }
 
-pub fn new_gb_printer() -> GbPrinter {
-    GbPrinter { payload: Vec::new(), buffer: Vec::new(), strip: Vec::new(), outbox: Vec::new(), ..Default::default() }
-}
-
 // ---- image assembly -------------------------------------------------------
 
 impl GbPrinter {
@@ -364,7 +360,7 @@ impl GbPrinter {
 
     #[allow(clippy::should_implement_trait)] // unlike the derived Clone, leaves the log behind
     pub fn clone(&self) -> GbPrinter {
-        let mut result = new_gb_printer();
+        let mut result = GbPrinter::default();
         self.copy_into(&mut result);
         result
     }

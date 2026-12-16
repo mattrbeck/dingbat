@@ -9,10 +9,6 @@ pub const DIV32_CYCLES: i64 = 18 * 2; // master cycles (2 per 33.51 MHz cycle)
 pub const DIV64_CYCLES: i64 = 34 * 2;
 pub const SQRT_CYCLES: i64 = 13 * 2;
 
-pub fn new_divsqrt() -> DivSqrt {
-    DivSqrt::default()
-}
-
 impl DivSqrt {
     pub fn compute_div(&mut self, sched: &NdsScheduler) {
         let mode = self.divcnt & 3;

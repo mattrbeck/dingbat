@@ -7,10 +7,6 @@ pub const INT_SERIAL: u16 = 0x0058u16;
 pub const INT_JOYPAD: u16 = 0x0060u16;
 pub const INT_NONE: u16 = 0x0000u16;
 
-pub fn new_gb_interrupts() -> GbInterrupts {
-    GbInterrupts::default()
-}
-
 impl GbInterrupts {
     pub fn highest_priority(&self) -> u16 {
         if self.vblank_interrupt && self.vblank_enabled {

@@ -89,7 +89,7 @@ fn seq_str(s: &[u8]) -> String {
 fn main() {
     println!("init/status basics");
     {
-        let mut prn = new_gb_printer();
+        let mut prn = GbPrinter::default();
         let r = send(&mut prn, &pkt(0x01, &[]));
         check(r.len() == 10, "INIT packet is 10 reply slots");
         for i in 0..8 {
@@ -101,7 +101,7 @@ fn main() {
 
     println!("data + print lifecycle");
     {
-        let mut prn = new_gb_printer();
+        let mut prn = GbPrinter::default();
         let _ = send(&mut prn, &pkt(0x01, &[]));
         for _ in 0..3 {
             // 3 bands = 48 rows, a real (if small) photo
@@ -131,7 +131,7 @@ fn main() {
     // empty DATA $08; PRINT $08; STATUS $06 until the print ends, then $04.
     println!("status sequence (Pan Docs example)");
     {
-        let mut prn = new_gb_printer();
+        let mut prn = GbPrinter::default();
         let status_pkt = pkt(0x0F, &[]);
         check(last(&send(&mut prn, &pkt(0x01, &[]))) == 0x00, "INIT replies $00");
         check(last(&send(&mut prn, &pkt(0x04, &band(0x00, 0x00)))) == 0x00, "DATA's own reply is still $00");
@@ -169,7 +169,7 @@ fn main() {
         // timeout neither aborts the print nor takes the $04 away. Hello Kitty
         // Pocket Camera is reported to send PRINT again for ever if a poll after
         // the print reads $00, so done stays until the game starts something new.
-        let mut prn = new_gb_printer();
+        let mut prn = GbPrinter::default();
         let status_pkt = pkt(0x0F, &[]);
         let _ = send(&mut prn, &pkt(0x01, &[]));
         for _ in 0..3 {
@@ -209,7 +209,7 @@ fn main() {
 
     println!("a new transfer without INIT ends the done state");
     {
-        let mut prn = new_gb_printer();
+        let mut prn = GbPrinter::default();
         let status_pkt = pkt(0x0F, &[]);
         for _ in 0..3 {
             let _ = send(&mut prn, &pkt(0x04, &band(0x00, 0x00)));
@@ -241,7 +241,7 @@ fn main() {
             "and ends $04 with its own 48 rows",
         );
         // A DATA while a print is still running does not take its $06 away.
-        let mut prn2 = new_gb_printer();
+        let mut prn2 = GbPrinter::default();
         for _ in 0..3 {
             let _ = send(&mut prn2, &pkt(0x04, &band(0x00, 0x00)));
         }
@@ -252,7 +252,7 @@ fn main() {
 
     println!("idle timeout returns the printer to $00");
     {
-        let mut prn = new_gb_printer();
+        let mut prn = GbPrinter::default();
         let status_pkt = pkt(0x0F, &[]);
         let _ = send(&mut prn, &pkt(0x04, &band(0x00, 0x00)));
         check(last(&send(&mut prn, &status_pkt)) == 0x08, "data waiting");
@@ -275,7 +275,7 @@ fn main() {
 
     println!("break and error bits");
     {
-        let mut prn = new_gb_printer();
+        let mut prn = GbPrinter::default();
         let status_pkt = pkt(0x0F, &[]);
         for _ in 0..3 {
             let _ = send(&mut prn, &pkt(0x04, &band(0x00, 0x00)));
@@ -294,7 +294,7 @@ fn main() {
 
     println!("paper-feed strips stay out of the gallery");
     {
-        let mut prn = new_gb_printer();
+        let mut prn = GbPrinter::default();
         let _ = send(&mut prn, &pkt(0x04, &band(0x00, 0x00))); // 16 rows only
         let _ = send(&mut prn, &pkt(0x02, &[1u8, 0x03, 0xE4, 0x40]));
         while prn.printing() {
@@ -305,7 +305,7 @@ fn main() {
 
     println!("pixel decode + palette");
     {
-        let mut prn = new_gb_printer();
+        let mut prn = GbPrinter::default();
         for _ in 0..3 {
             let _ = send(&mut prn, &pkt(0x04, &band(0xFF, 0x00))); // shade 1
         }
@@ -315,7 +315,7 @@ fn main() {
         }
         let _ = send(&mut prn, &pkt(0x0F, &[]));
         check(prn.outbox.len() == 1 && prn.outbox[0][0] == 1, "lo-plane bits decode to shade 1 under identity palette");
-        let mut prn2 = new_gb_printer();
+        let mut prn2 = GbPrinter::default();
         for _ in 0..3 {
             let _ = send(&mut prn2, &pkt(0x04, &band(0xFF, 0xFF))); // shade 3
         }
@@ -328,7 +328,7 @@ fn main() {
 
     println!("multi-print strips (sheets=0 appends)");
     {
-        let mut prn = new_gb_printer();
+        let mut prn = GbPrinter::default();
         for _ in 0..2 {
             let _ = send(&mut prn, &pkt(0x04, &band(0x00, 0x00)));
         }
@@ -353,7 +353,7 @@ fn main() {
 
     println!("checksum failure");
     {
-        let mut prn = new_gb_printer();
+        let mut prn = GbPrinter::default();
         let r = send(&mut prn, &build_packet(0x04, &band(0, 0), false, true));
         check((last(&r) & 0x01) != 0, "bad checksum reports the error in its own ack");
         let p = send(&mut prn, &pkt(0x02, &[1u8, 0, 0xE4, 0x40]));
@@ -374,7 +374,7 @@ fn main() {
         }
         comp.push(0x80u8 | 122); // 124 copies
         comp.push(0x00);
-        let mut prn = new_gb_printer();
+        let mut prn = GbPrinter::default();
         let r = send(&mut prn, &build_packet(0x04, &comp, true, false));
         check(last(&r) == 0x00, "compressed DATA accepted");
         for _ in 0..2 {
@@ -389,7 +389,7 @@ fn main() {
 
     println!("resync after garbage");
     {
-        let mut prn = new_gb_printer();
+        let mut prn = GbPrinter::default();
         for b in [0x12u8, 0x88, 0x21, 0xFF, 0x33] {
             let _ = prn.feed(b);
         }

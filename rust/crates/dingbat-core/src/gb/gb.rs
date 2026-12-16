@@ -1289,7 +1289,7 @@ impl Gb {
             if self.bootrom_path.is_empty() { core::mem::take(&mut self.memory.bootrom) } else { Vec::new() };
         let mut bytes_bootrom_mapped = false;
         self.scheduler = Scheduler::new();
-        self.interrupts = new_gb_interrupts();
+        self.interrupts = GbInterrupts::default();
         let headless = self.headless;
         self.apu = self.new_gb_apu(headless);
         self.joypad = new_gb_joypad();

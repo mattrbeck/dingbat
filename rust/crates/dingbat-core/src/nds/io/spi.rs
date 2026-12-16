@@ -35,7 +35,7 @@ impl Spi {
         // DS-Lite, 63h iQue DS-Lite, 57h DSi: the power managers with register 4
         // (GBATEK "DS Power Management Device").
         result.pm_lite = [0x20u8, 0x63, 0x57].contains(&result.firmware[0x1D]);
-        result.mic = mic::new_mic();
+        result.mic = Mic::default();
         result
     }
 }
@@ -80,7 +80,7 @@ impl Spi {
 
     /// A fresh mic and the firmware's backlight level.
     pub fn set_sched(&mut self) {
-        self.mic = mic::new_mic();
+        self.mic = Mic::default();
         // DS-Lite backlight level as the firmware leaves it: user settings 0x64
         // bits 4-5 (GBATEK "DS Firmware User Settings"); that the boot applies
         // it is Assumed.

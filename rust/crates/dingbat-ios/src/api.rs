@@ -1363,7 +1363,7 @@ fn load_rom_try(st: &mut State, path: &str, bios: &str, ext: &str) -> Res<i32> {
         g.sgb_requested = opt_sgb;
         g.post_init();
         g.set_serial_driver(gb::GbSerialDriver {
-            kind: gb::GbSerialDriverKind::Printer(gb::GbPrinterDriver { printer: gb::new_gb_printer() }),
+            kind: gb::GbSerialDriverKind::Printer(gb::GbPrinterDriver { printer: gb::GbPrinter::default() }),
         });
     } else {
         st.state_kind = ekGBA;
@@ -3816,7 +3816,7 @@ fn rollback_exit_to_single_settled(st: &mut State) -> i32 {
         gb::GB_RTC_NOW_OVERRIDE.set(-1);
         st.state_kind = ekGB;
         core.set_serial_driver(gb::GbSerialDriver {
-            kind: gb::GbSerialDriverKind::Printer(gb::GbPrinterDriver { printer: gb::new_gb_printer() }),
+            kind: gb::GbSerialDriverKind::Printer(gb::GbPrinterDriver { printer: gb::GbPrinter::default() }),
         });
         st.cores.state_gb = Some(core);
         st.cores.state_gba = None;

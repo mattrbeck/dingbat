@@ -8,10 +8,6 @@ use crate::nds::*;
 
 pub const MAX_LATENCY_DIV: isize = 4; // keep at most rate/4 (250 ms) queued, Assumed
 
-pub fn new_mic() -> Mic {
-    Mic::default()
-}
-
 impl Mic {
     pub fn advance(&mut self, sched: &NdsScheduler) {
         let now = sched.now;

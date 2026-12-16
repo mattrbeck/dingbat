@@ -1314,7 +1314,7 @@ fn printer_attach(em: &mut Em) {
         return;
     }
     em.state_gb.as_mut().unwrap().set_serial_driver(gb::GbSerialDriver {
-        kind: gb::GbSerialDriverKind::Printer(gb::GbPrinterDriver { printer: gb::new_gb_printer() }),
+        kind: gb::GbSerialDriverKind::Printer(gb::GbPrinterDriver { printer: gb::GbPrinter::default() }),
     });
     em.state_printer = PrinterSlot::InCore;
 }

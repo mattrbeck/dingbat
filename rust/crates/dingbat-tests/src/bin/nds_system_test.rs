@@ -13,7 +13,6 @@ use dingbat_core::common::host::unix_now;
 use dingbat_core::common::calendar::{from_bcd, from_calendar_seconds, local_zone_offset};
 use dingbat_core::nds::backup::image_len;
 use dingbat_core::nds::cart;
-use dingbat_core::nds::divsqrt::{self, new_divsqrt};
 use dingbat_core::nds::ipc::{self, new_ipc};
 use dingbat_core::nds::rtc;
 use dingbat_core::nds::types::*;
@@ -60,7 +59,7 @@ fn r64(d: &DivSqrt, s: &mut NdsScheduler) -> u64 {
 fn divsqrt_unit() {
     println!("maths unit");
     let mut s = NdsScheduler::new();
-    let mut d = new_divsqrt();
+    let mut d = DivSqrt::default();
     let s = &mut s;
     let d = &mut d;
     div64(d, s, 0, 100, -7);
