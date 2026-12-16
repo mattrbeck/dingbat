@@ -1,188 +1,193 @@
 -- What this models, for tools/formal/anchors.mjs (which lists stale models):
--- @models rust/crates/dingbat-desktop/src/app_load.rs: flush_saves load_rom current_rom_path cheat_file_path save_cheats load_cheats on_cheats_changed state_file_path save_state_slot load_state_slot delete_state_slot refresh_state_slots process_pending_state
+-- @models rust/crates/dingbat-desktop/src/app_load.rs: flush_saves load_rom reset_game current_rom_path cheat_file_path save_cheats load_cheats on_cheats_changed state_file_path state_slot_read_path save_state_slot load_state_slot delete_state_slot refresh_state_slots process_pending_state
 -- @models rust/crates/dingbat-desktop/src/app_ui.rs: render_state_notice poll_battery_notice render_battery_notice render_imgui
--- @models rust/crates/dingbat-desktop/src/app_input.rs: handle_input
--- @models rust/crates/dingbat-desktop/src/app_netlink.rs: teardown_netlink
--- @models rust/crates/dingbat-desktop/src/main.rs: main
+-- @models rust/crates/dingbat-desktop/src/app_input.rs: handle_input open_dropped
+-- @models rust/crates/dingbat-desktop/src/app_netlink.rs: teardown_netlink link_mid_frame service_netlink service_link_setup linked_now render_netlink_linked
+-- @models rust/crates/dingbat-desktop/src/app_fault.rs: save_writer fault_install
+-- @models rust/crates/dingbat-desktop/src/main.rs: main on_open on_save on_load on_delete
 -- @models rust/crates/dingbat-desktop/src/save_states_widget.rs: mark_stale render_save_states_widget
 -- @models rust/crates/dingbat-desktop/src/notice.rs: modal_key render_notice
 -- @models rust/crates/dingbat-desktop/src/persist.rs: poll dismiss state_file_name legacy_state_file_name state_read_path state_delete_paths
--- @models rust/crates/dingbat-desktop/src/game_load.rs: flush_batteries extract_zip_rom
--- @models rust/crates/dingbat-desktop/src/game_lock.rs: files_key states_key try_lock claim_files claim_states abandon commit
--- @models rust/crates/dingbat-core/src/common/atomicfile.rs: write_file_atomic
--- @models rust/crates/dingbat-core/src/common/config.rs: load_config save_config
+-- @models rust/crates/dingbat-desktop/src/game_load.rs: flush_batteries extract_zip_rom zip_cache_dir
+-- @models rust/crates/dingbat-desktop/src/game_lock.rs: files_key states_key try_lock claim claim_files claim_states release abandon commit_one commit
+-- @models rust/crates/dingbat-core/src/common/atomicfile.rs: write_save_file write_file_atomic write_file_atomic_staged
+-- @models rust/crates/dingbat-core/src/common/config.rs: load_config_file load_config save_config_file save_config move_aside
 -- @models rust/crates/dingbat-core/src/common/serialize.rs: parse_state_payload read_state_payload write_state_file
 -- @models rust/crates/dingbat-core/src/gba/storage.rs: write_save
 -- @models rust/crates/dingbat-core/src/gba/gba.rs: new_storage handle_saves
 -- @models rust/crates/dingbat-core/src/gb/gb.rs: mbc_save mbc_load handle_saves
--- @models rust/crates/dingbat-core/src/gba/savestate.rs: save_state load_state
+-- @models rust/crates/dingbat-core/src/gba/savestate.rs: save_state load_state gba_apply_checked
 -- @models rust/crates/dingbat-core/src/gb/savestate.rs: save_state load_state
 -- @models rust/crates/dingbat-core/src/gb/mbc/mbc.rs: load_cartridge
--- @models rust/crates/dingbat-core/src/gba/netlink.rs: step_frame_net_link
+-- @models rust/crates/dingbat-core/src/gba/netlink.rs: step_frame_for mid_frame_net_link
 
 /-
 # Desktop: what the native app writes to disk for a game, and when
 
-Written against a2e038f82 (branch lean-desktop-state). Line numbers are
-`src/dingbat.nim` unless a file is named.
+Models the Rust desktop app at 7d69f19a (2026-12-15). The model was first
+written against the Nim app at a2e038f82; `real` is that code, kept for its
+counterexamples, and `fixed` is the Rust as it is now. Functions are named,
+not line numbers.
 
-**Re-audited at 03f88d6c** (2026-10-05) for the procs that changed since the
-last stamp; their citations say `@03f88d6c`, every other line number is
-still a2e038f82's. Neither change moves a property here:
-* `write_state_file` (serialize.nim 401-419 @03f88d6c) writes
-  `pack_state(make_state_bytes(..))` (pack_state 442-455): the header as
-  before, flagged `STATE_FLAG_DEFLATED`, then the rest zlib-deflated; still
-  through `write_file_atomic`. `parse_state_payload` (527-589 @03f88d6c)
-  first `unpack_state`s it (457-475): a body that does not inflate is
-  refused (`srkCorrupt`, or `srkTruncated` with nothing after the header),
-  and the inflated image meets the same version, core, identity,
-  `payload_len` and hash checks as an unpacked one, which still loads. A cut
-  packed file is refused by the inflate or by those checks, so it is a
-  `StF` with `whole = false`, and `loads_ok` holds as proved.
-* `new_storage` (gba.nim 1847-1883 @03f88d6c): an EEPROM game keeps the
-  battery file's bytes past 0x200 as loaded (`eeprom_file_tail`, 1881-1883),
-  and `battery_file_bytes` (storage.nim 75-92) writes them back after a
-  4 Kbit chip's 512 bytes, so playing never shortens an 8 KB file. Those
-  bytes are never chip data; `Bat` is the chip's bytes, and the file is
-  still rewritten whole (or torn) in one write, so nothing here changes.
+Everything the desktop persists for a game, and the loop phases that write or
+read it:
 
-Everything the desktop persists for a game, and the frame-loop phases that
-write or read it:
+* **Battery save** `<rom path minus extension>.sav` (`new_storage`,
+  `load_cartridge`). The core reads it once, when it is built (`new_storage`,
+  `mbc_load`; any length, `min(len, chip size)` bytes). A running core
+  rewrites the whole file from its `Saves` event, once per emulated frame
+  while the RAM is dirty: GBA `handle_saves` -> `write_save`, GB
+  `handle_saves` -> `mbc_save`, both through `write_save_file`, which the
+  desktop points at `app_fault.rs` `save_writer` -> `write_file_atomic`
+  (temp file, fsync, rename). A failed write keeps the RAM dirty (retried
+  next frame) and sets `save_error`, which `poll_battery_notice` shows once
+  until a write lands. `flush_saves` -> `flush_batteries` flushes both cores
+  in `load_rom` and after the loop.
+* **Save states** `config_dir/states/<rom file name>-<identity>[.slotN].state`
+  (`state_file_path`, persist.rs `state_file_name`; the identity hashes the
+  whole ROM). `save_state_slot` -> core `save_state` -> `write_state_file`
+  (`write_file_atomic`), false on any error. `load_state_slot` refuses while
+  linked, then core `load_state` -> `read_state_payload` ->
+  `parse_state_payload`: refused (`StateError`, nothing changed) when
+  missing, cut short, damaged, or made for another cart; an applied state
+  marks the battery dirty and `load_state_slot` clears the rewind ring.
+  `state_slot_read_path` also reads an older build's name when it names this
+  cart; never written.
+* **Cheats** `<rom path minus extension>.cht` (`cheat_file_path`), read by
+  `load_rom` (`load_cheats`), rewritten by `on_cheats_changed` ->
+  `save_cheats` (`write_file_atomic`, no fsync), removed when the list is
+  empty.
+* **Config** `dingbat.yml`: `load_config` once in `main` (an unparsable file
+  is moved to `.bad`); the command line's BIOS choices go to
+  `app.boot_overrides`, never into the config. `save_config_file` re-reads
+  the file and writes only the keys this window changed since it last read
+  or wrote it, atomically; called from `load_rom` (recents) and every
+  settings change.
+* **Locks** (game_lock.rs): `load_rom` takes an OS lock on the game's
+  `.sav`/`.cht` (`claim_files`, before the new core reads the `.sav`) and on
+  its slots (`claim_states`, once the core says what cart it is); refused
+  when another live window holds either. The window's old locks go at
+  `commit`, once the new game is in; the OS drops them when the process ends.
 
-* **Battery save** `<rom dir>/<rom name minus extension>.sav` (gba.nim 1358
-  `new_storage`, gb mbc.nim 156). The core reads it once, when it is built
-  (`new_storage` 1377-1385, gb `mbc_load` 3247; both accept a file of any
-  length and take `min(len, chip size)` bytes; @03f88d6c `new_storage`
-  1847-1883 also keeps an EEPROM file's bytes past 0x200, written back after
-  a 4 Kbit chip's). A running core rewrites the
-  whole file with `writeFile` from its `etSaves` event, once per emulated frame
-  while the RAM is dirty: GBA `handle_saves` (gba.nim 1530) ->
-  `storage.write_save` (storage.nim 90-95), which is **not** in a try; GB
-  `handle_saves` (gb.nim 3494) -> `mbc_save` (3228-3246), which catches
-  IOError/OSError, reports once and keeps the RAM dirty. `flush_gb_save`
-  (477-481) calls `mbc_save` again from `load_rom` (702, the outgoing game) and
-  after the main loop (2606). There is no GBA counterpart.
-* **Save states** `config_dir/states/<rom file name>[.slotN].state`
-  (`state_file_path` 823-831: the ROM's file name, not its folder or contents).
-  `save_state_slot` (833-842) -> core `save_state` (gba savestate.nim 984-997,
-  gb 1032-1047) -> `write_state_file` (serialize.nim 305-319, `writeFile`), all
-  errors caught and turned into `false`. `load_state_slot` (844-853) -> core
-  `load_state` -> `read_state_payload` (serialize.nim 409-416) ->
-  `parse_state_payload` (358-392): refused as `srkNoFile`, `srkTruncated`,
-  hash mismatch, or `srkWrongRom` when the header's ROM identity (a hash of
-  the ROM file: the first 1 MB for GBA, savestate.nim 867; all of it for GB,
-  943) differs from the loaded cart's, or, for a GBA state that carries one,
-  its whole-ROM trailer does (serialize.nim `STATE_FLAG_WHOLE_ROM`; written
-  since round 4, so only an older build's GBA state is judged by the first
-  1 MB alone). An applied state marks the battery RAM
-  dirty (gba savestate.nim 665, gb 755).
-* **Cheats** `<rom dir>/<rom name minus extension>.cht` (`cheat_file_path`
-  777-781), read by `load_rom` (735), rewritten by `on_cheats_changed`
-  (818-821) -> `save_cheats` (795-805), removed when the list is empty.
-* **Config** `~/.config/dingbat/dingbat.yml`: `load_config` (config.nim
-  415-425) once in `main` (2163), which then applies `--hle`,
-  `--hle-after-bios`, a BIOS path argument and `--run-bios` to that same
-  object (2164-2175); `save_config` (config.nim 445-491) writes the whole object
-  from `load_rom` (761) and from every settings change (menu items 1304-1425,
-  config_editor.nim 46, file_explorer.nim 82/123).
-
-The main loop (`main`, 2426-2605) runs these phases in a fixed order:
-emulate (a rewind pop 2432-2450, else one frame 2451-2478 and a rewind push
-2479-2486), `process_pending_state` (2522-2523), `handle_input` (2546),
-`update_link_auto`/`service_link_setup` (2548-2549), then, when a present is
-due, `render_imgui` (2584), inside which the menu (1293-1470), the file
-explorer (1473), the state notice (1476), the Save States window (1512) and
-the Link Cable window (1514) run their clicks, in that order.
+The main loop (`main`) runs these phases in order: the core's frame (or a
+rewind pop), `service_netlink`, `process_pending_state` (skipped while the
+linked core is parked inside a frame: `link_mid_frame`),
+`poll_battery_notice`, `handle_input`, `update_link_auto` and
+`service_link_setup`, then, when a present is due, `render_imgui`: the menu,
+the file explorer, the notices, the Save States window
+(`render_save_states_widget` and the `SaveStatesHost` callbacks in main.rs),
+the Link Cable window. After the loop: the link ends, then `flush_saves`.
 
 ## Model
 
 `pc` is the loop's program counter per process. An event is accepted only in
 the phase where the code receives it: SDL keys and drops in `input`, a new
 link in `link`, menu clicks in `menu`, Save States / Link window clicks in
-`win` (after the window's `render` entry, `mDone`, has run its `on_open`
+`win` (after the window's render entry, `mDone`, has run its `on_open`
 refresh). Anything else leaves the state unchanged.
 
-There are **two processes** (`app false`, `app true`) sharing one file system:
-the Link Cable window's zero-config mode pairs two dingbat processes on
-127.0.0.1 (`link_auto_start` 1924, `service_link_setup` 1986), and nothing
-stops both from loading the same ROM file (fixed: `lock`). Their events
-interleave freely.
+There are **two processes** (`app false`, `app true`) sharing one file
+system: the Link Cable window pairs two windows on one computer, and nothing
+but the locks stops both from loading the same ROM. Their events interleave
+freely.
 
 The environment chooses each write's outcome (`Io`): it succeeds, the open
-fails (`denied`: a read-only folder or file), it fails part way (`full`: a
-full disk; `writeFile` has already truncated the file), or the machine loses
-power part way (`power`: the file is left truncated, every process stops).
+fails (`denied`: a read-only folder or file), it fails part way (`full`), or
+the machine loses power part way (`power`: every process stops).
 
-A `Fix` selects the code: `real` is a2e038f82; `fixed` turns on every
-proposed change at once. Each flag is one small Nim change:
+A `Fix` selects the code. `real` (every flag false) is the Nim at
+a2e038f82; each flag is one change since, and `fixed` is the Rust at
+7d69f19a. `fixedPark` adds the one change this pass proposes (`parkGate`).
 
 | flag | change | closes | proved by |
 |---|---|---|---|
-| `linkGate` | `process_pending_state`, `on_load` and File > Quick Load refuse while `app.netlink != nil` | `bug_menu_quick_load_while_linked`, `bug_window_load_while_linked`, `bug_quick_load_races_link` | `loads_ok` |
-| `staleView` | `load_rom` calls `app.save_states.mark_stale()` | `bug_window_shows_previous_games_slots`, `bug_window_delete_hidden_slot` | `fi_ok` (`ViewJ`, `blind = []`) |
-| `identity` | `state_file_path` adds the ROM identity (`state_rom_identity`) to the name; the old name is only ever read, and only when its header names this cart | `bug_same_name_state_overwritten` | `st_ok` |
-| `lock` | `load_rom` refuses a ROM whose `.sav`/`.cht` (same folder, same name minus extension) or save-state slots (same file name, same ROM identity) another live window holds: an OS lock per name (`frontend/game_lock.nim`), taken before the `.sav` is read and before anything of the running game goes, released when the process ends or after a switch to another game | `bug_two_windows_lost_update` | `fi_ok` (`Excl`, `BaseJ`, `clobbers = []`), `two_windows_distinct` |
-| `catchIo` | `write_save` catches IOError/OSError like `mbc_save`; both record it (`save_error`) and the app shows it until a write lands (`batErr`) | `bug_gba_save_error_crashes`, `gb_save_error_unseen` | `clean_ok`, `regress_gba_save_error` |
-| `flushGba` | `flush_gb_save` also flushes the GBA battery | `bug_gba_quit_drops_battery` | `clean_ok` |
-| `atomic` | every `writeFile` of a persisted file goes through `write_file_atomic` (temp, fsync, rename over `path`); a failed Quick Save says the slot is unchanged | `bug_truncated_sav_accepted`, `bug_failed_quick_save_destroys_previous`, `failed_quick_save_silent` | `clean_ok`, `regress_failed_quick_save_says_so` |
-| `cliOver` | CLI BIOS flags are kept out of `app.cfg`; `save_config` re-reads the file and writes only the keys its caller changed | `bug_cli_flag_persisted`, `bug_two_windows_config_lost` | `cfg_ok` |
+| `linkGate` | `load_state_slot` refuses while linked; File > Quick Load and the window's Load are greyed | `bug_menu_quick_load_while_linked`, `bug_window_load_while_linked`, `bug_quick_load_races_link` | `loads_ok` |
+| `staleView` | `load_rom` calls `mark_stale` | `bug_window_shows_previous_games_slots`, `bug_window_delete_hidden_slot` | `fi_ok` (`ViewJ`, `blind = []`) |
+| `identity` | slot files are named by file name and ROM identity (`state_file_name`); an older name is only read, and only when the state names this cart | `bug_same_name_state_overwritten` | `st_ok` |
+| `lock` | `load_rom` refuses a ROM whose `.sav`/`.cht` (same folder, same name minus extension) or slots (same file name, same identity) another live window holds | `bug_two_windows_lost_update` | `fi_ok` (`Excl`, `BaseJ`, `clobbers = []`), `two_windows_distinct` |
+| `catchIo` | both cores catch a battery write error, keep the RAM dirty and set `save_error`, which the app shows until a write lands (`batErr`) | `bug_gba_save_error_crashes`, `gb_save_error_unseen` | `clean_ok`, `regress_gba_save_error` |
+| `flushGba` | `flush_batteries` flushes the GBA battery too, at a switch and at quit | `bug_gba_quit_drops_battery` | `clean_ok` |
+| `atomic` | every persisted file goes through `write_file_atomic`; a failed Quick Save says the slot is unchanged (`QUICK_SAVE_FAILED`) | `bug_truncated_sav_accepted`, `bug_failed_quick_save_destroys_previous`, `failed_quick_save_silent` | `clean_ok`, `regress_failed_quick_save_says_so` |
+| `cliOver` | CLI BIOS flags stay in `boot_overrides`; `save_config_file` writes only the keys its window changed | `bug_cli_flag_persisted`, `bug_two_windows_config_lost` | `cfg_ok` |
 | `rewindClear` | an applied state load clears `app.rewind` | `bug_rewind_crosses_state_load` | `rewind_ok` |
-| `finishFrame` | `teardown_netlink` finishes a frame the link left torn (`run_until_frame`) before anything else runs; this machine's only torn frame is the NetLinkError one | `bug_state_saved_mid_frame` | `mid_ok` |
+| `finishFrame` | a linked frame parks on the peer and hands back (`step_frame_for`); `teardown_netlink` runs a frame the link left torn to its end; pending states wait while parked (`link_mid_frame`) | `bug_state_saved_mid_frame` | `regress_mid`, `parked_quick_save_waits` |
+| `loadEnds` | `load_rom` ends the link (finishing a torn frame) and writes a Quick Save pending for the outgoing game before it goes | | `switch_ends_link_and_saves`; the sections below hold with it |
+| `parkGate` | **not in the Rust**: the Save States window's Save refuses while the linked frame is parked | `bug_window_save_while_parked` | `mid_ok` (for `fixedPark`) |
 
-The real code keeps: a state is only ever applied from a whole file made for
-the cart it goes into (`loads_ok`, any `Fix`), and the refusal notice is never
-skipped (`notice_drawn`). Every load happens in phase 2 or in the window
-phase, both after a completed frame, except after a link loss mid-frame
-(`bug_state_saved_mid_frame`).
+`loads_ok` holds for any `Fix`. `clean_ok`, `cfg_ok`, `st_ok`, `rewind_ok`,
+`fi_ok` and `two_windows_distinct` hold for `fixed`, the Rust as it is.
+`mid_ok` (no state is written from a core stopped inside a frame) does not:
+`bug_window_save_while_parked`; it holds for `fixedPark`.
 
 ## Abstractions (and why they do not change the properties)
 
 * A ROM is its folder, its name, its extension and its contents (`game`, which
   stands both for the cartridge and for its save-state ROM identity; distinct
-  games are assumed to hash differently, so the model is exact for
-  `srkWrongRom` except for a GBA state from a build before the whole-ROM
-  trailer, which names only the first 1 MB). A zip is
-  its cache folder (`extract_zip_rom` 500-503 keys it by the zip's full path)
-  and its inner entry's name, which is what `state_file_path` sees.
+  games are assumed to hash differently). A zip is its cache folder
+  (`zip_cache_dir`: keyed by the zip's canonical path) and its inner entry's
+  name, which is what `state_file_path` sees.
 * Battery RAM is a `Bat`: the game that wrote it, a version stamp from a global
   clock, and whether it is whole. A core is its game, a timeline id (fresh at
   every boot and state load), its battery RAM and the dirty flag.
-* A frame's `etSaves` flush is placed at the start of the frame, before the
-  frame's own RAM writes (`w`). The event is scheduled every 280896 cycles
-  (70224 dots) from boot, i.e. once per frame at a fixed phase; RAM written
-  after that phase in a frame is flushed by the next frame, which is what
-  this placement says. Writes before it in the same frame are the same
-  behaviour as writes after it in the previous frame.
+* A frame's `Saves` flush is placed at the start of the frame, before the
+  frame's own RAM writes (`w`). The event recurs every 280896 cycles (70224
+  for GB) from boot, once per frame at a fixed phase, so this is the same
+  behaviour as a write after it in the previous frame.
 * Frame pacing, turbo, frame advance and the 33 ms rewind cadence only decide
   whether a phase-1 event is a frame, a pop or `idle`; all three are allowed
-  whenever the code would allow them. The rewind ring pushes after every frame
-  (`maybe_push` pushes every Nth frame, a subset).
+  whenever the code would allow them (frame advance: a frame while paused and
+  not linked). The rewind ring pushes after every frame (`maybe_push` pushes
+  every Nth, a subset).
+* A linked frame that parks on the peer (`linkPark`) stops inside the frame;
+  the next `frame` finishes it. The part that ran writes no battery RAM here,
+  nor does the rest of a torn frame that `teardown_netlink` finishes.
+  `load_rom` builds the new core (which reads the `.sav`) before that
+  teardown and its second `flush_saves`; with that abstraction the order
+  does not matter (the first flush left the RAM clean). In the code a Reset
+  while parked can boot on a `.sav` that the torn frame's rest then
+  rewrites; see the report.
+* `flush_saves` at a switch or quit is assumed to land (its failures are the
+  frame flush's; a core dropped with its RAM unwritten loses it, and the
+  notice has said so). The Quick Save `load_rom` writes for the outgoing game
+  is assumed to land too (a failure is `process_pending_state`'s, below).
 * Nine slots are any `Nat`. The thumbnail a slot shows is the file it was read
   from (`viewFiles`); `used` is `viewFiles k ≠ none`.
-* ImGui's skip condition (1272-1283) is `imguiSkipped`; the menu is visible
-  whenever the user moves the mouse, so menu clicks are allowed in every
-  present. A modal notice blocks menu and window clicks until OK, or
-  (since round 3) Return or Escape, all three in the present phase
-  (`noticeOk`). `WantCaptureKeyboard` (1640) is not modelled: it only removes
-  key events, and no trace below needs a key while an ImGui window has focus.
-* Config is two fields: `hle` (the BIOS mode the CLI can set: `gba.hle`,
-  `run_bios`, `hle_after_bios`, `gba.bios`) and `vol` (any GUI setting).
-  Recents are not modelled (they only ride along in the same write).
+* ImGui's skip condition in `render_imgui` is `imguiSkipped` (every other
+  window and notice closed); the menu is visible whenever the user moves the
+  mouse, so menu clicks are allowed in every present. The state notice is
+  modal: it blocks menu and window clicks until OK, Return or Escape
+  (`noticeOk`). The other notices (battery, load, settings) are modal too and
+  are not modelled; they only remove clicks. `WantCaptureKeyboard` only
+  removes key events.
+* `handle_input` also runs once more when the loop idles close to a paced
+  slot; an event it takes is one the next iteration's input phase could take
+  before the frame, as far as these files go.
+* Config is two fields: `hle` (the BIOS mode the CLI can set) and `vol` (any
+  GUI setting). Recents only ride along in the same write. The fullscreen
+  flag `main` may write at start is one more key of the same kind.
 * Netlink traffic, SIO, the peer, audio and video are not modelled: `linked`
-  is `app.netlink != nil`, `setup` is `app.link_setup != lsNone`, and
-  `linkLost` is `step_frame` raising NetLinkError part way through a frame
-  (netlink.nim 69/110/145). `load_rom` while linked (it does not tear the link
-  down) is outside this machine.
-* The config file and `.cht` are always written whole here (their truncation
-  is argued in the report, not modelled); `.cht` is modelled only for its
-  identity (`wrongCht`, the same name as the `.sav`).
-* The lock (`lock`) is the other process's `cur` while it is live: game_lock.nim
-  takes both locks inside `load_rom` and swaps them where `cur` changes, and
-  the OS drops them when the process ends (`dead`, `exited`). A folder is its
-  real path, and on macOS and Windows its name's case does not count (the
-  lock keys fold it), which only refuses more. Not modelled: a lock file that
-  cannot be made (an unwritable config folder), where `load_rom` goes ahead
-  unlocked, as every build before this one did.
+  is `app.netlink.is_some()` (the gates also test `online_on`; an online
+  session never stops inside a frame), `setup` is `app.link.setup != lsNone`,
+  `linkLost` is `step_frame_for` returning `NetLinkError`, `linkPark` is it
+  returning false (8 ms parked on the peer), and `disconnect` is the window's
+  Disconnect or the peer's BYE (`service_netlink`).
+* The config file and `.cht` are always written whole here; `.cht` is
+  modelled only for its identity (`wrongCht`, the same name as the `.sav`).
+  `save_cheats` does not fsync before its rename, so a power cut just after
+  a cheat edit can leave an empty `.cht` on a file system that reorders
+  (not modelled).
+* The lock (`lock`) is the other process's `cur` while it is live: the
+  claims and `commit` move the locks exactly where `cur` changes, and the OS
+  drops them when the process ends (`dead`, `exited`). A folder is its real
+  path, and on macOS and Windows case does not count (the keys fold it),
+  which only refuses more. Not modelled: a lock file that cannot be made,
+  where `load_rom` goes ahead unlocked.
+* A core that panics (`app_fault.rs`, the packaged `desktop` profile) is not
+  modelled: `core_fault` flushes its battery (unless the panic came inside
+  the battery write), ends the link, drops the core and releases the locks,
+  which is a `load_rom` of nothing as far as these files go. A panic outside
+  a core's work (`render_imgui`) ends the process; its dirty battery RAM of
+  the last frame is lost, like a `dead` process here.
 * Ghost fields (`base`, `loads`, `clobbers`, `foreign`, `blind`, `dropped`,
   `truncs`, `crashes`, `staleRewind`, `midSaves`, `userHle`, `userVol`,
   `wrongBoot`, `wrongCht`) only record what happened; no code reads them.
@@ -207,20 +212,20 @@ theorem upd_apply {κ α : Type} [DecidableEq κ] (f : κ → α) (k : κ) (v : 
 
 /-- A ROM file on disk. -/
 structure Rom where
-  dir  : Nat   -- its folder (a zip: config_dir/zip-cache/<zip name>-<hash of zip path>)
+  dir  : Nat   -- its folder (a zip: zip_cache_dir, keyed by the zip's canonical path)
   base : Nat   -- file name without extension (a zip: the inner entry's)
   ext  : Nat   -- 0 = .gba, 1 = .gb, 2 = .gbc
-  game : Nat   -- its contents: the cartridge, and gba_rom_checksum / gb_rom_checksum
+  game : Nat   -- its contents: the cartridge, and its state_rom_identity
 deriving DecidableEq, Repr
 
-/-- `load_rom` 704-705: `.gb`/`.gbc` build a GB core, anything else a GBA core. -/
+/-- `build_core`: `.gb`/`.gbc` build a GB core, anything else a GBA core. -/
 def Rom.gba (r : Rom) : Bool := r.ext == 0
 
 /-- A battery file path: `<dir>/<base>.sav` (and `.cht`). -/
 abbrev SavPath := Nat × Nat
 
 /-- A save-state file name under `config_dir/states`: the ROM identity (0 in
-    the real code's names, which carry none), the ROM's file name (`base`,
+    a2e038f82's names, which carried none), the ROM's file name (`base`,
     `ext`) and the slot. -/
 abbrev StPath := Nat × Nat × Nat × Nat
 
@@ -228,7 +233,7 @@ abbrev StPath := Nat × Nat × Nat × Nat
 structure Bat where
   game  : Nat    -- the game whose cart RAM this is
   ver   : Nat    -- when it was written (global clock)
-  whole : Bool   -- false: a `writeFile` that stopped part way
+  whole : Bool   -- false: a write that stopped part way
 deriving DecidableEq, Repr
 
 /-- The emulator core (`app.gba_emu` / `app.gb_emu`), as far as persistence sees it. -/
@@ -236,70 +241,71 @@ structure Core where
   game  : Nat          -- the cart it was built for
   line  : Nat          -- timeline: fresh at boot and at every applied state load
   ram   : Option Bat   -- cart battery RAM (none = blank, no .sav read)
-  dirty : Bool         -- gba `storage.dirty` / gb `cart.ram_dirty`
+  dirty : Bool         -- gba `storage.dirty` / gb `cartridge.ram_dirty`
 deriving DecidableEq, Repr
 
 /-- A `.state` file. -/
 structure StF where
-  ident : Nat    -- header rom_checksum (serialize.nim 377)
+  ident : Nat    -- the header's ROM identity
   core  : Core   -- the payload
-  whole : Bool   -- false: shorter than its payload_len (srkTruncated) / hash mismatch /
-                 -- @03f88d6c a packed body that does not inflate (unpack_state, srkCorrupt)
+  whole : Bool   -- false: cut short, a hash mismatch, or a body that does not
+                 -- inflate (`parse_state_payload`: Truncated / Corrupt)
 deriving DecidableEq, Repr
 
-/-- `Config` (config.nim), the two fields that matter here. -/
+/-- `Config` (config.rs), the two fields that matter here. -/
 structure Cfg where
-  hle : Bool   -- gba.hle / run_bios / hle_after_bios / gba.bios: what the CLI can set
+  hle : Bool   -- use_hle / run_bios / hle_after_bios / bios_path: what the CLI can set
   vol : Nat    -- any GUI setting (volume, rewind, filter, ...)
 deriving DecidableEq, Repr
 
 def Cfg.dflt : Cfg := ⟨false, 0⟩
 
-/-- Where a process's main loop is (`main` 2426-2605). -/
+/-- Where a process's main loop is (`main`'s `while app.running`). -/
 inductive Phase where
   | off     -- not running
-  | emu     -- 2432-2486: rewind pop / one frame / nothing, then the rewind push
-  | pend    -- 2522-2523: process_pending_state
-  | input   -- 2546: handle_input (every queued SDL event)
-  | link    -- 2548-2549: update_link_auto, service_link_setup
-  | pres    -- 2556: is a present due?
-  | menu    -- render_imgui 1293-1476: menu bar, file explorer
-  | win     -- render_imgui 1511-1514: Save States and Link Cable windows
-  | dead    -- killed: an uncaught exception left main(), or the power went
-  | exited  -- left the loop normally (2606-2607)
+  | emu     -- the core's frame under `caught`: rewind pop / one frame / nothing, then the rewind push
+  | pend    -- service_netlink, then process_pending_state
+  | input   -- handle_input (every queued SDL event)
+  | link    -- update_link_auto, service_link_setup
+  | pres    -- is a present due?
+  | menu    -- render_imgui: menu bar, file explorer, notices
+  | win     -- render_imgui: Save States and Link Cable windows
+  | dead    -- killed: a2e038f82's uncaught exception, or the power went
+  | exited  -- left the loop normally
 deriving DecidableEq, Repr
 
-/-- What happens to one `writeFile`. -/
+/-- What happens to one write. -/
 inductive Io where
   | ok      -- written
-  | denied  -- open(fmWrite) fails: read-only folder/file; nothing written, IOError
-  | full    -- the write fails part way (disk full): file truncated, IOError
-  | power   -- the machine dies part way: file truncated, every process gone
+  | denied  -- the open fails: read-only folder/file; nothing written, an error
+  | full    -- the write fails part way (disk full): an error
+  | power   -- the machine dies part way: every process gone
 deriving DecidableEq, Repr
 
-/-- One dingbat process's `AppState`, as far as this machine reads or writes it. -/
+/-- One dingbat process's `App`, as far as this machine reads or writes it. -/
 structure App where
   pc        : Phase
-  cur       : Option Rom      -- current_rom_path() (769), emu_kind != ekNone
+  cur       : Option Rom      -- current_rom_path(), emu_kind != ekNone
   core      : Option Core     -- app.gba_emu / app.gb_emu
   paused    : Bool            -- app.paused
   running   : Bool            -- app.running
   pendSave  : Bool            -- app.pending_save
   pendLoad  : Bool            -- app.pending_load
-  linked    : Bool            -- app.netlink != nil
-  setup     : Bool            -- app.link_setup != lsNone (auto-pair / host / join in progress)
-  mid       : Bool            -- the core stopped inside a frame: step_frame raised (2459-2465)
+  linked    : Bool            -- app.netlink.is_some()
+  setup     : Bool            -- app.link.setup != lsNone (auto-pair / host / join in progress)
+  mid       : Bool            -- the core stopped inside a frame: parked on the peer
+                              -- (link_mid_frame), or a2e038f82's torn frame after a link loss
   rewind    : List Core       -- app.rewind (newest first)
   rewinding : Bool            -- app.rewinding
   notice    : Bool            -- app.state_notice != "" (the modal)
   win       : Bool            -- app.save_states.window
-  wasOpen   : Bool            -- save_states.was_open (save_states_widget.nim 26)
-  view      : Option Rom      -- whose slots the grid was last filled from (refresh_state_slots 890)
+  wasOpen   : Bool            -- save_states.was_open
+  view      : Option Rom      -- whose slots the grid was last filled from (refresh_state_slots)
   viewFiles : Nat → Option StF -- slots[k]: the file each thumbnail/label was read from
-  cfg       : Cfg             -- app.cfg (the same ref as ce.cfg / fe.cfg)
-  over      : Bool            -- fixed code only: this run's CLI BIOS override, never persisted
-  batErr    : Bool            -- fixed code only: the core's `save_error` is set (the last battery
-                              -- write failed), which the app shows (`poll_battery_notice`)
+  cfg       : Cfg             -- app.cfg
+  over      : Bool            -- this run's CLI BIOS override (app.boot_overrides), never persisted
+  batErr    : Bool            -- the core's `save_error` is set (the last battery write
+                              -- failed), which the app shows (`poll_battery_notice`)
   base      : Option Bat      -- ghost: the .sav content this process last read or wrote
 
 def App.off : App :=
@@ -315,7 +321,7 @@ structure St where
   st      : StPath → Option StF    -- .state files
   cfgDisk : Option Cfg             -- dingbat.yml
   clock   : Nat
-  -- ghost state (not in the Nim; for stating properties)
+  -- ghost state (not in the code; for stating properties)
   loads     : List (Bool × Rom × StF)          -- applied state loads: linked?, into, file
   wrongBoot : List (Rom × Bat)                 -- a core built on another game's .sav
   wrongCht  : List (Rom × Nat)                 -- a ROM that read another game's .cht
@@ -336,45 +342,48 @@ def init : St :=
     foreign := [], blind := [], dropped := [], truncs := 0, crashes := 0, staleRewind := 0,
     userHle := false, userVol := 0, midSaves := 0 }
 
-/-- The code: every flag false is a2e038f82; every flag true is the proposed fix. -/
+/-- The code: every flag false is a2e038f82; `fixed` is the Rust at 7d69f19a. -/
 structure Fix where
   linkGate    : Bool  -- no state load while linked, wherever it is asked for
   staleView   : Bool  -- load_rom marks the Save States window stale
   identity    : Bool  -- state files named by ROM identity and file name, not by file name alone
   lock        : Bool  -- a second window on a game's files is refused
-  catchIo     : Bool  -- write_save's IOError caught, like mbc_save's
+  catchIo     : Bool  -- a GBA battery write error caught, like GB's
   flushGba    : Bool  -- the GBA battery is flushed at a switch and at quit, like GB's
-  atomic      : Bool  -- every writeFile goes to a temp file, then renames over
+  atomic      : Bool  -- every write goes to a temp file, then renames over
   cliOver     : Bool  -- CLI BIOS flags kept out of app.cfg; save_config writes only its keys
   rewindClear : Bool  -- an applied state load clears the rewind ring
-  finishFrame : Bool  -- after a link loss mid-frame, the torn frame is run to its end first
+  finishFrame : Bool  -- a linked frame may park on the peer; a torn frame is finished at teardown;
+                      -- pending states wait while parked
+  loadEnds    : Bool  -- load_rom ends the link and writes the outgoing game's pending Quick Save
+  parkGate    : Bool  -- the Save States window's Save refuses while the linked frame is parked
 deriving DecidableEq, Repr
 
-def real : Fix := ⟨false, false, false, false, false, false, false, false, false, false⟩
-def fixed : Fix := ⟨true, true, true, true, true, true, true, true, true, true⟩
+def real : Fix := ⟨false, false, false, false, false, false, false, false, false, false, false, false⟩
+/-- The Rust at 7d69f19a. -/
+def fixed : Fix := ⟨true, true, true, true, true, true, true, true, true, true, true, false⟩
+/-- `fixed` with the change this pass proposes. -/
+def fixedPark : Fix := ⟨true, true, true, true, true, true, true, true, true, true, true, true⟩
 
 /-! ## Paths -/
 
-/-- gba.nim 1358 / gb mbc.nim 156: `rom_path[0 ..< rom_path.rfind('.')] & ".sav"`;
-    cheat_file_path 777-781 the same with `.cht`. -/
+/-- `new_storage` / `load_cartridge`: `change_file_ext(rom_path, ".sav")`;
+    `cheat_file_path` the same with `.cht`. -/
 def savPath (r : Rom) : SavPath := (r.dir, r.base)
 
-/-- state_file_path 823-831: `config_dir/states/<rom.extractFilename()>[.slotN].state`.
-    Fixed: named by the ROM identity as well, what shipped
-    (frontend/persist.nim `state_file_name`):
-    `<rom file name>-<identity>[.slotN].state`, the identity a hash of the
-    whole ROM file (`state_rom_identity`; for GBA the round-2 names used the
-    header's 1 MB hash, which a hack differing only past 1 MB shared). It
-    also reads, never writes, an older build's
-    `<rom file name>-<1 MB identity>[.slotN].state` (GBA, over 1 MB) and
+/-- `state_file_path`. a2e038f82: `config_dir/states/<rom file name>[.slotN].state`.
+    Fixed (persist.rs `state_file_name`): `<rom file name>-<identity>[.slotN].state`,
+    the identity a hash of the whole ROM file (`state_rom_identity`).
+    `state_slot_read_path` also reads, never writes, an older build's
+    `<rom file name>-<1 MB identity>[.slotN].state` (GBA) and
     `<rom file name>[.slotN].state` when the slot has no file of its own and
-    that file names this cart (`state_read_path`, and Delete removes them
-    too). The model's `init` holds no such files (every run starts on an
-    empty disk), so that fallback is not modelled; its loads are guarded by the
-    same identity check as any other (`loads_ok`) and it never shows or deletes
-    another game's file that says whose it is (tests/desktop_persist_test.nim;
-    an older build's GBA state names only its first 1 MB). `r.game` is the
-    whole-ROM identity. -/
+    that file names this cart (`state_read_path`; Delete removes them too,
+    `state_delete_paths`). The model's `init` holds no such files (every run
+    starts on an empty disk), so that fallback is not modelled; its loads are
+    guarded by the same identity check as any other (`loads_ok`) and it never
+    shows or deletes another game's file that says whose it is (an older
+    build's GBA state names only its first 1 MB). `r.game` is the whole-ROM
+    identity. -/
 def stPath (fx : Fix) (r : Rom) (k : Nat) : StPath :=
   (if fx.identity then r.game else 0, r.base, r.ext, k)
 
@@ -390,13 +399,15 @@ def live (a : App) : Bool :=
 /-- Power lost: every process stops where it is. -/
 def powerDown (s : St) : St := { s with app := fun j => { s.app j with pc := .dead } }
 
-/-- One `writeFile(path, v)`: the new map and whether it raised / killed the
-    machine. `atomic`: the fixed code writes a temp file and renames it over,
-    so a failure leaves the old file. -/
+/-- How one write ended: written, failed, or the machine died. -/
 inductive Out where
   | ok | raised | died
 deriving DecidableEq, Repr
 
+/-- One write of `v` to `k`: the new map and how it ended. a2e038f82
+    truncated first. `atomic` (`write_file_atomic_staged`): a temp file
+    `<path>.tmp<pid>`, written, fsynced (`sync`), renamed over; a failure
+    removes the temp file and leaves the old one. -/
 def wr {κ α : Type} [DecidableEq κ] (atomic : Bool) (f : κ → Option α) (k : κ) (v cut : α) :
     Io → (κ → Option α) × Out
   | .ok => (upd f k (some v), .ok)
@@ -409,19 +420,19 @@ def cuts (atomic : Bool) : Io → Bool
   | .full | .power => !atomic
   | _ => false
 
-/-- Did this write raise (and the process live on)? -/
+/-- Did this write fail (and the process live on)? -/
 def Io.raises : Io → Bool
   | .denied | .full => true
   | _ => false
 
-/-- The per-frame battery flush (`etSaves`): gba `handle_saves` (gba.nim 1530-1532)
-    -> `storage.write_save` (storage.nim 90-95, no try: an IOError leaves
-    `run_until_frame` (2470) / `step_frame` (2460, which catches only
-    NetLinkError), the main loop and `main()`); gb `handle_saves` (gb.nim
-    3494-3498) -> `mbc_save` (3228-3246: caught, reported once, RAM stays dirty).
-    Fixed (`catchIo`): both catch it, keep the RAM dirty and record the error
-    (`save_error`), which the app shows until a write lands (`batErr`); the
-    once-per-run notice and its dismissal are tests/desktop_persist_test.nim's. -/
+/-- The per-frame battery flush (`Saves` event): GBA `handle_saves` ->
+    `write_save`, GB `handle_saves` -> `mbc_save`, each through
+    `write_save_file`. a2e038f82: the GBA write was not caught, and its
+    error ended the process; GB's was caught and only logged. Fixed
+    (`catchIo`): both match on the `io::Result`, keep the RAM dirty and set
+    `save_error`, which `poll_battery_notice` shows until a write lands
+    (`batErr`); the once-per-run notice and its dismissal (persist.rs `poll`,
+    `dismiss`) are desktop_persist_test's. -/
 def flushFrame (fx : Fix) (s : St) (i : Bool) (io : Io) : St :=
   let a := s.app i
   match a.cur, a.core with
@@ -440,15 +451,16 @@ def flushFrame (fx : Fix) (s : St) (i : Bool) (io : Io) : St :=
       | .ok => setA s2 i a2
       | .raised =>
         if r.gba && !fx.catchIo then
-          setA { s2 with crashes := s2.crashes + 1 } i { a2 with pc := .dead }  -- uncaught
-        else setA s2 i a2                                                       -- mbc_save 3243-3246
+          setA { s2 with crashes := s2.crashes + 1 } i { a2 with pc := .dead }  -- a2e038f82: uncaught
+        else setA s2 i a2                                                       -- caught, RAM kept dirty
       | .died => powerDown s2
     | _, _ => s
   | _, _ => s
 
-/-- The battery flush at a switch (load_rom 702) or at quit (2606):
-    `flush_gb_save` (477-481) -> `mbc_save`. GBA: nothing (fixed: the same
-    flush). Assumed to succeed (its failures are the frame flush's). -/
+/-- The battery flush at a switch (`load_rom`) or at quit (after `main`'s
+    loop): `flush_saves` -> `flush_batteries`. a2e038f82 flushed GB only
+    (fixed, `flushGba`: both). Assumed to land (its failures are the frame
+    flush's). -/
 def flushOut (fx : Fix) (s : St) (i : Bool) : St :=
   let a := s.app i
   match a.cur, a.core with
@@ -471,11 +483,11 @@ def differs {α : Type} (o : Option α) (g : α → Nat) (x : Nat) : Bool :=
   | some v => g v != x
   | none => false
 
-/-- The same `.sav` and `.cht`: game_lock.nim `files_key` (the folder, symlinks
+/-- The same `.sav` and `.cht`: game_lock.rs `files_key` (the folder, symlinks
     resolved, and the name minus the extension). -/
 def sameFiles (r r' : Rom) : Bool := r.dir == r'.dir && r.base == r'.base
 
-/-- The same save-state slots: game_lock.nim `states_key` (the file name and
+/-- The same save-state slots: game_lock.rs `states_key` (the file name and
     the ROM identity, in any folder). -/
 def sameStates (r r' : Rom) : Bool := r.game == r'.game && r.base == r'.base && r.ext == r'.ext
 
@@ -485,7 +497,7 @@ def conflict (r r' : Rom) : Bool := sameFiles r r' || sameStates r r'
 /-- Fixed code only: the other process holds the lock `same` names for `r`.
     A lock is held from the load that took it until the process ends or its
     next successful switch: exactly while that process is live with the game
-    as `cur` (`load_rom` commits the new game's locks where `cur` changes). -/
+    as `cur` (`load_rom` `commit`s the new game's locks where `cur` changes). -/
 def holds (s : St) (i : Bool) (same : Rom → Rom → Bool) (r : Rom) : Bool :=
   let o := s.app (!i)
   live o && (match o.cur with
@@ -526,46 +538,10 @@ def noteBoot (s : St) (r : Rom) (ram : Option Bat) : St :=
 @[simp] theorem noteBoot_userVol (s : St) (r : Rom) (b : Option Bat) :
     (noteBoot s r b).userVol = s.userVol := rfl
 
-/-- `load_rom` (694-766). Fixed (`lock`): after the running game's battery
-    is flushed, refused (a notice, the running game left as it is) when
-    another window holds this ROM's `.sav`/`.cht` (`claim_files`, before the
-    new core reads the `.sav`) or, once the core is built, its save-state
-    slots (`claim_states`); nothing between the two changes what this
-    machine sees. -/
-def loadRom (fx : Fix) (s0 : St) (i : Bool) (r : Rom) : St :=
-  let s := flushOut fx s0 i                                    -- 702 flush_gb_save
-  if fx.lock && holds s i conflict r then s else
-  let a := s.app i
-  -- new_storage 1377-1385 (@03f88d6c 1847-1883) / mbc_load 3247: whatever .sav is there, any length
-  let disk := s.sav (savPath r)
-  let s := noteBoot s r disk                                   -- 735 load_cheats
-  let a' := { a with cur := some r, core := some ⟨r.game, s.clock, disk, false⟩,
-                     base := disk, batErr := false,
-                     rewind := [], rewinding := false,                 -- 744-745
-                     paused := false, pendSave := false, pendLoad := false,  -- 763-765
-                     wasOpen := if fx.staleView then false else a.wasOpen }
-  -- 761 save_config(app.cfg): the whole object, CLI edits included.
-  -- Fixed: writes only recents, leaving every other key as the file has it.
-  let cfgD := if fx.cliOver then some (s.cfgDisk.getD Cfg.dflt) else some a.cfg
-  setA { s with clock := s.clock + 1, cfgDisk := cfgD } i a'
-
-/-- `main` 2107-2296: options, `load_config` (2163) and the CLI edits to that
-    same object (2164-2175), then `load_rom(rom_path)` (2296). `cli`: any of
-    `--hle`, `--hle-after-bios`, `--run-bios`, a BIOS path argument. -/
-def launch (fx : Fix) (s : St) (i : Bool) (cli : Bool) (ro : Option Rom) : St :=
-  let cfg0 := s.cfgDisk.getD Cfg.dflt
-  let a := { App.off with pc := .emu,
-                          cfg := (if cli && !fx.cliOver then { cfg0 with hle := true } else cfg0),
-                          over := cli && fx.cliOver }
-  let s := setA s i a
-  match ro with
-  | some r => loadRom fx s i r
-  | none => s
-
-/-- `save_state_slot` (833-842) -> core `save_state` -> `write_state_file`
-    (serialize.nim 305-319): `writeFile`, every error caught (returns false).
-    @03f88d6c (serialize.nim 401-419) the image is packed (`pack_state`)
-    before the write; the file is still one write of one image. -/
+/-- `save_state_slot` -> core `save_state` -> `write_state_file`, false on any
+    error. a2e038f82 wrote the file in place; fixed (`atomic`) through
+    `write_file_atomic`. The file is one write of one image. A state written
+    from a core stopped inside a frame is counted (`midSaves`). -/
 def saveSlot (fx : Fix) (s : St) (i : Bool) (k : Nat) (io : Io) : St :=
   let a := s.app i
   match a.cur, a.core with
@@ -580,11 +556,68 @@ def saveSlot (fx : Fix) (s : St) (i : Bool) (k : Nat) (io : Io) : St :=
     if w.2 = .died then powerDown s2 else s2
   | _, _ => s
 
-/-- `load_state_slot` (844-853) -> core `load_state` (gba savestate.nim
-    999-1012, gb 1049-1062) -> `read_state_payload`: refused unless the file
-    is there, whole, and made for this cart; an applied state marks the
-    battery dirty (gba 665, gb 755). The rewind ring is left as it is.
-    Fixed: refused while linked; the ring is cleared. Returns whether it applied. -/
+/-- `load_rom`, the outgoing game's last steps once the new one is let
+    through (fixed, `loadEnds`): the link ends (`link_auto_stop`,
+    `link_cancel_setup`, `teardown_netlink`, which runs a torn frame to its
+    end), and a Quick Save pending in this batch of input is the outgoing
+    game's: `save_state_slot` now. Its write is taken as landing (a failure
+    sets the same notice as `process_pending_state`'s). -/
+def endOld (fx : Fix) (s : St) (i : Bool) : St :=
+  let a := s.app i
+  let s1 := setA s i { a with linked := false, setup := false, mid := false, pendSave := false }
+  if a.pendSave then saveSlot fx s1 i 0 .ok else s1
+
+def pre (fx : Fix) (s : St) (i : Bool) : St := if fx.loadEnds then endOld fx s i else s
+
+/-- `load_rom` once let through: the new core, built on whatever `.sav` is
+    there (`build_core`: `new_storage` / `mbc_load`, any length), replaces the
+    old one; cheats are read (`load_cheats`); rewind, pause and pending
+    states are cleared; `save_config` writes the recents. a2e038f82 wrote the
+    whole config object; fixed (`cliOver`), only the keys this window changed,
+    which here is none of `hle`/`vol`. Fixed (`staleView`): `mark_stale`. -/
+def boot (fx : Fix) (s : St) (i : Bool) (r : Rom) : St :=
+  let a := s.app i
+  let disk := s.sav (savPath r)
+  let s1 := noteBoot s r disk
+  let a' := { a with cur := some r, core := some ⟨r.game, s.clock, disk, false⟩,
+                     base := disk, batErr := false,
+                     rewind := [], rewinding := false,
+                     paused := false, pendSave := false, pendLoad := false,
+                     wasOpen := if fx.staleView then false else a.wasOpen }
+  let cfgD := if fx.cliOver then some (s.cfgDisk.getD Cfg.dflt) else some a.cfg
+  setA { s1 with clock := s1.clock + 1, cfgDisk := cfgD } i a'
+
+/-- `load_rom`. The running game's battery is flushed first (`flush_saves`).
+    Fixed (`lock`): then refused (a notice, the running game left as it is)
+    when another window holds this ROM's `.sav`/`.cht` (`claim_files`, before
+    the new core reads the `.sav`) or, once the core is built, its slots
+    (`claim_states`); nothing between the two changes what this machine sees.
+    The second `flush_saves` after `endOld` writes nothing here (see the
+    header). -/
+def loadRom (fx : Fix) (s0 : St) (i : Bool) (r : Rom) : St :=
+  let s := flushOut fx s0 i
+  if fx.lock && holds s i conflict r then s else
+  boot fx (pre fx s i) i r
+
+/-- `main`: options, `load_config`, then `load_rom(rom_path)`. `cli`: any of
+    `--hle`, `--hle-after-bios`, `--run-bios`, `--skip-bios`, a BIOS path
+    argument. a2e038f82 wrote them into the loaded config; fixed (`cliOver`)
+    they stay in `app.boot_overrides`. -/
+def launch (fx : Fix) (s : St) (i : Bool) (cli : Bool) (ro : Option Rom) : St :=
+  let cfg0 := s.cfgDisk.getD Cfg.dflt
+  let a := { App.off with pc := .emu,
+                          cfg := (if cli && !fx.cliOver then { cfg0 with hle := true } else cfg0),
+                          over := cli && fx.cliOver }
+  let s := setA s i a
+  match ro with
+  | some r => loadRom fx s i r
+  | none => s
+
+/-- `load_state_slot` -> core `load_state` -> `read_state_payload`: refused
+    unless the file is there, whole, and made for this cart; an applied state
+    marks the battery dirty. a2e038f82 left the rewind ring as it was and did
+    not check the link. Fixed: refused while linked (`linkGate`); the ring is
+    cleared (`rewindClear`). Returns whether it applied. -/
 def loadSlot (fx : Fix) (s : St) (i : Bool) (k : Nat) : St × Bool :=
   let a := s.app i
   if fx.linkGate && a.linked then (s, false) else
@@ -600,15 +633,15 @@ def loadSlot (fx : Fix) (s : St) (i : Bool) (k : Nat) : St × Bool :=
     | none => (s, false)
   | _, _ => (s, false)
 
-/-- `refresh_state_slots` (890-923), the window's `on_open` (2272). -/
+/-- `refresh_state_slots`, the window's `on_open`. -/
 def refresh (fx : Fix) (s : St) (i : Bool) : St :=
   let a := s.app i
   match a.cur with
   | some r => setA s i { a with view := some r, viewFiles := fun k => s.st (stPath fx r k) }
   | none => setA s i { a with view := none, viewFiles := fun _ => none }
 
-/-- The end of a loop iteration: `while app.running` (2426), else leave the
-    loop and `flush_gb_save()` (2606). -/
+/-- The end of a loop iteration: `while app.running`, else leave the loop;
+    the link ends and `flush_saves` runs. -/
 def loopEnd (fx : Fix) (s : St) (i : Bool) : St :=
   let a := s.app i
   if a.running then setA s i { a with pc := .emu }
@@ -616,14 +649,17 @@ def loopEnd (fx : Fix) (s : St) (i : Bool) : St :=
     let s1 := flushOut fx s i
     setA s1 i { s1.app i with pc := .exited }
 
-/-- `process_pending_state` (925-939), gated at 2522 on a loaded ROM. The real
-    code discards a failed Quick Save's result; fixed (`atomic`), the slot
-    still holds its previous file and the notice says so (`QUICK_SAVE_FAILED`). -/
+/-- `process_pending_state`, run when a game is loaded and something is
+    pending; fixed (`finishFrame`), not while the linked core is parked
+    inside a frame (`link_mid_frame`). a2e038f82 discarded a failed Quick
+    Save's result; fixed (`atomic`), the slot still holds its previous file and
+    the notice says so (`QUICK_SAVE_FAILED`). -/
 def pendStep (fx : Fix) (s : St) (i : Bool) (io : Io) : St :=
   let a := s.app i
-  if a.cur.isNone || !(a.pendSave || a.pendLoad) then setA s i { a with pc := .input } else
+  if a.cur.isNone || !(a.pendSave || a.pendLoad) || (fx.finishFrame && a.linked && a.mid) then
+    setA s i { a with pc := .input } else
   let s1 :=
-    if a.pendSave then                                         -- 929-933
+    if a.pendSave then
       let s' := saveSlot fx (setA s i { a with pendSave := false }) i 0 io
       setA s' i { s'.app i with wasOpen := false,              -- mark_stale
                                 notice := (s'.app i).notice || (fx.atomic && io.raises) }
@@ -631,14 +667,15 @@ def pendStep (fx : Fix) (s : St) (i : Bool) (io : Io) : St :=
   if (s1.app i).pc = .dead then s1 else
   let a1 := s1.app i
   let s2 :=
-    if a1.pendLoad then                                        -- 934-938
+    if a1.pendLoad then
       let r := loadSlot fx (setA s1 i { a1 with pendLoad := false }) i 0
       if r.2 then r.1 else setA r.1 i { r.1.app i with notice := true }
     else s1
   setA s2 i { s2.app i with pc := .input }
 
-/-- ImGui's skip condition (1272-1283), with every debug/overlay/explorer
-    window closed; `menuVisible` is `show_menu_bar()` (mouse over, recently moved). -/
+/-- `render_imgui`'s skip condition, with every debug/overlay/explorer
+    window and every other notice closed; `menuVisible` is `show_menu_bar()`
+    (mouse over, recently moved). -/
 def imguiSkipped (a : App) (menuVisible : Bool) : Bool :=
   a.cur.isSome && !a.paused && !a.rewinding && !menuVisible && !a.win && !a.notice
 
@@ -646,48 +683,52 @@ def imguiSkipped (a : App) (menuVisible : Bool) : Bool :=
 
 inductive Ev where
   -- process start
-  | launch (i : Bool) (cli : Bool) (r : Option Rom) -- `dingbat [flags] [ROM]` (main 2107)
+  | launch (i : Bool) (cli : Bool) (r : Option Rom) -- `dingbat [flags] [ROM]` (main)
   -- phase emu
-  | frame (i : Bool) (w : Bool) (io : Io) -- one frame (2451-2478): the etSaves flush (outcome io),
-                                          -- then the game writes its battery RAM (w); rewind push 2479-2486
-  | rewindPop (i : Bool)                  -- 2432-2450
-  | linkLost (i : Bool)                   -- the peer drops inside a linked frame: step_frame
-                                          -- raises NetLinkError (netlink.nim 69/110/145) mid-frame;
-                                          -- main catches it and tears the link down (2462-2464)
+  | frame (i : Bool) (w : Bool) (io : Io) -- one frame (run_until_frame / step_frame_for): the Saves
+                                          -- flush (outcome io), then the game writes its battery
+                                          -- RAM (w); then the rewind push (maybe_push)
+  | rewindPop (i : Bool)                  -- rewind.pop + apply_state_payload
+  | linkLost (i : Bool)                   -- step_frame_for returns NetLinkError inside a linked frame;
+                                          -- main tears the link down (teardown_netlink)
+  | linkPark (i : Bool)                   -- step_frame_for returns false: parked on the peer for
+                                          -- LINK_FRAME_BUDGET_MS, inside the frame
   | idle (i : Bool)                       -- nothing emulated (paused, not due)
   -- phase pend
-  | pend (i : Bool) (io : Io)             -- 2522-2523 (io: the Quick Save's write)
-  -- phase input (handle_input 1628-1770)
-  | keySave (i : Bool)                    -- Ctrl+S 1655-1656
-  | keyLoad (i : Bool)                    -- Ctrl+L 1657-1660 (refused while linked)
-  | drop (i : Bool) (r : Rom)             -- DropFile 1761-1767 -> load_rom
-  | keyPause (i : Bool)                   -- Ctrl+P 1649-1650
-  | rewindKey (i : Bool) (held : Bool)    -- ` 1674-1677
-  | quit (i : Bool)                       -- Ctrl+Q / QuitEvent 1769
+  | pend (i : Bool) (io : Io)             -- process_pending_state (io: the Quick Save's write)
+  -- phase input (handle_input)
+  | keySave (i : Bool)                    -- Cmd/Ctrl+S
+  | keyLoad (i : Bool)                    -- Cmd/Ctrl+L (refused while linked)
+  | drop (i : Bool) (r : Rom)             -- SDL_EVENT_DROP_FILE -> open_dropped -> load_rom;
+                                          -- also Cmd/Ctrl+R (reset_game)
+  | keyPause (i : Bool)                   -- Cmd/Ctrl+P
+  | rewindKey (i : Bool) (held : Bool)    -- the rewind binding (krRewind)
+  | quit (i : Bool)                       -- Cmd/Ctrl+Q / SDL_EVENT_QUIT
   | inputDone (i : Bool)
   -- phase link
-  | linkUp (i : Bool)                     -- service_link_setup -> finish_link 1826-1848
+  | linkUp (i : Bool)                     -- service_link_setup -> linked_now
   | linkIdle (i : Bool)
   -- phase pres
-  | present (i : Bool)                    -- 2556-2584: render_imgui runs
+  | present (i : Bool)                    -- render_imgui runs
   | noPresent (i : Bool)
-  -- phase menu (render_imgui 1293-1476)
-  | mQuickSave (i : Bool)                 -- 1308-1310
-  | mQuickLoad (i : Bool)                 -- 1311-1313 (no link check)
-  | mStates (i : Bool)                    -- 1314-1315
-  | mOpen (i : Bool) (r : Rom)            -- File > Recent 1297-1300 / Open ROM 1473 / Reset 1370
-  | mLink (i : Bool)                      -- 1377-1379 + update_link_auto 2094: auto-pair starts
-  | mSetHle (i : Bool) (b : Bool)         -- Settings > BIOS (bios_selection.nim 79-82, config_editor.nim 46)
-  | mSetVol (i : Bool) (v : Nat)          -- any setting: 1386-1425 save_config(app.cfg)
-  | mCheat (i : Bool)                     -- a cheat edit: on_cheats_changed 818-821
-  | noticeOk (i : Bool)                   -- the modal's OK, Return or Escape (notice.nim render_notice)
-  | mDone (i : Bool)                      -- the Save States window's render entry (widget 69-75)
+  -- phase menu (render_imgui)
+  | mQuickSave (i : Bool)                 -- File > Quick Save
+  | mQuickLoad (i : Bool)                 -- File > Quick Load (a2e038f82: no link check)
+  | mStates (i : Bool)                    -- File > Save States...
+  | mOpen (i : Bool) (r : Rom)            -- File > Recent / Open ROM (file explorer) / Emulation > Reset
+  | mLink (i : Bool)                      -- the Link Cable window's Local tab: auto-pair starts
+  | mSetHle (i : Bool) (b : Bool)         -- Settings > BIOS, applied (save_config)
+  | mSetVol (i : Bool) (v : Nat)          -- any setting changed (save_config)
+  | mCheat (i : Bool)                     -- a cheat edit: on_cheats_changed
+  | noticeOk (i : Bool)                   -- the state notice's OK, Return or Escape (render_notice)
+  | mDone (i : Bool)                      -- render_save_states_widget's entry (on_open)
   -- phase win
-  | wSave (i : Bool) (k : Nat) (io : Io)  -- widget 191-193: on_save then on_open
-  | wLoad (i : Bool) (k : Nat)            -- widget 195-198 (enabled when slots[k].used)
-  | wDelete (i : Bool) (k : Nat)          -- widget 180-184 (enabled when slots[k].used), then on_open
+  | wSave (i : Bool) (k : Nat) (io : Io)  -- Save: on_save then on_open
+  | wLoad (i : Bool) (k : Nat)            -- Load (enabled when slots[k].used, greyed while linked)
+  | wDelete (i : Bool) (k : Nat)          -- Delete (enabled when slots[k].used), then on_open
   | wClose (i : Bool)                     -- the window's close box
-  | disconnect (i : Bool)                 -- Link Cable window's Disconnect 2066-2068 / peer gone
+  | disconnect (i : Bool)                 -- the Link Cable window's Disconnect, or the peer's BYE
+                                          -- (service_netlink): teardown_netlink
   | presentDone (i : Bool)
 deriving DecidableEq, Repr
 
@@ -706,7 +747,7 @@ def step (fx : Fix) (s : St) : Ev → St
       | _ => s
   | .frame i w io =>
       let a := s.app i
-      if a.pc = .emu && a.cur.isSome && a.core.isSome && !a.paused &&
+      if a.pc = .emu && a.cur.isSome && a.core.isSome && (!a.paused || !a.linked) &&
          !(a.rewinding && !a.linked) then
         let s1 := flushFrame fx s i io
         let a1 := s1.app i
@@ -732,6 +773,11 @@ def step (fx : Fix) (s : St) : Ev → St
       let a := s.app i
       if a.pc = .emu && a.linked && a.cur.isSome && a.core.isSome && !a.paused then
         setA s i { a with linked := false, mid := !fx.finishFrame, pc := .pend }
+      else s
+  | .linkPark i =>
+      let a := s.app i
+      if fx.finishFrame && a.pc = .emu && a.linked && a.cur.isSome && a.core.isSome && !a.paused then
+        setA s i { a with mid := true, pc := .pend }
       else s
   | .idle i => at_ s i .emu (setA s i { s.app i with pc := .pend })
   | .pend i io => at_ s i .pend (pendStep fx s i io)
@@ -781,7 +827,7 @@ def step (fx : Fix) (s : St) : Ev → St
         (setA { s with userHle := b,
                        cfgDisk := (if fx.cliOver then some { s.cfgDisk.getD Cfg.dflt with hle := b }
                                    else some cfg) } i
-           { a with cfg := cfg, over := false })
+           { a with cfg := cfg })
   | .mSetVol i v =>
       let a := s.app i
       let cfg := { a.cfg with vol := v }
@@ -811,6 +857,7 @@ def step (fx : Fix) (s : St) : Ev → St
       let a := s.app i
       click s i .win
         (if !a.win then s else
+         if fx.parkGate && a.mid then s else
          match a.cur with
          | some r =>
            let p := stPath fx r k
@@ -836,7 +883,8 @@ def step (fx : Fix) (s : St) : Ev → St
   | .wClose i => click s i .win (setA s i { s.app i with win := false })
   | .disconnect i =>
       let a := s.app i
-      click s i .win (if a.linked then setA s i { a with linked := false } else s)
+      click s i .win
+        (if a.linked then setA s i { a with linked := false, mid := a.mid && !fx.finishFrame } else s)
   | .presentDone i => at_ s i .win (loopEnd fx s i)
 
 def run (fx : Fix) (s : St) : List Ev → St
@@ -864,9 +912,28 @@ def iter (i : Bool) (em : Ev) (inp men wins : List Ev) (lk : Ev := .linkIdle i) 
 
 /-! # Proofs
 
-Each section proves one safety property of the fixed code for every
+Each section proves one safety property of the Rust (`fixed`) for every
 reachable state (every interleaving of both windows' events and every write
-outcome). `loads_ok` also holds for the real code. -/
+outcome); `Mid`'s holds only with the gate this pass proposes (`fixedPark`).
+`loads_ok` also holds for a2e038f82. -/
+
+/-- `load_rom` in the Rust: flush, the lock check, the outgoing game's last
+    steps, the boot. -/
+theorem loadRom_fixed (s : St) (i : Bool) (r : Rom) :
+    loadRom fixed s i r =
+      if holds (flushOut fixed s i) i conflict r then flushOut fixed s i
+      else boot fixed (endOld fixed (flushOut fixed s i) i) i r := rfl
+
+theorem loadRom_fixedPark (s : St) (i : Bool) (r : Rom) :
+    loadRom fixedPark s i r =
+      if holds (flushOut fixedPark s i) i conflict r then flushOut fixedPark s i
+      else boot fixedPark (endOld fixedPark (flushOut fixedPark s i) i) i r := rfl
+
+/-- A slot write that lands changes no app. -/
+theorem saveSlot_ok_app (fx : Fix) (s : St) (i : Bool) (k : Nat) :
+    (saveSlot fx s i k .ok).app = s.app := by
+  simp only [saveSlot]
+  split <;> simp [wr]
 
 section Ghost
 
@@ -893,13 +960,38 @@ theorem flushOut_ghost (s : St) (i : Bool) :
   repeat' split
   all_goals simp_all [setA, fixed]
 
+theorem saveSlot_ghost (s : St) (i : Bool) (k : Nat) (io : Io) :
+    (saveSlot fixed s i k io).crashes = s.crashes ∧ (saveSlot fixed s i k io).dropped = s.dropped ∧
+    (saveSlot fixed s i k io).truncs = s.truncs := by
+  cases io <;> simp only [saveSlot, fixed_atomic, cuts_true, wr] <;> repeat' split
+  all_goals simp_all [powerDown]
+
+theorem endOld_ghost (s : St) (i : Bool) :
+    (endOld fixed s i).crashes = s.crashes ∧ (endOld fixed s i).dropped = s.dropped ∧
+    (endOld fixed s i).truncs = s.truncs := by
+  simp only [endOld]
+  split
+  · have := saveSlot_ghost
+      (setA s i { s.app i with linked := false, setup := false, mid := false, pendSave := false }) i 0 .ok
+    simp_all
+  · simp
+
+theorem boot_ghost (fx : Fix) (s : St) (i : Bool) (r : Rom) :
+    (boot fx s i r).crashes = s.crashes ∧ (boot fx s i r).dropped = s.dropped ∧
+    (boot fx s i r).truncs = s.truncs := by
+  simp [boot, setA]
+
 theorem loadRom_ghost (s : St) (i : Bool) (r : Rom) :
     (loadRom fixed s i r).crashes = s.crashes ∧ (loadRom fixed s i r).dropped = s.dropped ∧
     (loadRom fixed s i r).truncs = s.truncs := by
   have h := flushOut_ghost s i
-  simp only [loadRom]
-  repeat' split
-  all_goals simp_all [setA, fixed]
+  rw [loadRom_fixed]
+  split
+  · exact h
+  · have h2 := endOld_ghost (flushOut fixed s i) i
+    have h3 := boot_ghost fixed (endOld fixed (flushOut fixed s i) i) i r
+    exact ⟨h3.1.trans (h2.1.trans h.1), h3.2.1.trans (h2.2.1.trans h.2.1),
+      h3.2.2.trans (h2.2.2.trans h.2.2)⟩
 
 theorem launch_ghost (s : St) (i : Bool) (c : Bool) (ro : Option Rom) :
     (launch fixed s i c ro).crashes = s.crashes ∧ (launch fixed s i c ro).dropped = s.dropped ∧
@@ -908,12 +1000,6 @@ theorem launch_ghost (s : St) (i : Bool) (c : Bool) (ro : Option Rom) :
   split
   · exact loadRom_ghost _ _ _
   · simp
-
-theorem saveSlot_ghost (s : St) (i : Bool) (k : Nat) (io : Io) :
-    (saveSlot fixed s i k io).crashes = s.crashes ∧ (saveSlot fixed s i k io).dropped = s.dropped ∧
-    (saveSlot fixed s i k io).truncs = s.truncs := by
-  cases io <;> simp only [saveSlot, fixed_atomic, cuts_true, wr] <;> repeat' split
-  all_goals simp_all [powerDown]
 
 theorem loadSlot_ghost (s : St) (i : Bool) (k : Nat) :
     (loadSlot fixed s i k).1.crashes = s.crashes ∧ (loadSlot fixed s i k).1.dropped = s.dropped ∧
@@ -992,12 +1078,27 @@ theorem flushOut_loads (fx : Fix) (s : St) (i : Bool) : (flushOut fx s i).loads 
   repeat' split
   all_goals simp_all
 
+theorem saveSlot_loads (fx : Fix) (s : St) (i : Bool) (k : Nat) (io : Io) :
+    (saveSlot fx s i k io).loads = s.loads := by
+  cases io <;> simp only [saveSlot, wr] <;> repeat (first | split | simp_all [powerDown])
+
+theorem endOld_loads (fx : Fix) (s : St) (i : Bool) : (endOld fx s i).loads = s.loads := by
+  simp only [endOld]
+  split <;> simp [saveSlot_loads]
+
+theorem pre_loads (fx : Fix) (s : St) (i : Bool) : (pre fx s i).loads = s.loads := by
+  simp only [pre]
+  split <;> simp [endOld_loads]
+
+theorem boot_loads (fx : Fix) (s : St) (i : Bool) (r : Rom) : (boot fx s i r).loads = s.loads := by
+  simp [boot, setA]
+
 theorem loadRom_loads (fx : Fix) (s : St) (i : Bool) (r : Rom) :
     (loadRom fx s i r).loads = s.loads := by
-  have h := flushOut_loads fx s i
   simp only [loadRom]
-  repeat' split
-  all_goals simp_all
+  split
+  · exact flushOut_loads fx s i
+  · rw [boot_loads, pre_loads, flushOut_loads]
 
 theorem launch_loads (fx : Fix) (s : St) (i : Bool) (c : Bool) (ro : Option Rom) :
     (launch fx s i c ro).loads = s.loads := by
@@ -1005,10 +1106,6 @@ theorem launch_loads (fx : Fix) (s : St) (i : Bool) (c : Bool) (ro : Option Rom)
   split
   · simp [loadRom_loads]
   · simp
-
-theorem saveSlot_loads (fx : Fix) (s : St) (i : Bool) (k : Nat) (io : Io) :
-    (saveSlot fx s i k io).loads = s.loads := by
-  cases io <;> simp only [saveSlot, wr] <;> repeat (first | split | simp_all [powerDown])
 
 theorem refresh_loads (fx : Fix) (s : St) (i : Bool) : (refresh fx s i).loads = s.loads := by
   simp only [refresh]
@@ -1125,11 +1222,27 @@ theorem refresh_cfg (s : St) (i : Bool) :
     (refresh fixed s i).cfgDisk = s.cfgDisk ∧ (refresh fixed s i).userHle = s.userHle ∧ (refresh fixed s i).userVol = s.userVol := by
   simp only [refresh] <;> repeat (first | split | simp_all [powerDown, setA])
 
+theorem endOld_cfg (s : St) (i : Bool) :
+    (endOld fixed s i).cfgDisk = s.cfgDisk ∧ (endOld fixed s i).userHle = s.userHle ∧
+    (endOld fixed s i).userVol = s.userVol := by
+  have h1 := fun t => saveSlot_cfg t i 0 .ok
+  simp only [endOld] <;> repeat (first | split | simp_all [setA])
+
+theorem boot_cfg (s : St) (i : Bool) (r : Rom) :
+    (boot fixed s i r).cfgDisk.getD Cfg.dflt = s.cfgDisk.getD Cfg.dflt ∧
+    (boot fixed s i r).userHle = s.userHle ∧ (boot fixed s i r).userVol = s.userVol := by
+  simp [boot, setA, fixed]
+
 theorem loadRom_cfg (s : St) (i : Bool) (r : Rom) :
     (loadRom fixed s i r).cfgDisk.getD Cfg.dflt = s.cfgDisk.getD Cfg.dflt ∧
     (loadRom fixed s i r).userHle = s.userHle ∧ (loadRom fixed s i r).userVol = s.userVol := by
   have h := flushOut_cfg s i
-  simp only [loadRom] <;> repeat (first | split | simp_all [setA, fixed])
+  have h2 := endOld_cfg (flushOut fixed s i) i
+  have h3 := boot_cfg (endOld fixed (flushOut fixed s i) i) i r
+  rw [loadRom_fixed]
+  split
+  · exact ⟨by rw [h.1], h.2.1, h.2.2⟩
+  · exact ⟨by rw [h3.1, h2.1, h.1], h3.2.1.trans (h2.2.1.trans h.2.1), h3.2.2.trans (h2.2.2.trans h.2.2)⟩
 
 theorem launch_cfg (s : St) (i : Bool) (c : Bool) (ro : Option Rom) :
     (launch fixed s i c ro).cfgDisk.getD Cfg.dflt = s.cfgDisk.getD Cfg.dflt ∧
@@ -1199,15 +1312,9 @@ theorem refresh_st (s : St) (i : Bool) :
     (refresh fixed s i).st = s.st ∧ (refresh fixed s i).foreign = s.foreign := by
   simp only [refresh] <;> repeat (first | split | simp_all [powerDown, setA])
 
-theorem loadRom_st (s : St) (i : Bool) (r : Rom) :
-    (loadRom fixed s i r).st = s.st ∧ (loadRom fixed s i r).foreign = s.foreign := by
-  have h := flushOut_st s i
-  simp only [loadRom] <;> repeat (first | split | simp_all [setA])
-
-theorem launch_st (s : St) (i : Bool) (c : Bool) (ro : Option Rom) :
-    (launch fixed s i c ro).st = s.st ∧ (launch fixed s i c ro).foreign = s.foreign := by
-  simp only [launch]
-  split <;> simp [loadRom_st, setA]
+theorem boot_st (fx : Fix) (s : St) (i : Bool) (r : Rom) :
+    (boot fx s i r).st = s.st ∧ (boot fx s i r).foreign = s.foreign := by
+  simp [boot, setA]
 
 theorem loopEnd_st (s : St) (i : Bool) :
     (loopEnd fixed s i).st = s.st ∧ (loopEnd fixed s i).foreign = s.foreign := by
@@ -1254,6 +1361,27 @@ theorem saveSlot_stInv (s : St) (i : Bool) (k : Nat) (io : Io) (h : StInv s) :
 theorem refresh_stInv {s : St} (i : Bool) (h : StInv s) : StInv (refresh fixed s i) :=
   stInv_congr h (refresh_st s i).1 (refresh_st s i).2
 
+theorem endOld_stInv (s : St) (i : Bool) (h : StInv s) : StInv (endOld fixed s i) := by
+  simp only [endOld]
+  split
+  · exact saveSlot_stInv _ i 0 .ok (stInv_congr h rfl rfl)
+  · exact stInv_congr h rfl rfl
+
+theorem loadRom_stInv (s : St) (i : Bool) (r : Rom) (h : StInv s) : StInv (loadRom fixed s i r) := by
+  have h1 := stInv_congr h (flushOut_st s i).1 (flushOut_st s i).2
+  rw [loadRom_fixed]
+  split
+  · exact h1
+  · have h2 := endOld_stInv _ i h1
+    exact stInv_congr h2 (boot_st _ _ _ _).1 (boot_st _ _ _ _).2
+
+theorem launch_stInv (s : St) (i : Bool) (c : Bool) (ro : Option Rom) (h : StInv s) :
+    StInv (launch fixed s i c ro) := by
+  simp only [launch]
+  split
+  · exact loadRom_stInv _ i _ (stInv_congr h rfl rfl)
+  · exact stInv_congr h rfl rfl
+
 theorem pendStep_stInv (s : St) (i : Bool) (io : Io) (h : StInv s) :
     StInv (pendStep fixed s i io) := by
   simp only [pendStep]
@@ -1289,8 +1417,10 @@ theorem step_stInv (s : St) (e : Ev) (h : StInv s) : StInv (step fixed s e) := b
   all_goals first
     | exact h
     | exact pendStep_stInv _ _ _ h
+    | exact loadRom_stInv _ _ _ h
+    | exact launch_stInv _ _ _ _ h
     | (apply stInv_congr h <;>
-        simp_all [launch_st, loadRom_st, flushFrame_st, loadSlot_st, refresh_st, loopEnd_st, setA]
+        simp_all [flushFrame_st, loadSlot_st, refresh_st, loopEnd_st, setA]
         <;> done)
     | exact saveSlot_stInv _ _ _ _ (stInv_congr h rfl rfl)
     | exact refresh_stInv _ (saveSlot_stInv _ _ _ _ (stInv_congr h rfl rfl))
@@ -1372,18 +1502,24 @@ theorem rewInv_ss {s : St} (i : Bool) (k : Nat) (io : Io) (h : RewInv s) :
 theorem rewInv_rf {s : St} (i : Bool) (h : RewInv s) : RewInv (refresh fixed s i) :=
   rewInv_of h (refresh_lr s i).1 (refresh_lr s i).2
 
-theorem loadRom_rew (s : St) (i : Bool) (r : Rom) (h : RewInv s) : RewInv (loadRom fixed s i r) := by
-  have h0 := rewInv_fo i h
-  simp only [loadRom]
-  generalize flushOut fixed s i = s0 at h0 ⊢
-  split
-  · exact h0
-  · refine rewInv_setA i ?_ ?_
-    · apply rewInv_of h0 <;> (try intro) <;> repeat (first | split | simp_all)
-    · intro l _ x hx; simp [lr] at hx
-
 theorem rewOK_empty (a : App) (h : a.rewind = []) : RewOK a := by
   intro l _ x hx; simp [lr, h] at hx
+
+theorem endOld_rew (s : St) (i : Bool) (h : RewInv s) : RewInv (endOld fixed s i) := by
+  simp only [endOld]
+  split
+  · exact rewInv_ss i 0 .ok (rewInv_setA_lr i h rfl)
+  · exact rewInv_setA_lr i h rfl
+
+theorem boot_rew (fx : Fix) (s : St) (i : Bool) (r : Rom) (h : RewInv s) : RewInv (boot fx s i r) := by
+  simp only [boot]
+  exact rewInv_setA i (rewInv_of h rfl (fun _ => rfl)) (rewOK_empty _ rfl)
+
+theorem loadRom_rew (s : St) (i : Bool) (r : Rom) (h : RewInv s) : RewInv (loadRom fixed s i r) := by
+  rw [loadRom_fixed]
+  split
+  · exact rewInv_fo i h
+  · exact boot_rew _ _ i r (endOld_rew _ i (rewInv_fo i h))
 
 theorem launch_rew (s : St) (i : Bool) (c : Bool) (ro : Option Rom) (h : RewInv s) :
     RewInv (launch fixed s i c ro) := by
@@ -1677,8 +1813,8 @@ theorem setA_self {s : St} {i : Bool} {a : App} : (setA s i a).app i = a := by
   simp [setA]
 
 /-- A flush of window `i`'s dirty battery to its own file (the per-frame
-    `etSaves` flush, `flush_gb_save`, and in the fixed code the GBA flush at a
-    switch or quit), from a state satisfying `FI`: no clobber, and `FI` again. -/
+    `Saves` flush, and `flush_batteries` at a switch or quit), from a state
+    satisfying `FI`: no clobber, and `FI` again. -/
 theorem fi_flushWrite {s : St} {i : Bool} {r : Rom} {b : Bat} (h : FI s)
     (hl : live (s.app i) = true) (hc : (s.app i).cur = some r) (a : App)
     (ha : SameNB a (s.app i)) (hab : a.base = some b) (tr : Nat) :
@@ -1758,7 +1894,7 @@ theorem flushOut_rest (s : St) (i : Bool) :
 /-- A boot of ROM `r` in live window `i` (not in the window phase), which the
     lock let through (no live window has a colliding game), from a state
     satisfying `FI`. -/
-theorem fi_boot {s t : St} {i : Bool} {r : Rom} (h : FI s) (hw : (s.app i).pc ≠ .win)
+theorem fi_boot {s t : St} {i : Bool} {r : Rom} (h : FIx s i) (hw : (s.app i).pc ≠ .win)
     (ha_pc : (t.app i).pc = (s.app i).pc) (ha_cur : (t.app i).cur = some r)
     (key : live (s.app !i) = true → ∀ r', (s.app !i).cur = some r' → conflict r r' = false)
     (ha_base : (t.app i).base = s.sav (savPath r)) (ha_wo : (t.app i).wasOpen = false)
@@ -1788,7 +1924,7 @@ theorem fi_boot {s t : St} {i : Bool} {r : Rom} (h : FI s) (hw : (s.app i).pc �
     by_cases hj : j = i
     · subst hj; rw [ha_wo] at hwo; cases hwo
     · have hj' := other_eq hj; subst hj'
-      rw [ho] at hl1 hc1 hwo ⊢; rw [hst]; exact hv _ hl1 r1 hc1 hwo
+      rw [ho] at hl1 hc1 hwo ⊢; rw [hst]; exact hv hl1 r1 hc1 hwo
   · intro j hpc hwin
     by_cases hj : j = i
     · subst hj; rw [ha_pc] at hpc; exact absurd hpc hw
@@ -1800,23 +1936,6 @@ theorem holds_false {s : St} {i : Bool} {same : Rom → Rom → Bool} {r : Rom}
     (h : holds s i same r = false) (hl : live (s.app !i) = true) {r' : Rom}
     (hc : (s.app !i).cur = some r') : same r r' = false := by
   simp only [holds, hl, hc, Bool.true_and] at h; exact h
-
-theorem loadRom_F {s : St} {i : Bool} (r : Rom) (h : FI s) (hl : live (s.app i) = true)
-    (hw : (s.app i).pc ≠ .win) : FI (loadRom fixed s i r) := by
-  have h0 := flushOut_F h hl
-  have hA := flushOut_app s i i
-  have hlock : fixed.lock = true := rfl
-  simp only [loadRom, hlock, Bool.true_and]
-  generalize flushOut fixed s i = s0 at h0 hA ⊢
-  split
-  · exact h0
-  · rename_i hs
-    simp only [Bool.not_eq_true] at hs
-    refine fi_boot (r := r) h0 (by rw [hA.2.1]; exact hw) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
-    · simp [setA, upd_apply]
-    · simp [setA, upd_apply]
-    · exact fun hl' _ hc' => holds_false hs hl' hc'
-    all_goals simp [setA, upd_apply, fixed]
 
 theorem fi_to_fix {s : St} (i : Bool) (h : FI s) : FIx s i :=
   ⟨h.1, h.2.1, h.2.2.1 _, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2⟩
@@ -1877,16 +1996,6 @@ theorem fi_fresh {s : St} {i : Bool} {a : App} (h : FI s) (hc : a.cur = none) (h
     by_cases hj : j = i
     · subst hj; rw [hi] at hpc; exact absurd hpc hw
     · have := other_eq hj; subst this; rw [ho] at hpc ⊢; exact hwj _ hpc
-
-theorem launch_F {s : St} {i : Bool} (c : Bool) (ro : Option Rom) (h : FI s) :
-    FI (launch fixed s i c ro) := by
-  simp only [launch]
-  split
-  · rename_i r
-    refine loadRom_F r (fi_fresh h rfl (by simp)) ?_ ?_
-    · rw [setA_self]; rfl
-    · rw [setA_self]; simp
-  · exact fi_fresh h rfl (by simp)
 
 theorem loadSlot_F {s : St} (i : Bool) (k : Nat) (h : FI s) : FI (loadSlot fixed s i k).1 := by
   simp only [loadSlot]
@@ -2008,6 +2117,48 @@ theorem saveSlot_pc (s : St) (i : Bool) (k : Nat) (io : Io) (j : Bool) :
   simp only [saveSlot]
   cases io <;> simp only [wr, fixed_atomic, ite_true, reduceCtorEq, ite_false] <;> repeat' split
   all_goals first | exact Or.inl rfl | exact Or.inr rfl
+
+/-- `load_rom`'s end of the outgoing game: the link ends and a pending Quick
+    Save is written to the outgoing game's own slot. -/
+theorem endOld_F {s : St} {i : Bool} (h : FI s) (hl : live (s.app i) = true) :
+    FIx (endOld fixed s i) i ∧ ((endOld fixed s i).app i).pc = (s.app i).pc ∧
+    (endOld fixed s i).app (!i) = s.app (!i) := by
+  have h0 : FI (setA s i { s.app i with linked := false, setup := false, mid := false,
+                                        pendSave := false }) :=
+    fi_setA h ⟨rfl, rfl, rfl, rfl, rfl, rfl, id⟩ rfl
+  simp only [endOld]
+  split
+  · refine ⟨saveSlot_F 0 .ok h0 (by rw [setA_self]; exact hl), ?_, ?_⟩
+    · rw [saveSlot_ok_app, setA_self]
+    · rw [saveSlot_ok_app, setA_other]
+  · exact ⟨fi_to_fix i h0, by rw [setA_self], setA_other⟩
+
+theorem loadRom_F {s : St} {i : Bool} (r : Rom) (h : FI s) (hl : live (s.app i) = true)
+    (hw : (s.app i).pc ≠ .win) : FI (loadRom fixed s i r) := by
+  have h0 := flushOut_F h hl
+  have hA := flushOut_app s i i
+  rw [loadRom_fixed]
+  generalize flushOut fixed s i = s0 at h0 hA ⊢
+  split
+  · exact h0
+  · rename_i hs
+    simp only [Bool.not_eq_true] at hs
+    obtain ⟨h1, hp1, ho1⟩ := endOld_F h0 (hA.1.live.trans hl)
+    refine fi_boot (r := r) h1 (by rw [hp1, hA.2.1]; exact hw) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+    · simp [boot, setA, upd_apply]
+    · simp [boot, setA, upd_apply]
+    · rw [ho1]; exact fun hl' _ hc' => holds_false hs hl' hc'
+    all_goals simp [boot, setA, upd_apply, fixed]
+
+theorem launch_F {s : St} {i : Bool} (c : Bool) (ro : Option Rom) (h : FI s) :
+    FI (launch fixed s i c ro) := by
+  simp only [launch]
+  split
+  · rename_i r
+    refine loadRom_F r (fi_fresh h rfl (by simp)) ?_ ?_
+    · rw [setA_self]; rfl
+    · rw [setA_self]; simp
+  · exact fi_fresh h rfl (by simp)
 
 theorem fix_saved {s : St} {i : Bool} (h : FIx s i) :
     FI (if (s.app i).pc = .dead then s else refresh fixed s i) := by
@@ -2155,6 +2306,8 @@ theorem step_F (s : St) (e : Ev) (h : FI s) : FI (step fixed s e) := by
       · rename_i hwin
         simp only [Bool.not_eq_true', Bool.not_eq_false] at hwin
         split
+        · exact h
+        split
         · rename_i r hcur
           have hv := view_at_click h hpc (by simpa using hwin) hcur k
           simp only [hv, ite_true]
@@ -2238,107 +2391,194 @@ theorem two_windows_distinct {s : St} (h : Reachable fixed s) {r r' : Rom}
 
 end Excl
 
-/-! ## The fixed code: no state is written from inside a frame -/
+/-! ## With the parked-frame gate: no state is written from inside a frame
+
+The Rust writes a state only at a frame boundary on every path but one: the
+Save States window's Save while the linked frame is parked on the peer
+(`bug_window_save_while_parked`). This section proves the property for
+`fixedPark`, the Rust with that one gate added. -/
 
 section Mid
 
-/-- No core is stopped inside a frame, and no state file was written from one. -/
-def MidInv (s : St) : Prop := s.midSaves = 0 ∧ ∀ j, (s.app j).mid = false
+@[simp] theorem fixedPark_atomic : fixedPark.atomic = true := rfl
+
+/-- What `MidInv` reads of an app. -/
+def ml (a : App) : Bool × Bool := (a.mid, a.linked)
+
+/-- A core stopped inside a frame is a linked one, parked on its peer. -/
+def MidOK (a : App) : Prop := a.mid = true → a.linked = true
+
+/-- Only a linked core is ever stopped inside a frame, and no state file was
+    written from one. -/
+def MidInv (s : St) : Prop := s.midSaves = 0 ∧ ∀ j, MidOK (s.app j)
+
+theorem midOK_of {a b : App} (h : MidOK a) (e : ml b = ml a) : MidOK b := by
+  simp only [ml, Prod.mk.injEq] at e
+  intro hm
+  rw [e.2]; apply h; rw [← e.1]; exact hm
+
+theorem midOK_false (a : App) (ha : a.mid = false) : MidOK a := by
+  intro hm; rw [ha] at hm; cases hm
 
 theorem midInv_of {s t : St} (h : MidInv s) (h1 : t.midSaves = s.midSaves)
-    (h2 : ∀ j, (t.app j).mid = (s.app j).mid) : MidInv t :=
-  ⟨h1 ▸ h.1, fun j => (h2 j).trans (h.2 j)⟩
+    (h2 : ∀ j, ml (t.app j) = ml (s.app j)) : MidInv t :=
+  ⟨h1 ▸ h.1, fun j => midOK_of (h.2 j) (h2 j)⟩
 
-theorem midInv_setA {s : St} (i : Bool) {a : App} (h : MidInv s) (ha : a.mid = false) :
+theorem midInv_setA {s : St} (i : Bool) {a : App} (h : MidInv s) (ha : MidOK a) :
     MidInv (setA s i a) := by
   refine ⟨h.1, fun j => ?_⟩
   simp only [setA_app, upd_apply]; split
   · exact ha
   · exact h.2 j
 
+theorem midInv_setA_ml {s : St} (i : Bool) {a : App} (h : MidInv s) (e : ml a = ml (s.app i)) :
+    MidInv (setA s i a) := midInv_setA i h (midOK_of (h.2 i) e)
+
 theorem flushFrame_mid (s : St) (i : Bool) (io : Io) :
-    (flushFrame fixed s i io).midSaves = s.midSaves ∧ ∀ j, ((flushFrame fixed s i io).app j).mid = (s.app j).mid := by
-  cases io <;> simp only [flushFrame, wr, fixed_atomic, cuts_true] <;>
-    repeat (first | split | simp_all [powerDown, setA, upd_apply])
+    (flushFrame fixedPark s i io).midSaves = s.midSaves ∧
+    ∀ j, ml ((flushFrame fixedPark s i io).app j) = ml (s.app j) := by
+  cases io <;> simp only [flushFrame, wr, fixedPark_atomic, cuts_true] <;>
+    repeat (first | split | simp_all [powerDown, setA, upd_apply, ml])
 
 theorem flushOut_mid (s : St) (i : Bool) :
-    (flushOut fixed s i).midSaves = s.midSaves ∧ ∀ j, ((flushOut fixed s i).app j).mid = (s.app j).mid := by
-  simp only [flushOut] <;> repeat (first | split | simp_all [powerDown, setA, upd_apply])
+    (flushOut fixedPark s i).midSaves = s.midSaves ∧
+    ∀ j, ml ((flushOut fixedPark s i).app j) = ml (s.app j) := by
+  simp only [flushOut] <;> repeat (first | split | simp_all [powerDown, setA, upd_apply, ml])
 
 theorem loadSlot_mid (s : St) (i : Bool) (k : Nat) :
-    ((loadSlot fixed s i k).1).midSaves = s.midSaves ∧ ∀ j, (((loadSlot fixed s i k).1).app j).mid = (s.app j).mid := by
-  simp only [loadSlot] <;> repeat (first | split | simp_all [powerDown, setA, upd_apply])
+    ((loadSlot fixedPark s i k).1).midSaves = s.midSaves ∧
+    ∀ j, ml (((loadSlot fixedPark s i k).1).app j) = ml (s.app j) := by
+  simp only [loadSlot] <;> repeat (first | split | simp_all [powerDown, setA, upd_apply, ml])
 
 theorem refresh_mid (s : St) (i : Bool) :
-    (refresh fixed s i).midSaves = s.midSaves ∧ ∀ j, ((refresh fixed s i).app j).mid = (s.app j).mid := by
-  simp only [refresh] <;> repeat (first | split | simp_all [powerDown, setA, upd_apply])
+    (refresh fixedPark s i).midSaves = s.midSaves ∧
+    ∀ j, ml ((refresh fixedPark s i).app j) = ml (s.app j) := by
+  simp only [refresh] <;> repeat (first | split | simp_all [powerDown, setA, upd_apply, ml])
 
-theorem saveSlot_midInv (s : St) (i : Bool) (k : Nat) (io : Io) (h : MidInv s) :
-    MidInv (saveSlot fixed s i k io) := by
-  have hi := h.2 i
+/-- A slot write from a core that is not stopped inside a frame. -/
+theorem saveSlot_midInv (s : St) (i : Bool) (k : Nat) (io : Io) (h : MidInv s)
+    (hm : (s.app i).mid = false) : MidInv (saveSlot fixedPark s i k io) := by
   refine midInv_of h ?_ ?_
-  · cases io <;> simp only [saveSlot, wr, fixed_atomic, cuts_true] <;>
+  · cases io <;> simp only [saveSlot, wr, fixedPark_atomic, cuts_true] <;>
       repeat (first | split | simp_all [powerDown, setA, upd_apply])
   · intro j
-    cases io <;> simp only [saveSlot, wr, fixed_atomic, cuts_true] <;>
-      repeat (first | split | simp_all [powerDown, setA, upd_apply])
+    cases io <;> simp only [saveSlot, wr, fixedPark_atomic, cuts_true] <;>
+      repeat (first | split | simp_all [powerDown, setA, upd_apply, ml])
 
-theorem loadRom_midInv (s : St) (i : Bool) (r : Rom) (h : MidInv s) : MidInv (loadRom fixed s i r) := by
+theorem endOld_midInv (s : St) (i : Bool) (h : MidInv s) : MidInv (endOld fixedPark s i) := by
+  have h0 : MidInv (setA s i { s.app i with linked := false, setup := false, mid := false,
+                                            pendSave := false }) :=
+    midInv_setA i h (midOK_false _ rfl)
+  simp only [endOld]
+  split
+  · exact saveSlot_midInv _ i 0 .ok h0 (by rw [setA_self])
+  · exact h0
+
+theorem boot_mid (fx : Fix) (s : St) (i : Bool) (r : Rom) :
+    (boot fx s i r).midSaves = s.midSaves ∧ ∀ j, ml ((boot fx s i r).app j) = ml (s.app j) := by
+  refine ⟨rfl, fun j => ?_⟩
+  simp only [boot, setA_app, upd_apply, noteBoot_app]
+  split <;> simp_all [ml]
+
+theorem loadRom_midInv (s : St) (i : Bool) (r : Rom) (h : MidInv s) :
+    MidInv (loadRom fixedPark s i r) := by
   have h0 := midInv_of h (flushOut_mid s i).1 (flushOut_mid s i).2
-  simp only [loadRom]
-  generalize flushOut fixed s i = s0 at h0 ⊢
+  rw [loadRom_fixedPark]
   split
   · exact h0
-  · exact midInv_setA i ⟨h0.1, h0.2⟩ (h0.2 i)
+  · have h1 := endOld_midInv _ i h0
+    exact midInv_of h1 (boot_mid _ _ _ _).1 (boot_mid _ _ _ _).2
 
 theorem launch_midInv (s : St) (i : Bool) (c : Bool) (ro : Option Rom) (h : MidInv s) :
-    MidInv (launch fixed s i c ro) := by
+    MidInv (launch fixedPark s i c ro) := by
   simp only [launch]
   split
-  · exact loadRom_midInv _ i _ (midInv_setA i h rfl)
-  · exact midInv_setA i h rfl
+  · exact loadRom_midInv _ i _ (midInv_setA i h (midOK_false _ rfl))
+  · exact midInv_setA i h (midOK_false _ rfl)
 
-theorem loopEnd_midInv (s : St) (i : Bool) (h : MidInv s) : MidInv (loopEnd fixed s i) := by
+theorem loopEnd_midInv (s : St) (i : Bool) (h : MidInv s) : MidInv (loopEnd fixedPark s i) := by
   simp only [loopEnd]
   split
-  · exact midInv_setA i h (h.2 i)
+  · exact midInv_setA_ml i h rfl
   · have h0 := midInv_of h (flushOut_mid s i).1 (flushOut_mid s i).2
-    exact midInv_setA i h0 (h0.2 i)
+    exact midInv_setA_ml i h0 rfl
 
-theorem pendStep_midInv (s : St) (i : Bool) (io : Io) (h : MidInv s) : MidInv (pendStep fixed s i io) := by
+theorem pendStep_midInv (s : St) (i : Bool) (io : Io) (h : MidInv s) :
+    MidInv (pendStep fixedPark s i io) := by
   simp only [pendStep]
   split
-  · exact midInv_setA i h (h.2 i)
-  · generalize hs1 : (if (s.app i).pendSave = true then _ else s) = s1
+  · exact midInv_setA_ml i h rfl
+  · rename_i hgo
+    have hm : (s.app i).mid = false := by
+      cases hmi : (s.app i).mid
+      · rfl
+      · have hlk := h.2 i hmi
+        simp [hmi, hlk, fixedPark] at hgo
+    generalize hs1 : (if (s.app i).pendSave = true then _ else s) = s1
     have h1 : MidInv s1 := by
       subst hs1; split
-      · have := saveSlot_midInv _ i 0 io (midInv_setA i h (a := { s.app i with pendSave := false }) (h.2 i))
-        exact midInv_setA i this (this.2 i)
+      · have h0 := midInv_setA_ml i h (a := { s.app i with pendSave := false }) rfl
+        have := saveSlot_midInv _ i 0 io h0 (by rw [setA_self]; exact hm)
+        exact midInv_setA_ml i this rfl
       · exact h
     split
     · exact h1
     · generalize hs2 : (if (s1.app i).pendLoad = true then _ else s1) = s2
       have h2 : MidInv s2 := by
         subst hs2; split
-        · have h1' := midInv_setA i h1 (a := { s1.app i with pendLoad := false }) (h1.2 i)
+        · have h1' := midInv_setA_ml i h1 (a := { s1.app i with pendLoad := false }) rfl
           have := midInv_of h1' (loadSlot_mid _ i 0).1 (loadSlot_mid _ i 0).2
           split
           · exact this
-          · exact midInv_setA i this (this.2 i)
+          · exact midInv_setA_ml i this rfl
         · exact h1
-      exact midInv_setA i h2 (h2.2 i)
+      exact midInv_setA_ml i h2 rfl
 
-theorem midInv_ff {s : St} (i : Bool) (io : Io) (h : MidInv s) : MidInv (flushFrame fixed s i io) :=
+theorem midInv_ff {s : St} (i : Bool) (io : Io) (h : MidInv s) :
+    MidInv (flushFrame fixedPark s i io) :=
   midInv_of h (flushFrame_mid s i io).1 (flushFrame_mid s i io).2
-theorem midInv_rf {s : St} (i : Bool) (h : MidInv s) : MidInv (refresh fixed s i) :=
+theorem midInv_rf {s : St} (i : Bool) (h : MidInv s) : MidInv (refresh fixedPark s i) :=
   midInv_of h (refresh_mid s i).1 (refresh_mid s i).2
 
-theorem step_midInv (s : St) (e : Ev) (h : MidInv s) : MidInv (step fixed s e) := by
-  cases e <;> simp only [step, at_, click] <;> repeat' split
+theorem step_midInv (s : St) (e : Ev) (h : MidInv s) : MidInv (step fixedPark s e) := by
+  cases e
+  case linkPark i =>
+    simp only [step]
+    split
+    · rename_i hc
+      refine midInv_setA i h (fun _ => ?_)
+      show (s.app i).linked = true
+      cases hlk : (s.app i).linked
+      · simp [hlk] at hc
+      · rfl
+    · exact h
+  case wSave i k io =>
+    simp only [step, click]
+    split
+    · split
+      · exact h
+      · split
+        · exact h
+        · rename_i hpark
+          have hm : (s.app i).mid = false := by simpa [fixedPark] using hpark
+          split
+          · repeat' split
+            all_goals first
+              | (refine saveSlot_midInv _ i k io ?_ ?_
+                 · exact midInv_of h rfl (fun _ => rfl)
+                 · exact hm)
+              | (refine midInv_rf _ (saveSlot_midInv _ i k io ?_ ?_)
+                 · exact midInv_of h rfl (fun _ => rfl)
+                 · exact hm)
+          · exact h
+    · exact h
+  all_goals simp only [step, at_, click] <;> repeat' split
   all_goals first
     | exact h
-    | exact midInv_setA _ h (h.2 _)
-    | exact midInv_setA _ h rfl
+    | exact midInv_setA_ml _ h rfl
+    | exact midInv_setA _ h (midOK_false _ rfl)
+    | exact midInv_setA _ h (fun _ => rfl)
+    | exact midInv_setA _ h (fun hm => by simp [fixedPark] at hm)
     | exact launch_midInv _ _ _ _ h
     | exact loadRom_midInv _ _ _ h
     | exact pendStep_midInv _ _ _ h
@@ -2346,26 +2586,24 @@ theorem step_midInv (s : St) (e : Ev) (h : MidInv s) : MidInv (step fixed s e) :
     | exact midInv_of h (loadSlot_mid _ _ _).1 (loadSlot_mid _ _ _).2
     | exact midInv_of h rfl (fun _ => rfl)
     | exact midInv_ff _ _ h
-    | exact midInv_setA _ (midInv_ff _ _ h) rfl
-    | exact saveSlot_midInv _ _ _ _ (midInv_of h rfl (fun _ => rfl))
-    | exact midInv_rf _ (saveSlot_midInv _ _ _ _ (midInv_of h rfl (fun _ => rfl)))
+    | exact midInv_setA _ (midInv_ff _ _ h) (midOK_false _ rfl)
     | exact midInv_rf _ (midInv_of h rfl (fun _ => rfl))
-    | exact midInv_setA _ (midInv_rf _ h) ((midInv_rf _ h).2 _)
+    | exact midInv_setA_ml _ (midInv_rf _ h) rfl
 
-/-- **Proved (fixed):** no state file is ever written from a core stopped
-    inside a frame. -/
-theorem mid_ok {s : St} (h : Reachable fixed s) : MidInv s := by
+/-- **Proved (with the parked-frame gate):** no state file is ever written
+    from a core stopped inside a frame. -/
+theorem mid_ok {s : St} (h : Reachable fixedPark s) : MidInv s := by
   induction h with
-  | init => exact ⟨rfl, fun _ => rfl⟩
+  | init => exact ⟨rfl, fun _ hm => by simp [init, App.off] at hm⟩
   | step e _ ih => exact step_midInv _ e ih
 
 end Mid
 
 /-! ## What the real code keeps -/
 
-/-- **Proved (real code):** ImGui is never skipped while the state notice is
-    set (render_imgui 1282), nor while the game is paused, so a refused Quick
-    Load is always drawn at the next present. -/
+/-- **Proved (both):** ImGui is never skipped while the state notice is set
+    (`render_imgui`'s skip condition), nor while the game is paused, so a
+    refused Quick Load is always drawn at the next present. -/
 theorem notice_drawn (a : App) (mv : Bool) (h : a.notice = true ∨ a.paused = true) :
     imguiSkipped a mv = false := by
   unfold imguiSkipped; rcases h with h | h <;> simp [h]
@@ -2374,7 +2612,8 @@ theorem notice_drawn (a : App) (mv : Bool) (h : a.notice = true ∨ a.paused = t
 
 Each trace is a run of the real code from the initial state; each is checked
 by the kernel. `F` is one frame of window 0; `iter` is the rest of one loop
-iteration (process_pending_state, handle_input, link, render_imgui). -/
+iteration (process_pending_state, handle_input, link, render_imgui). The
+traces at the end run the Rust (`fixed`). -/
 
 /-! ## ROMs used by the traces -/
 
@@ -2489,37 +2728,37 @@ def tBasename : List Ev :=
   iter false (F) [.drop false romG] [] []
 
 
-/-- **Loading a state while linked, from the File menu.** Ctrl+L refuses while
-    linked (1658-1660), File > Quick Load does not (1311-1313), and
-    `process_pending_state` (934-938) loads whatever is pending. The pair
-    desyncs; the Link window itself says save-state load is paused while
-    linked (2065). -/
+/-- **Loading a state while linked, from the File menu.** a2e038f82: Ctrl+L
+    refused while linked, File > Quick Load did not, and
+    `process_pending_state` loaded whatever was pending. The pair desyncs;
+    the Link window itself said save-state load is paused while linked. -/
 theorem bug_menu_quick_load_while_linked :
     Reachable real (run real init tLinkMenu) ∧
     (run real init tLinkMenu).loads.map (·.1) = [true] ∧
     ((run real init tLinkMenu).app false).linked = true :=
   ⟨run_reachable _ _ _ .init, by decide +kernel, by decide +kernel⟩
 
-/-- **Loading a state while linked, from the Save States window.** `on_load`
-    (2274-2279) calls `load_state_slot` with no link check. -/
+/-- **Loading a state while linked, from the Save States window.** a2e038f82's
+    `on_load` called `load_state_slot` with no link check. -/
 theorem bug_window_load_while_linked :
     Reachable real (run real init tLinkWindow) ∧
     (run real init tLinkWindow).loads.map (·.1) = [true] :=
   ⟨run_reachable _ _ _ .init, by decide +kernel⟩
 
 /-- **Ctrl+L just before the link comes up.** The key is checked against
-    `app.netlink` in `handle_input` (phase 3); the link is established in
-    `service_link_setup` in phase 4 of the same iteration; the load runs in
-    phase 2 of the next, linked. Window: one loop iteration (at most a frame). -/
+    `app.netlink` in `handle_input`; the link is established in
+    `service_link_setup` later in the same iteration; a2e038f82 ran the load
+    in `process_pending_state` of the next, linked. Window: one loop
+    iteration (at most a frame). -/
 theorem bug_quick_load_races_link :
     Reachable real (run real init tLinkRace) ∧
     (run real init tLinkRace).loads.map (·.1) = [true] :=
   ⟨run_reachable _ _ _ .init, by decide +kernel⟩
 
 /-- **Two ROMs with the same file name share their save-state files.**
-    `state_file_path` (823-831) uses only `rom.extractFilename()`. B's Quick
-    Save replaces A's Quick slot; A's Quick Load is then refused
-    (`srkWrongRom`, serialize.nim 377) and A's state is gone. -/
+    a2e038f82's `state_file_path` used only the ROM's file name. B's Quick
+    Save replaces A's Quick slot; A's Quick Load is then refused (the header
+    names another cart) and A's state is gone. -/
 theorem bug_same_name_state_overwritten :
     Reachable real (run real init tSameName) ∧
     (run real init tSameName).foreign.length = 1 ∧
@@ -2529,8 +2768,9 @@ theorem bug_same_name_state_overwritten :
   ⟨run_reachable _ _ _ .init, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
 
 /-- **The Save States window keeps the previous game's slots after a ROM
-    switch.** `on_open` runs only on the window's open edge (widget 69-75);
-    `load_rom` does not call `mark_stale`. -/
+    switch.** `on_open` runs only on the window's open edge
+    (`render_save_states_widget`); a2e038f82's `load_rom` did not call
+    `mark_stale`. -/
 theorem bug_window_shows_previous_games_slots :
     Reachable real (run real init tStalePre) ∧
     ((run real init tStalePre).app false).pc = .win ∧
@@ -2540,8 +2780,8 @@ theorem bug_window_shows_previous_games_slots :
   ⟨run_reachable _ _ _ .init, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
 
 /-- **... and its Delete deletes a slot the grid does not show.** Delete is
-    enabled from the stale `used` flag (widget 180) and acts on the current
-    game's file: A's slot 2 is deleted while the grid showed C's. -/
+    enabled from the stale `used` flag and acts on the current game's file:
+    A's slot 2 is deleted while the grid showed C's. -/
 theorem bug_window_delete_hidden_slot :
     Reachable real (run real init tStale) ∧
     (run real init tStale).blind = [stPath real romA 1] ∧
@@ -2549,9 +2789,9 @@ theorem bug_window_delete_hidden_slot :
     ((run real init tStale).st (stPath real romC 1)).isSome = true :=
   ⟨run_reachable _ _ _ .init, by decide +kernel, by decide +kernel, by decide +kernel⟩
 
-/-- **A GBA battery write that fails kills the app.** `write_save`
-    (storage.nim 93-95) is not in a try; the IOError leaves
-    `run_until_frame` and `main()`. The game's progress is lost. -/
+/-- **A GBA battery write that fails kills the app.** a2e038f82's GBA
+    `write_save` did not catch the write error, which left `run_until_frame`
+    and `main`. The game's progress is lost. -/
 theorem bug_gba_save_error_crashes :
     Reachable real (run real init (tGbaCrash romA)) ∧
     ((run real init (tGbaCrash romA)).app false).pc = .dead ∧
@@ -2559,13 +2799,13 @@ theorem bug_gba_save_error_crashes :
     (run real init (tGbaCrash romA)).sav (savPath romA) = none :=
   ⟨run_reachable _ _ _ .init, by decide +kernel, by decide +kernel, by decide +kernel⟩
 
-/-- The same failure on a GB cart is caught (`mbc_save` 3243-3246). -/
+/-- The same failure on a GB cart was caught (`mbc_save`). -/
 theorem gb_save_error_survives :
     ((run real init (tGbaCrash romG)).app false).pc = .pend ∧
     (run real init (tGbaCrash romG)).crashes = 0 := by decide +kernel
 
 /-- **GBA battery RAM written in the last frame is not flushed at quit (or at a
-    ROM switch).** `flush_gb_save` (477-481) covers GB only. -/
+    ROM switch).** a2e038f82's flush covered GB only. -/
 theorem bug_gba_quit_drops_battery :
     Reachable real (run real init (tQuit romA)) ∧
     ((run real init (tQuit romA)).app false).pc = .exited ∧
@@ -2576,8 +2816,8 @@ theorem bug_gba_quit_drops_battery :
 theorem gb_quit_flushes :
     (run real init (tQuit romG)).sav (savPath romG) = some ⟨400, 2, true⟩ := by decide +kernel
 
-/-- **A truncated `.sav` replaces the good one and is accepted.** `writeFile`
-    truncates first; power lost mid-write leaves a short file, and
+/-- **A truncated `.sav` replaces the good one and is accepted.** a2e038f82
+    truncated the file first; power lost mid-write leaves a short file, and
     `new_storage` / `mbc_load` read whatever length is there. -/
 theorem bug_truncated_sav_accepted :
     Reachable real (run real init tPower) ∧
@@ -2586,9 +2826,9 @@ theorem bug_truncated_sav_accepted :
   ⟨run_reachable _ _ _ .init, by decide +kernel, by decide +kernel⟩
 
 /-- **A failed Quick Save destroys the previous state, silently.** The
-    truncated file is refused on load (`srkTruncated`), but the good one it
-    replaced is gone; the failed save itself shows nothing
-    (`process_pending_state` 931 discards the result). -/
+    truncated file is refused on load (cut short), but the good one it
+    replaced is gone; the failed save itself showed nothing (a2e038f82's
+    `process_pending_state` discarded the result). -/
 theorem bug_failed_quick_save_destroys_previous :
     Reachable real (run real init tStateCut) ∧
     ((run real init tStateCut).st (stPath real romA 0)).map (·.whole) = some false ∧
@@ -2597,9 +2837,9 @@ theorem bug_failed_quick_save_destroys_previous :
     (run real init tStateCut).loads = [] :=
   ⟨run_reachable _ _ _ .init, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
 
-/-- **A one-off command-line BIOS flag becomes permanent.** `main` writes the
-    flags into the loaded config (2164-2175) and `load_rom` saves it (761). The
-    next plain launch runs with it. -/
+/-- **A one-off command-line BIOS flag becomes permanent.** a2e038f82's
+    `main` wrote the flags into the loaded config and `load_rom` saved it.
+    The next plain launch runs with it. -/
 theorem bug_cli_flag_persisted :
     Reachable real (run real init tCli) ∧
     (run real init tCli).cfgDisk = some ⟨true, 0⟩ ∧
@@ -2625,14 +2865,14 @@ theorem bug_two_windows_lost_update :
   ⟨run_reachable _ _ _ .init, by decide +kernel, by decide +kernel, by decide +kernel⟩
 
 /-- **Two windows: a setting changed in one is reverted by the other's next
-    ROM load** (`save_config` writes the whole object, 761). -/
+    ROM load** (a2e038f82's `save_config` wrote the whole object). -/
 theorem bug_two_windows_config_lost :
     Reachable real (run real init tTwoCfg) ∧
     (run real init tTwoCfg).cfgDisk = some ⟨false, 0⟩ ∧ (run real init tTwoCfg).userVol = 7 :=
   ⟨run_reachable _ _ _ .init, by decide +kernel, by decide +kernel⟩
 
 /-- **Same name, different extension, same folder: one `.sav`.**
-    `Tetris.gb` and `Tetris.gbc` both use `Tetris.sav` (gb mbc.nim 156): each
+    `Tetris.gb` and `Tetris.gbc` both use `Tetris.sav` (`load_cartridge`): each
     boots on the other's battery and writes over it. (Not fixed below: every
     emulator uses this convention; see the report.) -/
 theorem bug_same_basename_shares_sav :
@@ -2642,11 +2882,12 @@ theorem bug_same_basename_shares_sav :
   ⟨run_reachable _ _ _ .init, by decide +kernel, by decide +kernel⟩
 
 /-- **A Quick Save queued just before the peer drops is written from inside a
-    frame.** `step_frame` raises NetLinkError mid-frame (a reset connection,
-    EOF, or a 30 s stall); main tears the link down (2462-2464) and goes on to
-    `process_pending_state`, whose comment (2521) promises a frame boundary.
-    The GBA state format assumes one (gba savestate.nim 3). Window: the key
-    press in the iteration before the failing frame. -/
+    frame.** a2e038f82's `step_frame` raised NetLinkError mid-frame (a reset
+    connection, EOF, or a 30 s stall); `main` tore the link down and went on
+    to `process_pending_state`, which assumes a frame boundary. The GBA state
+    format assumes one (DMA arbitration is idle at frame boundaries and not
+    serialized). Window: the key press in the iteration before the failing
+    frame. -/
 theorem bug_state_saved_mid_frame :
     Reachable real (run real init tMid) ∧ (run real init tMid).midSaves = 1 :=
   ⟨run_reachable _ _ _ .init, by decide +kernel⟩
@@ -2765,5 +3006,72 @@ theorem regress_open_after_quit :
   decide +kernel
 
 theorem regress_mid : (run fixed init tMid).midSaves = 0 := by decide +kernel
+
+/-! # The Rust at 7d69f19a -/
+
+/-- Window 0 runs Pokemon, linked over the network. -/
+def tLinked : List Ev :=
+  [.launch false false (some romA)] ++
+  iter false (F) [] [.mLink false] [] ++
+  iter false (F) [] [] [] (.linkUp false)
+
+/-- The linked frame parks on the peer (8 ms with no answer: the friend paused,
+    a slow link); the user opens Save States and saves to slot 1. -/
+def tWinPark : List Ev :=
+  tLinked ++
+  [.linkPark false, .pend false .ok, .inputDone false, .linkIdle false, .present false,
+   .mStates false, .mDone false, .wSave false 1 .ok]
+
+/-- **A slot saved from the Save States window while the linked frame is
+    parked is written from inside the frame.** `step_frame_for` hands back
+    after `LINK_FRAME_BUDGET_MS` with the core inside its frame
+    (`link_mid_frame`); `process_pending_state` waits for the boundary, but
+    the window's `on_save` (main.rs, `impl SaveStatesHost for App`) calls
+    `save_state_slot` with no such check: its comment takes `render_imgui`
+    to run at a frame boundary, which a parked frame is not. The GBA state
+    format assumes a boundary (DMA arbitration is not serialized); the slot
+    may hang or glitch when it is loaded. -/
+theorem bug_window_save_while_parked :
+    Reachable fixed (run fixed init tWinPark) ∧
+    (run fixed init tWinPark).midSaves = 1 ∧
+    ((run fixed init tWinPark).app false).linked = true ∧
+    ((run fixed init tWinPark).st (stPath fixed romA 1)).isSome = true :=
+  ⟨run_reachable _ _ _ .init, by decide +kernel, by decide +kernel, by decide +kernel⟩
+
+/-- With the gate (`parkGate`: Save refuses, or is greyed, while
+    `link_mid_frame`), the same clicks write nothing. -/
+theorem regress_park :
+    (run fixedPark init tWinPark).midSaves = 0 ∧
+    (run fixedPark init tWinPark).st (stPath fixedPark romA 1) = none := by decide +kernel
+
+/-- Ctrl+S while the linked frame is parked; the next iteration is parked too,
+    then the frame finishes. -/
+def tParkQuick : List Ev :=
+  tLinked ++
+  [.linkPark false, .pend false .ok, .keySave false, .inputDone false, .linkIdle false,
+   .noPresent false, .linkPark false, .pend false .ok, .inputDone false, .linkIdle false,
+   .noPresent false]
+
+/-- The Quick Save waits while the frame is parked, and lands at the
+    boundary. -/
+theorem parked_quick_save_waits :
+    ((run fixed init tParkQuick).app false).pendSave = true ∧
+    (run fixed init tParkQuick).st (stPath fixed romA 0) = none ∧
+    (run fixed init (tParkQuick ++ [F, .pend false .ok])).midSaves = 0 ∧
+    ((run fixed init (tParkQuick ++ [F, .pend false .ok])).st (stPath fixed romA 0)).isSome = true := by
+  decide +kernel
+
+/-- Ctrl+S, then a drop of another ROM in the same batch of input, while
+    linked. -/
+def tSwitch : List Ev :=
+  tLinked ++ [F, .pend false .ok, .keySave false, .drop false romC]
+
+/-- `load_rom` ends the link and writes the outgoing game's pending Quick Save
+    before the new game goes in. -/
+theorem switch_ends_link_and_saves :
+    ((run fixed init tSwitch).app false).linked = false ∧
+    ((run fixed init tSwitch).app false).cur = some romC ∧
+    ((run fixed init tSwitch).st (stPath fixed romA 0)).isSome = true := by
+  decide +kernel
 
 end DesktopState.SavePersistence
