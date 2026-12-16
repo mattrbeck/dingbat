@@ -1,5 +1,5 @@
 -- What this models, for tools/formal/anchors.mjs (which lists stale models):
--- @models web/index.js: adoptDriveAccount adoptGrantedToken armDriveRenewListener armDriveRenewOnGesture clearDriveToken driveCodeGrant driveEnrolled driveFetch driveLinked driveListMap driveRefreshSilently driveRegrantPopup driveRetryWait driveSessionGuard driveSessionResumed driveTokenSub driveUploadFile driveWantsUpgrade ensureDriveSignedIn flushSync flushSyncInner gdriveAcquireToken gdriveConnect gdriveFetchEmail gdriveSignOut hasUserActivation loadGisScript localSyncFiles markDelete markGameUpload markUpload parseDriveFileName pendingCount pullSync pullSyncInner readDriveLibrary readSyncBytes refreshSyncStatus rememberDriveEmail renewDriveToken resumeDriveOnBoot runExclusive runFullSync runPool saveSyncState scheduleFlush setSyncStatus startSyncTriggers syncActive syncPollTick writeDriveLibrary on:online on:offline on:visibilitychange driveBootSyncs driveExcluded fetchWithin
+-- @models web/index.js: adoptDriveAccount adoptGrantedToken armDriveRenewListener armDriveRenewOnGesture clearDriveToken driveCodeGrant driveEnrolled driveFetch driveLinked driveListMap driveRefreshSilently driveRegrantPopup driveRetryWait driveSessionGuard driveSessionResumed driveTokenSub driveUploadFile driveWantsUpgrade ensureDriveSignedIn flushSync flushSyncInner gdriveAcquireToken gdriveConnect gdriveFetchEmail gdriveSignOut hasUserActivation loadGisScript localSyncFiles markDelete markGameUpload markUpload parseDriveFileName pendingCount pullSync pullSyncInner readDriveLibrary readSyncBytes refreshSyncStatus rememberDriveEmail renewDriveToken resumeDriveOnBoot runExclusive runFullSync runPool saveSyncState scheduleFlush setSyncStatus startSyncTriggers syncActive syncPollTick writeDriveLibrary on:online on:offline on:visibilitychange driveBootSyncs fetchWithin ndsGameLoaded unloadGame
 
 /-
 # Google Drive sync: the upload queue and the session (web/index.js)
@@ -45,10 +45,9 @@ names, not line numbers. What changed in the code the model covers:
   (`preludeFail`, `libFail`, `pullFail`, a failed `fetchEmail`); the boot
   takes a thrown tokeninfo as offline and keeps the token (`bootInfo true`).
 * DS games (42716410): `markUpload`, `markDelete`, `markGameUpload` and
-  `runFullSync` skip `driveExcluded` keys, `writeDriveLibrary` sends
-  `driveLibraryOf(lib)`. Modelled: keys 100 and up are a DS game's (`ds`);
-  `mark` and the Sync tap skip them; the pull's reconcile does not
-  (`bug_ds_files_reach_drive`).
+  `runFullSync` skipped `driveExcluded` keys, `writeDriveLibrary` sent
+  `driveLibraryOf(lib)`; the pull's reconcile did not skip them
+  (`bug_ds_files_reach_drive`). Gone since 2bd23963: the section below.
 * The ROM-name clash hold and the picture hold-back (27c92fa0): the flush
   leaves such a key queued and unsent (`itemHeld`); the pull may now set
   `queuedMissing` for a picture already queued, so `pullOk (some i)` with
@@ -57,6 +56,37 @@ names, not line numbers. What changed in the code the model covers:
   `pullSync`'s `finally` settles `firstListing` / `firstPullDone` for
   `holdForBootPull`, and `on:online` gained two listeners (the update check,
   the core's retry): none of them touches the queue, the lamp or a token.
+
+Caught up to 2bd23963 (2026-12-16, "DS games sync to Drive"):
+* `driveExcluded` and `driveLibraryOf` are gone: `markUpload`, `markDelete`,
+  `markGameUpload`, `runFullSync` and `writeDriveLibrary` take every game's
+  keys. `mark` and the Sync tap queue every key, and `no_lost_upload` /
+  `quiet_means_synced` speak of every key again (the `ds i = false` premise
+  is gone); `bug_ds_files_reach_drive` is `regress_ds_files_reach_drive`.
+* The flush's upload pass sends a DS game's ROM (`bigRom`: kind "rom" of a
+  DS game; here keys 100 and up, `dsRom`) after every other queued key, one
+  at a time, and skips it, still queued, while a DS game is loaded
+  (`ndsGameLoaded()`, the field `dsLoaded`): `order` puts them last in the
+  snapshot, and `nextItem` passes a DS ROM by while `dsLoaded`, in the
+  segment that starts the item (the pool's worker asks before calling
+  `uploadOne`). `unloadGame` of a DS game schedules a flush when anything is
+  pending (`dsUnload`). Proved: `ds_rom_never_dropped` (a held ROM stays
+  queued until its own upload lands: `no_lost_upload`),
+  `nextItem_no_ds_start` (no DS ROM upload starts while a DS game is
+  loaded), `dsUnload_arms_flush`; traces `ds_rom_last`,
+  `ds_rom_held_while_ds_runs`, `ds_rom_up_after_close`. A DS game loaded
+  after its item started does not stop it (the JS asks once, at the start).
+  A flush that passes a DS ROM by still ends at "done" (the check, then
+  idle) with the ROM queued, until the poll's next flush after the DS game
+  closes or `dsUnload`'s: no property here reads a quiet lamp as an empty
+  queue (`quiet_means_synced` takes the empty queue as its premise).
+* `readSyncBytes` returns a stored ROM's Uint8Array without copying it: file
+  contents are not modelled.
+* `pullSyncInner`'s save write keeps an unsynced local save aside first
+  (`keepOldSave`): an IndexedDB write of `oldsave:<game>` and a
+  `markUpload` of it, before the write segment: here a `write` and a `mark`
+  of that key, events the model lets run at any time (the pull itself is
+  opaque). What the keep buys is `DriveLibrary.Keep`'s.
 
 ## `Queue`: the dirty queue, the flusher, the lamp (one account, linked)
 
@@ -192,8 +222,7 @@ be confirmed is refused.
   and is not modelled separately; the trace `regress_refresh_of_refused_signin`
   uses `arm` for the refresh it can start.
 * Queue: `markUpload`'s `driveEnrolled()`/`parseDriveFileName` guards are
-  taken as passing (only syncable keys of an enrolled device are modelled);
-  its `driveExcluded` guard is modelled (`ds`).
+  taken as passing (only syncable keys of an enrolled device are modelled).
   `markDelete`/`markGameUpload` are not modelled. `markGameUpload` (also
   called by `settleRomClashes` for a game it moved aside) pushes without
   scheduling a flush; those keys wait for the next trigger (the 3-minute
@@ -241,10 +270,13 @@ Proved (every reachable state):
   upload succeeds; a failure leaves the queue untouched.
 * `Queue.no_lost_upload` / `quiet_means_synced`: a key whose Drive copy is
   stale is always queued (or its markUpload is pending); drained means synced.
-  Both now for keys that are not a DS game's (`ds i = false`): those are
-  meant never to go to Drive at all.
-* `Queue.mark_ds_not_queued`, `tap_ds_not_queued`: a save and a Sync tap
-  never queue a DS game's key.
+  For every key, a DS game's included (from 42716410 to 2bd23963 they
+  excepted a DS game's keys, then meant never to reach Drive).
+* `Queue.ds_rom_never_dropped`, `nextItem_no_ds_start`,
+  `dsUnload_arms_flush` (2bd23963): a DS ROM held back while a DS game runs
+  stays queued, no DS ROM upload starts while a DS game is loaded, and
+  closing one arms a flush when anything is pending; traces `ds_rom_last`,
+  `ds_rom_held_while_ds_runs`, `ds_rom_up_after_close`.
 * `Queue.boot_ring_ends_with_pull`, `boot_ring_down_without_token`,
   `boot_ring_ends_with_renewal` (traces).
 * `Queue.lamp_quiet_after_boot` (2026-12-16): with no job queued or running,
@@ -269,7 +301,9 @@ Proved (every reachable state):
   whose refresh token is not the loaded account's is offered the consent
   screen, as one with none is.
 
-The findings' traces, fixed: `Queue.regress_boot_ring_outlives_token`
+The findings' traces, fixed: `Queue.regress_ds_files_reach_drive`
+(2bd23963: DS games sync, so a DS save is queued when written and reaches
+Drive), `Queue.regress_boot_ring_outlives_token`
 (2026-12-16: a token lost while the boot's tokeninfo was out left the ring
 turning over nothing), `Queue.regress_redirty_kept`,
 `Session.regress_renewal_after_signout`, `regress_signed_out_quiet`,
@@ -285,9 +319,6 @@ Still refuted (not fixed here):
 * `Queue.bug_spinner_without_work`, `bug_spinner_after_renewal`: "Syncing"
   spins, with the Sync now button disabled, while nothing is in flight (a
   device with no refresh token, or the broker down).
-* `Queue.bug_ds_files_reach_drive` (new, 2026-12-15): the pull's reconcile
-  queues a DS game's ROM, save, states and picture, and the flush uploads
-  them; another device's pull then writes that save over its own.
 * `Session.bug_one_popup_two_strikes`: two renewals share one popup and one
   refusal costs two of the three strikes (popup flow only).
 -/
@@ -342,9 +373,17 @@ inductive Boot where
   | arm (syncs : Bool)
   deriving DecidableEq, Repr
 
-/-- Keys 100 and up name a DS game's files: `driveExcluded` is true of them,
-and by the design no file of a DS game ever goes to Drive. -/
-def ds (i : Nat) : Bool := decide (100 ≤ i)
+/-- Keys 100 and up are DS games' ROMs (the flush's `bigRom`: kind "rom" of
+a DS game, up to 512 MB). Every other key, a DS game's save, states and
+picture included, is a key like any other. -/
+def dsRom (i : Nat) : Bool := decide (100 ≤ i)
+
+/-- The flush's order (2bd23963): `queued.filter((n) => !bigRom(n))` through
+the pool first, then `queued.filter(bigRom)`, one at a time. -/
+def order (q : List Nat) : List Nat := q.filter (fun i => !dsRom i) ++ q.filter dsRom
+
+theorem order_perm (q : List Nat) : (order q).Perm q :=
+  List.perm_append_comm.trans (List.filter_append_perm dsRom q)
 
 /-- `runFullSync` (4598) after its `syncActive()` check. -/
 inductive Rfs where
@@ -379,13 +418,14 @@ structure St where
   setSyncStatus since). Not a JS variable: it names the one "syncing" the
   code sets with no job or queue behind it. -/
   ring       : Bool
+  dsLoaded   : Bool          -- ndsGameLoaded(): a DS game is loaded (2bd23963)
 
 def init : St :=
   { tok := true, fails := 0, ver := fun _ => 0, drive := fun _ => 0, marks := [],
     queueUp := [], remarked := [], libPending := false, busy := false,
     status := .idle, doneArmed := false, debounce := false, cap := false,
     chain := [], pullQueued := false, pullCalls := [], rfs := [], held := [],
-    booted := false, boot := none, ring := false }
+    booted := false, boot := none, ring := false, dsLoaded := false }
 
 inductive Ev where
   /-- a save/state/frame write commits (persistSave 7524, saveToSlot 8069) -/
@@ -445,6 +485,11 @@ inductive Ev where
   /-- its `await armDriveRenewOnGesture()` resolves, or (a live token) its
   pull's `.then` runs: either way `ringDown` -/
   | bootArmed
+  /-- `loadRom` boots a DS game (`ndsGameLoaded()` true from here) -/
+  | dsLoad
+  /-- `unloadGame` lets a DS game go: `if (pendingCount()) scheduleFlush()`,
+  for a ROM held back while it ran (2bd23963) -/
+  | dsUnload
   deriving DecidableEq, Repr
 
 def pending (s : St) : Nat := s.queueUp.length
@@ -491,14 +536,18 @@ def finish (s : St) (after : Option Bool) : St :=
 /-- `catch (e) { syncBusy = false; await saveSyncState(); ... }` (4031-4039) -/
 def catchFail (s : St) (after : Option Bool) : St := setHead { s with busy := false } (.flush .failSave after)
 
-/-- next iteration of `for (let name of syncState.queueUp.slice())`, or the library write.
+/-- next item of the flush's snapshot (`order`), or the library write.
 Starting an item forgets that it was re-dirtied (`syncRemarked.delete(name)`,
-just before `readSyncBytes`). -/
+just before `readSyncBytes`). A DS ROM's turn while a DS game is loaded
+(`if (!ndsGameLoaded()) await uploadOne(name)`, 2bd23963) passes it by:
+not read, not sent, still queued. -/
 def nextItem (s : St) (rest : List Nat) (after : Option Bool) : St :=
   match rest with
   | [] => setHead s (.flush .libWrite after)
-  | n :: r => setHead { s with remarked := s.remarked.filter (· != n) }
-                (.flush (.read n r none) after)
+  | n :: r =>
+      if dsRom n && s.dsLoaded then nextItem s r after
+      else setHead { s with remarked := s.remarked.filter (· != n) }
+             (.flush (.read n r none) after)
 
 /-- `if (!syncRemarked.has(name)) syncState.queueUp = syncState.queueUp.filter(...)`:
 not if the name was re-dirtied while it was in flight. -/
@@ -508,11 +557,9 @@ def dropItem (s : St) (n : Nat) : St :=
 def step (s : St) : Ev → St
   | .write i => { s with ver := upd s.ver i (s.ver i + 1), marks := s.marks ++ [i],
                          held := if i ∈ s.held then s.held else s.held ++ [i] }
-  -- markUpload: `driveExcluded(name)` returns at once for a DS game's key
+  -- markUpload (every game's key since 2bd23963)
   | .mark i =>
-      if i ∈ s.marks then
-        (if ds i then { s with marks := s.marks.erase i }
-         else markUpload { s with marks := s.marks.erase i } i)
+      if i ∈ s.marks then markUpload { s with marks := s.marks.erase i } i
       else s
   | .debounce => if s.debounce then flushSync s none else s
   | .cap => if s.cap then flushSync s none else s
@@ -530,9 +577,8 @@ def step (s : St) : Ev → St
       match s.rfs[k]? with
       | some .listing =>
           -- `for (let n of names) if (!queueUp.includes(n)) queueUp.push(n); await saveSyncState()`
-          -- `.filter((n) => !driveExcluded(n))`
           { s with rfs := s.rfs.set k .saving,
-                   queueUp := s.queueUp ++ s.held.filter (fun n => !(n ∈ s.queueUp) && !ds n) }
+                   queueUp := s.queueUp ++ s.held.filter (fun n => !(n ∈ s.queueUp)) }
       | some .saving => flushSync { s with rfs := s.rfs.eraseIdx k } (some false)
       | none => s
   | .tokArrive pa =>
@@ -567,7 +613,7 @@ def step (s : St) : Ev → St
       | _ => s
   | .preludeOk =>
       match s.chain with
-      | .flush .prelude after :: _ => nextItem s s.queueUp after
+      | .flush .prelude after :: _ => nextItem s (order s.queueUp) after
       | _ => s
   | .preludeFail clr =>
       match s.chain with
@@ -625,9 +671,9 @@ def step (s : St) : Ev → St
       match s.chain with
       | .pull true _ :: _ =>
           let s1 := { s with busy := false, libPending := lib }
-          -- `push`: the reconcile pass queues a local key the listing lacks,
-          -- with no driveExcluded test; or (since 27c92fa0) `queuedMissing` for
-          -- a picture already queued. Either way `scheduleFlush()`.
+          -- `push`: the reconcile pass queues a local key the listing lacks;
+          -- or (since 27c92fa0) `queuedMissing` for a picture already queued.
+          -- Either way `scheduleFlush()`.
           match push with
           | some i =>
               if i ∈ s1.queueUp then popHead (scheduleFlush (refresh s1))
@@ -666,6 +712,13 @@ def step (s : St) : Ev → St
       | .pull true _ :: _ =>
           popHead (setStatus { s with busy := false, tok := if clr then false else s.tok } .offline)
       | _ => s
+  | .dsLoad => { s with dsLoaded := true }
+  -- unloadGame, a DS game's branch: `if (pendingCount()) scheduleFlush()`
+  | .dsUnload =>
+      if s.dsLoaded then
+        (if pending s > 0 then scheduleFlush { s with dsLoaded := false }
+         else { s with dsLoaded := false })
+      else s
 
 inductive Reachable : St → Prop
   | init : Reachable init
@@ -729,38 +782,50 @@ theorem bug_spinner_after_renewal :
     s.pullCalls = [] ∧ s.rfs = [] ∧ s.queueUp = [0] := by
   decide
 
-/-! ### A DS game's files (since the DS beta's `driveExcluded`)
+/-! ### DS games (2bd23963: they sync as any game)
 
-`markUpload`, `markDelete`, `markGameUpload` and the Sync tap's
-`runFullSync` leave a DS game's keys out (`driveExcluded`), and
-`driveLibraryOf` keeps its entries out of the library Drive gets. The pull's
-"reconcile upward" pass (pullSyncInner, after the download pass) does not:
-it queues every key `localSyncFiles()` lists that the listing lacks, DS or
-not, and sets `queuedMissing`, so the flush that follows uploads it. -/
+From 42716410 `markUpload`, `markDelete`, `markGameUpload` and the Sync tap's
+`runFullSync` left a DS game's keys out (`driveExcluded`); the pull's
+"reconcile upward" pass did not, so the flush uploaded them anyway
+(`bug_ds_files_reach_drive`, 2026-12-15). Now every key is queued as it is
+written, and the flush holds back only a DS ROM, while a DS game runs. -/
 
-theorem mark_ds_not_queued (s : St) (i : Nat) (hd : ds i = true) (hq : i ∉ s.queueUp) :
-    i ∉ (step s (.mark i)).queueUp := by
-  simp only [step]; split
-  · simp [hd, hq]
-  · exact hq
-
-theorem tap_ds_not_queued (s : St) (k i : Nat) (hd : ds i = true) (hq : i ∉ s.queueUp) :
-    i ∉ (step s (.rfsStep k)).queueUp := by
-  simp only [step]; split
-  · simp [hq, hd]
-  · simp only [flushSync]; exact hq
-  · exact hq
-
-/-- A DS game's save (key 100) is written and marked: not queued. A pull's
-reconcile then queues it (Drive lacks it) and schedules the flush, which
-uploads it. -/
+/-- A DS game's save (key 1: no key is set apart any more) is written and
+marked: queued; the poll's flush sends it. Was `bug_ds_files_reach_drive`:
+the mark left key 100 (then a DS save) unqueued, and the pull's reconcile
+queued and uploaded it all the same. -/
 def dsTrace : List Ev :=
-  [.write 100, .mark 100, .poll, .jobStart, .pullOk (some 100) false,
-   .debounce, .jobStart, .preludeOk, .readSnap, .readResume, .upOk, .libOk, .saveDone]
+  [.write 1, .mark 1, .poll, .jobStart, .preludeOk, .readSnap, .readResume, .upOk,
+   .libOk, .saveDone]
 
-theorem bug_ds_files_reach_drive :
-    ds 100 = true ∧ (run init [.write 100, .mark 100]).queueUp = [] ∧
-    (run init dsTrace).drive 100 = 1 := by
+theorem regress_ds_files_reach_drive :
+    (run init [.write 1, .mark 1]).queueUp = [1] ∧
+    (run init dsTrace).drive 1 = 1 ∧ (run init dsTrace).queueUp = [] := by
+  decide
+
+/-- A DS ROM queued before a save goes after it: the snapshot sends every
+other key first. -/
+theorem ds_rom_last :
+    let s := run init [.write 100, .mark 100, .write 1, .mark 1, .debounce, .jobStart, .preludeOk]
+    s.queueUp = [100, 1] ∧ s.chain = [.flush (.read 1 [100] none) none] := by
+  decide
+
+/-- With a DS game loaded, the flush sends the save and passes the DS ROM
+by: it stays queued, unsent. -/
+def romHeldTrace : List Ev :=
+  [.write 100, .mark 100, .write 1, .mark 1, .dsLoad, .debounce, .jobStart, .preludeOk,
+   .readSnap, .readResume, .upOk, .libOk, .saveDone]
+
+theorem ds_rom_held_while_ds_runs :
+    let s := run init romHeldTrace
+    s.drive 1 = 1 ∧ s.drive 100 = 0 ∧ s.queueUp = [100] ∧ s.chain = [] ∧ s.dsLoaded = true := by
+  decide
+
+/-- The DS game closes: `unloadGame` arms a flush, which sends the ROM. -/
+theorem ds_rom_up_after_close :
+    let s := run (run init romHeldTrace)
+      [.dsUnload, .debounce, .jobStart, .preludeOk, .readSnap, .readResume, .upOk, .libOk, .saveDone]
+    s.drive 100 = 1 ∧ s.queueUp = [] ∧ s.chain = [] := by
   decide
 
 /-! ### The boot's ring (eccf3b10, `driveBootSyncs`)
@@ -962,6 +1027,9 @@ theorem refresh_fields (s : St) :
     (refresh s).booted = s.booted := by
   unfold refresh setStatus; split <;> (try split) <;> (try split) <;> simp
 
+theorem refresh_dsLoaded (s : St) : (refresh s).dsLoaded = s.dsLoaded := by
+  unfold refresh setStatus; split <;> (try split) <;> (try split) <;> simp
+
 theorem refresh_syncing (s : St) : (refresh s).status = .syncing → s.busy = true ∨ s.queueUp ≠ [] := by
   unfold refresh setStatus pending
   split
@@ -1105,18 +1173,20 @@ theorem inv_nextItem {s : St} (rest : List Nat) (after : Option Bool)
     (h4 : s.queueUp.Nodup) (h5 : s.held.Nodup)
     (hr : ∀ x ∈ rest, x ∈ s.queueUp) (hrn : rest.Nodup)
     (h7 : s.ring = true → s.status = .syncing) : Inv (nextItem s rest after) := by
-  cases rest with
+  induction rest with
   | nil =>
     exact inv_setHead _ h1 (by simp [hb, headRunning]) (fun _ => Or.inr (Or.inl hb)) h4 h5
       (by intro n r hf; simp [flightName] at hf) h7
-  | cons n r =>
+  | cons n r ih =>
+    simp only [List.nodup_cons] at hrn
     simp only [nextItem]
+    split
+    · exact ih (fun x hx => hr x (by simp [hx])) hrn.2
     refine inv_setHead (s := { s with remarked := _ }) _ h1 (by simp [hb, headRunning])
       (fun _ => Or.inr (Or.inl hb)) h4 h5 ?_ h7
     intro n' r' hf
     simp [flightName] at hf
     rcases hf with ⟨rfl, rfl⟩
-    simp only [List.nodup_cons] at hrn
     exact ⟨hr _ (by simp), hrn.1, fun x hx => hr x (by simp [hx]), hrn.2⟩
 
 theorem dropItem_fields (s : St) (n : Nat) :
@@ -1211,9 +1281,7 @@ theorem inv_step (s : St) (e : Ev) (hI : Inv s) : Inv (step s e) := by
       intro a ha b hb; simp at hb; subst hb; intro heq; subst heq; exact hi ha
   | mark i =>
     simp only [step]; split
-    · split
-      · exact inv_same hI rfl rfl rfl rfl rfl rfl
-      · exact inv_markUpload (inv_same (s' := { s with marks := s.marks.erase i }) hI rfl rfl rfl rfl rfl rfl) i
+    · exact inv_markUpload (inv_same (s' := { s with marks := s.marks.erase i }) hI rfl rfl rfl rfl rfl rfl) i
     · exact hI
   | debounce => simp only [step]; split
                 · exact inv_flushSync hI _
@@ -1244,7 +1312,7 @@ theorem inv_step (s : St) (e : Ev) (hI : Inv s) : Inv (step s e) := by
     simp only [step]; split
     · apply inv_pushMany hI
       · exact h5.filter _
-      · intro x hx; simp at hx; exact hx.2.1
+      · intro x hx; simp at hx; exact hx.2
     · exact inv_flushSync (inv_same (s' := { s with rfs := s.rfs.eraseIdx k }) hI rfl rfl rfl rfl rfl rfl) _
     · exact hI
   | tokArrive pa => simp only [step]; split
@@ -1316,7 +1384,8 @@ theorem inv_step (s : St) (e : Ev) (hI : Inv s) : Inv (step s e) := by
     simp only [step]; split
     · rename_i after rest hc
       have hb : s.busy = true := by rw [h2, hc]; rfl
-      exact inv_nextItem _ _ h1 hb h4 h5 (fun _ hx => hx) h4 h7
+      exact inv_nextItem _ _ h1 hb h4 h5 (fun _ hx => (order_perm s.queueUp).mem_iff.mp hx)
+        ((order_perm s.queueUp).nodup_iff.mpr h4) h7
     · exact hI
   | preludeFail clr =>
     simp only [step]; split
@@ -1438,6 +1507,13 @@ theorem inv_step (s : St) (e : Ev) (hI : Inv s) : Inv (step s e) := by
           fun hr => by simp [setStatus] at hr⟩
       · exact inv_same hI rfl rfl rfl rfl rfl rfl
     · exact hI
+  | dsLoad => exact inv_same hI rfl rfl rfl rfl rfl rfl
+  | dsUnload =>
+    simp only [step]; split
+    · split
+      · exact inv_scheduleFlush (inv_same hI rfl rfl rfl rfl rfl rfl)
+      · exact inv_same hI rfl rfl rfl rfl rfl rfl
+    · exact hI
 
 theorem reachable_inv {s : St} (h : Reachable s) : Inv s := by
   induction h with
@@ -1536,9 +1612,12 @@ theorem rl_setHead {s : St} (hR : RingLive s) (j : Job) (hj : headStarted [j] = 
 
 theorem rl_nextItem {s : St} (hR : RingLive s) (r : List Nat) (a : Option Bool) :
     RingLive (nextItem s r a) := by
-  unfold nextItem; split
-  · exact rl_setHead hR _ rfl
-  · exact rl_setHead (s := { s with remarked := _ }) hR _ rfl
+  induction r with
+  | nil => exact rl_setHead hR _ rfl
+  | cons n t ih =>
+    simp only [nextItem]; split
+    · exact ih
+    · exact rl_setHead (s := { s with remarked := _ }) hR _ rfl
 
 theorem rl_dropItem {s : St} (hR : RingLive s) (n : Nat) : RingLive (dropItem s n) := by
   unfold dropItem; split
@@ -1566,11 +1645,9 @@ theorem ringLive_step (s : St) (e : Ev) (hI : Inv s) (hR : RingLive s) : RingLiv
   | write i => exact rl_keep hR rfl rfl id id
   | mark i =>
     simp only [step]; split
-    · split
-      · exact rl_keep hR rfl rfl id id
-      · apply rl_off; simp only [markUpload, scheduleFlush]; split
-        · apply refresh_ring; exact rs
-        · apply refresh_ring; exact rs
+    · apply rl_off; simp only [markUpload, scheduleFlush]; split
+      · apply refresh_ring; exact rs
+      · apply refresh_ring; exact rs
     · exact hR
   | debounce => simp only [step]; split
                 · exact rl_flushSync hR _
@@ -1753,6 +1830,13 @@ theorem ringLive_step (s : St) (e : Ev) (hI : Inv s) (hR : RingLive s) : RingLiv
           simp [headStarted, ← hI.busyRun, hbz]
         · exact h'
     · exact hR
+  | dsLoad => exact rl_keep hR rfl rfl id id
+  | dsUnload =>
+    simp only [step]; split
+    · split
+      · apply rl_off; simp only [scheduleFlush]; apply refresh_ring; exact rs
+      · exact rl_keep hR rfl rfl id id
+    · exact hR
 
 theorem reachable_ringLive {s : St} (h : Reachable s) : RingLive s := by
   induction h with
@@ -1820,9 +1904,9 @@ or has its markUpload still to run, in every reachable state. -/
 
 structure FixInv (s : St) : Prop where
   le : ∀ i, s.drive i ≤ s.ver i
-  good : ∀ i, ds i = false → s.drive i ≠ s.ver i → i ∈ s.queueUp ∨ i ∈ s.marks
+  good : ∀ i, s.drive i ≠ s.ver i → i ∈ s.queueUp ∨ i ∈ s.marks
   fv : ∀ n v, flightVer s.chain = some (n, v) →
-    v ≤ s.ver n ∧ (ds n = false → (v = s.ver n ∨ n ∈ s.marks ∨ n ∈ s.remarked))
+    v ≤ s.ver n ∧ (v = s.ver n ∨ n ∈ s.marks ∨ n ∈ s.remarked)
 
 theorem fixInv_init : FixInv init := by
   constructor <;> simp [init, flightVer]
@@ -1849,16 +1933,16 @@ theorem fix_congr {s s' : St} (h : FixInv s) (hd : s'.drive = s.drive) (hv : s'.
   obtain ⟨f1, f2, f3⟩ := h
   refine ⟨?_, ?_, ?_⟩
   · intro i; rw [hd, hv]; exact f1 i
-  · intro i hds hi; rw [hd, hv] at hi; rw [hm]
-    rcases f2 i hds hi with h | h
+  · intro i hi; rw [hd, hv] at hi; rw [hm]
+    rcases f2 i hi with h | h
     · exact Or.inl (hq i h)
     · exact Or.inr h
   · intro n v hfv
     obtain ⟨e1, e2⟩ := hf n v hfv
     obtain ⟨a, b⟩ := f3 n v e1
     rw [hv, hm]
-    refine ⟨a, fun hds => ?_⟩
-    rcases b hds with b | b | b
+    refine ⟨a, ?_⟩
+    rcases b with b | b | b
     · exact Or.inl b
     · exact Or.inr (Or.inl b)
     · exact Or.inr (Or.inr (e2 b))
@@ -1867,7 +1951,12 @@ theorem nextItem_fields (s : St) (r : List Nat) (a : Option Bool) :
     (nextItem s r a).drive = s.drive ∧ (nextItem s r a).ver = s.ver ∧
     (nextItem s r a).marks = s.marks ∧ (nextItem s r a).queueUp = s.queueUp ∧
     flightVer (nextItem s r a).chain = none := by
-  cases r <;> simp [nextItem, setHead, flightVer]
+  induction r with
+  | nil => simp [nextItem, setHead, flightVer]
+  | cons n t ih =>
+    simp only [nextItem]; split
+    · exact ih
+    · simp [setHead, flightVer]
 
 /-- a congruence for the steps that leave every tracked field alone and do not
 start a new in-flight version (they may append to the chain or pop it). -/
@@ -1932,14 +2021,14 @@ theorem fix_done_item {s : St} (hI : Inv s) (h : FixInv s) (n v : Nat) (r : List
     · simp only [upd]; split
       · subst_vars; exact hvle
       · exact f1 i
-  · intro i hds hi; rw [g1, g2, d5, d6] at hi; rw [g3, g4, d7]
+  · intro i hi; rw [g1, g2, d5, d6] at hi; rw [g3, g4, d7]
     dsimp only at hi
     by_cases hin : i = n
     · subst hin
       -- is it still queued?
       by_cases hrm : i ∈ s.remarked
       · left; simp [dropItem, hrm, hnq]
-      · rcases hvcase hds with hv | hv | hv
+      · rcases hvcase with hv | hv | hv
         · -- Drive (or nothing) holds exactly the current bytes... unless it was not uploaded
           rcases hd with ⟨rfl, hv0⟩ | rfl
           · -- untouched drive: the v = 0 read (no bytes); ver i = 0 ≥ drive i
@@ -1951,7 +2040,7 @@ theorem fix_done_item {s : St} (hI : Inv s) (h : FixInv s) (n v : Nat) (r : List
         rcases hd with ⟨rfl, -⟩ | rfl
         · exact hi
         · simpa [upd, hin] using hi
-      rcases f2 i hds hi' with h' | h'
+      rcases f2 i hi' with h' | h'
       · left; exact dropItem_keeps _ n i hin h'
       · exact Or.inr h'
   · intro n' v' hf; rw [g5] at hf; cases hf
@@ -1966,80 +2055,62 @@ theorem fix_step (s : St) (e : Ev) (hI : Inv s) (hF : FixInv s) : FixInv (step s
     · intro j; simp only [upd]; split
       · subst_vars; have := f1 j; omega
       · exact f1 j
-    · intro j hds hj
+    · intro j hj
       by_cases hji : j = i
       · subst hji; right; simp
       · simp only [upd, hji, ite_false] at hj
-        rcases f2 j hds hj with h | h
+        rcases f2 j hj with h | h
         · exact Or.inl h
         · right; simp [h]
     · intro n v hfv
       obtain ⟨a, b⟩ := f3 n v hfv
       simp only [upd]
       split
-      · subst_vars; refine ⟨by omega, fun _ => Or.inr (Or.inl (by simp))⟩
-      · refine ⟨a, fun hds => ?_⟩
-        rcases b hds with b | b | b
+      · subst_vars; refine ⟨by omega, Or.inr (Or.inl (by simp))⟩
+      · refine ⟨a, ?_⟩
+        rcases b with b | b | b
         · exact Or.inl b
         · exact Or.inr (Or.inl (by simp [b]))
         · exact Or.inr (Or.inr b)
   | mark i =>
     simp only [step]; split
-    · rename_i him
-      split
-      · -- a DS game's key: markUpload returns, only the mark is spent
-        rename_i hdi
-        refine ⟨f1, ?_, ?_⟩
-        · intro j hds hj
-          have hji : j ≠ i := by rintro rfl; simp [hds] at hdi
-          rcases f2 j hds hj with h | h
-          · exact Or.inl h
-          · right; exact (List.mem_erase_of_ne hji).2 h
-        · intro n v hfv
-          obtain ⟨a, b⟩ := f3 n v hfv
-          refine ⟨a, fun hds => ?_⟩
-          have hni : n ≠ i := by rintro rfl; simp [hds] at hdi
-          rcases b hds with b | b | b
-          · exact Or.inl b
-          · exact Or.inr (Or.inl ((List.mem_erase_of_ne hni).2 b))
-          · exact Or.inr (Or.inr b)
-      -- markUpload true {s with marks := s.marks.erase i} i, then scheduleFlush
+    · -- markUpload {s with marks := s.marks.erase i} i, then scheduleFlush
       unfold markUpload scheduleFlush
       apply fix_refresh
       split
       · rename_i hiq
         refine ⟨f1, ?_, ?_⟩
-        · intro j hds hj
-          rcases f2 j hds hj with h | h
+        · intro j hj
+          rcases f2 j hj with h | h
           · exact Or.inl h
           · by_cases hji : j = i
             · subst hji; exact Or.inl hiq
             · right; exact (List.mem_erase_of_ne hji).2 h
         · intro n v hfv
           obtain ⟨a, b⟩ := f3 n v hfv
-          refine ⟨a, fun hds => ?_⟩
+          refine ⟨a, ?_⟩
           by_cases hni : n = i
           · subst hni; exact Or.inr (Or.inr (by simp))
-          · rcases b hds with b | b | b
+          · rcases b with b | b | b
             · exact Or.inl b
             · exact Or.inr (Or.inl ((List.mem_erase_of_ne hni).2 b))
             · exact Or.inr (Or.inr (by simp [b]))
       · rename_i hiq
         refine ⟨f1, ?_, ?_⟩
-        · intro j hds hj
-          rcases f2 j hds hj with h | h
+        · intro j hj
+          rcases f2 j hj with h | h
           · exact Or.inl (by simp [h])
           · by_cases hji : j = i
             · subst hji; left; simp
             · right; exact (List.mem_erase_of_ne hji).2 h
         · intro n v hfv
           obtain ⟨a, b⟩ := f3 n v hfv
-          refine ⟨a, fun hds => ?_⟩
+          refine ⟨a, ?_⟩
           by_cases hni : n = i
           · subst hni
             obtain ⟨r', hfn⟩ := flightVer_name hfv
             exact absurd (hI.flight n r' hfn).1 hiq
-          · rcases b hds with b | b | b
+          · rcases b with b | b | b
             · exact Or.inl b
             · exact Or.inr (Or.inl ((List.mem_erase_of_ne hni).2 b))
             · exact Or.inr (Or.inr b)
@@ -2114,7 +2185,7 @@ theorem fix_step (s : St) (e : Ev) (hI : Inv s) (hF : FixInv s) : FixInv (step s
   | preludeOk =>
     simp only [step]; split
     · rename_i after rest hc
-      obtain ⟨g1, g2, g3, g4, g5⟩ := nextItem_fields s s.queueUp after
+      obtain ⟨g1, g2, g3, g4, g5⟩ := nextItem_fields s (order s.queueUp) after
       exact fix_congr hF g1 g2 g3 (by rw [g4]; exact fun _ hx => hx)
         (by intro n v hfv; rw [g5] at hfv; cases hfv)
     · exact hF
@@ -2131,7 +2202,7 @@ theorem fix_step (s : St) (e : Ev) (hI : Inv s) (hF : FixInv s) : FixInv (step s
       intro n' v' hfv
       simp [setHead, flightVer] at hfv
       obtain ⟨rfl, rfl⟩ := hfv
-      exact ⟨Nat.le_refl _, fun _ => Or.inl rfl⟩
+      exact ⟨Nat.le_refl _, Or.inl rfl⟩
     · exact hF
   | readResume =>
     simp only [step]; split
@@ -2247,6 +2318,13 @@ theorem fix_step (s : St) (e : Ev) (hI : Inv s) (hF : FixInv s) : FixInv (step s
       · exact fix_refresh (fix_same hF rfl rfl rfl rfl rfl rfl)
       · exact fix_same hF rfl rfl rfl rfl rfl rfl
     · exact hF
+  | dsLoad => exact fix_same hF rfl rfl rfl rfl rfl rfl
+  | dsUnload =>
+    simp only [step]; split
+    · split
+      · simp only [scheduleFlush]; exact fix_refresh (fix_same hF rfl rfl rfl rfl rfl rfl)
+      · exact fix_same hF rfl rfl rfl rfl rfl rfl
+    · exact hF
 
 theorem reachable_fixInv {s : St} (h : Reachable s) : FixInv s := by
   induction h with
@@ -2256,17 +2334,51 @@ theorem reachable_fixInv {s : St} (h : Reachable s) : FixInv s := by
 /-- **No re-dirtied name is dropped**: in every reachable state, a key whose
 Drive copy is not its current local bytes is queued for upload, or its
 markUpload is still to run. -/
-theorem no_lost_upload {s : St} (h : Reachable s) (i : Nat) (hds : ds i = false)
+theorem no_lost_upload {s : St} (h : Reachable s) (i : Nat)
     (hi : s.drive i ≠ s.ver i) : i ∈ s.queueUp ∨ i ∈ s.marks :=
-  (reachable_fixInv h).good i hds hi
+  (reachable_fixInv h).good i hi
 
 /-- ...and so once everything has drained, Drive holds every key's latest bytes. -/
 theorem quiet_means_synced {s : St} (h : Reachable s) (hq : s.queueUp = []) (hm : s.marks = []) :
-    ∀ i, ds i = false → s.drive i = s.ver i := by
-  intro i hds
+    ∀ i, s.drive i = s.ver i := by
+  intro i
   by_cases hi : s.drive i = s.ver i
   · exact hi
-  · rcases no_lost_upload h i hds hi with h' | h' <;> simp_all
+  · rcases no_lost_upload h i hi with h' | h' <;> simp_all
+
+/-! ### DS ROMs held back (2bd23963) -/
+
+/-- **A DS ROM held back is never dropped**: one whose Drive copy is not its
+bytes (never sent, here) stays queued through every flush that passes it by
+while a DS game runs, until its own upload lands. -/
+theorem ds_rom_never_dropped {s : St} (h : Reachable s) (i : Nat) (_hd : dsRom i = true)
+    (hi : s.drive i ≠ s.ver i) : i ∈ s.queueUp ∨ i ∈ s.marks :=
+  no_lost_upload h i hi
+
+/-- `unloadGame` of a DS game with anything pending arms the debounce flush. -/
+theorem dsUnload_arms_flush (s : St) (hl : s.dsLoaded = true) (hq : s.queueUp ≠ []) :
+    (step s .dsUnload).debounce = true ∧ (step s .dsUnload).cap = true ∧
+    (step s .dsUnload).dsLoaded = false := by
+  cases hq' : s.queueUp with
+  | nil => exact absurd hq' hq
+  | cons x xs =>
+    simp [step, hl, pending, hq', scheduleFlush, refresh_fields, refresh_dsLoaded]
+
+/-- **No DS ROM upload starts beside a running DS game**: an item the flush
+starts that is a DS ROM was started with no DS game loaded. -/
+theorem nextItem_no_ds_start (s : St) (rest : List Nat) (a : Option Bool) {n : Nat} {r : List Nat}
+    (hf : flightName (nextItem s rest a).chain = some (n, r)) (hd : dsRom n = true) :
+    s.dsLoaded = false := by
+  induction rest with
+  | nil => simp [nextItem, setHead, flightName] at hf
+  | cons m t ih =>
+    simp only [nextItem] at hf
+    split at hf
+    · exact ih hf
+    · rename_i hc
+      simp [setHead, flightName] at hf
+      obtain ⟨rfl, -⟩ := hf
+      simpa [hd] using hc
 
 end WebState.DriveSession.Queue
 

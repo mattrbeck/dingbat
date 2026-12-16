@@ -52,9 +52,13 @@ Caught up to fe41c8ab (2026-12-15). What changed in the code since 5ea4d552:
   `addRecentRom`) before the boot, and refuses while an update reloads
   (`appUpdating`, not modelled). `buildSyncModal`'s backdrop is now a press
   that began on it (`backdropPress`); `openRenameModal`/`openExportModal`
-  changed only text; `runFullSync` leaves DS files off Drive; none touch
-  modal state. `openSettingsModal` focuses a row of its own after
+  changed only text; `runFullSync` left DS files off Drive (until
+  2bd23963, below); none touch modal state. `openSettingsModal` focuses a row of its own after
   `trapFocus`: still inside it.
+
+Checked again against 2bd23963 (2026-12-16, DS games sync to Drive):
+`runFullSync` queues every game's files, DS games' too (`driveExcluded`
+gone); its Sync dialog and its question are as before.
 
 What the code has (there is no modal *stack*, but the question keeps one
 level):

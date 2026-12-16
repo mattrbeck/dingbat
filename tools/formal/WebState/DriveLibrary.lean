@@ -1,5 +1,5 @@
 -- What this models, for tools/formal/anchors.mjs (which lists stale models):
--- @models web/index.js: addRecentRom allPerGameKeys applyRemoteRename settleRomClashes romDiffers moveClashAside bumpRecentIndex confirmTombstones convertStaleGame dbMoveKeys deleteGameAction deleteGameEverywhere deletedIn downloadGame downloadGameAction driveListAll driveListMap driveUploadFile fileGen flushSyncInner genBound genOf getRecentMeta hasAnyLocalRecord keepOldSave libGen libraryUnchanged localLibrary markUpload mergeLibrary pendingCount pullSyncInner readDriveLibrary renameGame restoreKeptSave runExclusive runFullSync runPool touchRecent updateRecent withGen writeDriveLibrary
+-- @models web/index.js: addRecentRom allPerGameKeys applyRemoteRename settleRomClashes romDiffers moveClashAside bumpRecentIndex confirmTombstones convertStaleGame dbMoveKeys deleteGameAction deleteGameEverywhere deletedIn downloadGame downloadGameAction driveListAll driveListMap driveUploadFile fileGen flushSyncInner genBound genOf getRecentMeta hasAnyLocalRecord keepOldSave libGen libraryUnchanged localLibrary markUpload mergeLibrary pendingCount pullSyncInner readDriveLibrary renameGame restoreKeptSave runExclusive runFullSync runPool touchRecent updateRecent withGen writeDriveLibrary storeKeptRecord readSyncBytes writeSyncBytes
 
 /-
 # The cross-device library on Google Drive (web/index.js)
@@ -107,6 +107,12 @@ Results in one place:
   `regress_pull_after_rename_orphans_save`,
   `regress_remote_rename_into_away_name_skips_saves`,
   `regress_download_into_away_name_skips_saves`, `regress_away_not_vacant`.
+* the save a pull replaces (Layer 4, `Keep`, 2bd23963): `pull_write_keeps`,
+  `refused_only_ahead`, `pull_write_keeps_unsent`;
+  `regress_unsent_save_replaced`, `synced_save_not_kept`; found:
+  `bug_second_replace_drops_first`, `bug_keep_without_write_drops_first`,
+  `bug_restore_then_pull_drops_switch_back`,
+  `bug_keep_refused_still_writes`, `bug_restore_during_pull_lost`.
 * the findings' traces, fixed: `regress_delete_during_flush`,
   `regress_delete_during_pull`, `regress_import_during_pull`,
   `regress_rename_during_pull`, `regress_rename_undo_settles` (a sync cycle is
@@ -215,14 +221,9 @@ the last stamp:
 * Replace (f7c1f56c): `addRecentRom(..., { replace })` and
   `bumpRecentIndex`'s `next` start the next generation; Layer 3's `replaceG`,
   trace `replace_supersedes_old_file`.
-* Not modelled, and why it does not touch the properties: DS games are kept
-  off Drive (`driveExcluded` in `markUpload` and `runFullSync`, and
-  `writeDriveLibrary` sends `driveLibraryOf(lib)`, the library without DS
-  entries, tombstones or markers): the model has no DS game, and the merge
-  and commits keep the local library whole (a device holding DS games now
-  writes the library on every sync, as `libraryUnchanged` compares the full
-  library with the stripped text; the model's write paths are always
-  enabled). `dbMoveKeys` drops the boot-read cache; `touchRecent` and
+* Not modelled, and why it does not touch the properties: DS games were
+  kept off Drive (`driveExcluded`, `driveLibraryOf`) until 2bd23963, below.
+  `dbMoveKeys` drops the boot-read cache; `touchRecent` and
   `addRecentRom` clear a picture's blank mark; the pull settles the first
   listing's promise and can mark the loaded game's picture seen, and the
   flush holds back a never-synced picture (pictures are `Handoff`'s and
@@ -238,6 +239,69 @@ the last stamp:
   before the other's upload and both create `rom:<name>` (Drive keeps both;
   the next listing shows one) are not modelled: found by reading, see
   FINDINGS.md.
+
+## Caught up to 2bd23963 (2026-12-16, "DS games sync to Drive")
+
+* `driveExcluded` and `driveLibraryOf` are gone: `markUpload`,
+  `runFullSync` and `writeDriveLibrary` take every game, so a DS game is a
+  game like any other here, and the library Drive gets is the merged one
+  (`libraryUnchanged` compares it with the text it read, as for every
+  device). The flush's upload pass sends a DS game's ROM after the rest and
+  not while a DS game runs: it stays queued, unsent, which is
+  `DriveSession`'s (`ds_rom_never_dropped`); here the files pass is one
+  event, and a ROM it holds back is a ROM not yet sent, as a held game's.
+* The pull's save write: a save here whose bytes are neither the last
+  synced (`sigs`) nor Drive's is first kept aside (`keepOldSave`, why
+  "replaced", `kept: now`), then replaced, with a toast. `pullSaveDev` is
+  unchanged by it (the keep writes `oldsave:<game>`, not a kind here, in
+  the segments before the write segment, whose checks are as before). What
+  the keep buys is Layer 4, `Keep`, a model of one game's save, its kept
+  record and Drive's copies, with the pull's iteration split at its awaits
+  (the save's read, `storeKeptRecord`'s `dbGet` and `dbPut`, the write
+  segment), Restore split at its puts, and another device's saves and kept
+  records (stamped by its own clock) landing on Drive at any time:
+  - `pull_write_keeps`: when the write segment runs over a save Drive never
+    held, and nothing but the pull wrote the save or the kept record since
+    the pull read it, the save is still the game's or it is the kept
+    record's, unless the keep was refused;
+  - `refused_only_ahead`: refused only by a kept record that came from
+    Drive stamped at or after this device's clock (another device's clock
+    ahead); `pull_write_keeps_unsent` puts the two together;
+  - `regress_unsent_save_replaced` (with `bug_unsent_save_replaced_v1`, the
+    code before: the never-synced save the DS finding exposed, a GBA
+    game's too; web/tests/sync-ds.test.mjs), `synced_save_not_kept`.
+  What it does not buy, there being one kept record per game and the later
+  `kept` stamp winning (`storeKeptRecord`), each reproduced against
+  web/index.js but the last:
+  - `bug_second_replace_drops_first`: a second replacement keeps the second
+    unsent save over the first, which is then nowhere (here, nor on Drive
+    once the record syncs);
+  - `bug_keep_without_write_drops_first`: the same, where the game opens
+    during the download: the keep (which does not ask) drops the first kept
+    save, then the write segment skips the loaded game, so the save it kept
+    is still the save;
+  - `bug_restore_then_pull_drops_switch_back`: a Restore during the pull's
+    download keeps the save it switched away from; the pull keeps the
+    restored one over it;
+  - `bug_keep_refused_still_writes`: a kept record stamped ahead of this
+    clock refuses the keep, and the write segment writes over the save all
+    the same, with no toast;
+  - `bug_restore_during_pull_lost`: a Restore whose put of the save lands
+    between the pull's read and its write: the write segment asks nothing
+    of the save it read, and the restored save is gone (a window of two
+    IndexedDB requests; not reproduced).
+  Abstractions of `Keep`: bytes are numbers, a save's sig its bytes; the
+  game is unloaded at the pull's first check and the write segment asks
+  again (`loaded`); the pull's other skips (unchanged on Drive, an older
+  generation, a delete queued, renamed away) only drop iterations or
+  writes; the oldsave download (`pullKept`) and the flush's sends run only
+  between pull iterations (`runExclusive`, one file at a time); Restore's
+  reads are one event, its two puts two more; `convertStaleGame` and the
+  older-generation path also keep a save ("deleted", stamped with a time
+  from the past: Drive's or the play's) and are not modelled: their stamps
+  are behind this clock unless it lags Drive's or another device's, as
+  `ahead` already allows. Play in the window (`touched`) needs the game
+  loaded and let go within the keep's two IndexedDB requests.
 -/
 
 namespace WebState.DriveLibrary
@@ -5132,3 +5196,564 @@ theorem flushG_uploads_current_gen (dv : DevG) (lib : LibG) (files : List FileG)
   · exact Or.inl (List.mem_filter.1 h).1
   · exact Or.inr h
 end WebState.DriveLibrary
+
+/-! ## Layer 4: the save a pull replaces (2bd23963, `Keep`)
+
+`pullSyncInner`'s write of `save:<game>`, with the keep 2bd23963 put before
+it: one game on this device, its save, its kept record (`oldsave:<game>`,
+one per game: `storeKeptRecord` keeps the record whose `kept` stamp is
+later), Drive's copies of both, Restore (`restoreKeptSave`), and the other
+devices as an environment whose saves and kept records land on Drive at
+any time. The header's last section says what is proved and found. -/
+
+namespace WebState.DriveLibrary.Keep
+
+/-- `oldsave:<game>`: the kept save's bytes (`data`; 0 is null, a "restored"
+record that offers nothing) and its `kept` stamp. -/
+structure Rec where
+  data : Nat
+  kept : Nat
+deriving DecidableEq, Repr
+
+/-- What `keepOldSave` came back with: no keep asked (`none`), the record
+stored (`stored`: `unsent` true), or refused by a record stamped no earlier
+(`refused`: `storeKeptRecord` returned false). -/
+inductive Res where
+  | none | stored | refused
+deriving DecidableEq, Repr
+
+/-- The pull's iteration for `save:<game>`, past its first checks (the game
+not loaded or loading, its ROM here, changed on Drive since seen). -/
+inductive Pc where
+  | idle
+  /-- `ahead.take(f)` resolved with Drive's bytes `b`; awaiting `readSyncBytes(name)` -/
+  | read (b : Nat)
+  /-- `keepOldSave(game, { data: mine, kept: st, ... })`: `storeKeptRecord`
+  awaiting `dbGet(key)` -/
+  | get (b mine st : Nat)
+  /-- ...awaiting `dbPut(key, rec)` -/
+  | put (b mine st : Nat)
+  /-- `keepOldSave` resolved (or was not called): the write segment is next -/
+  | write (b mine : Nat) (res : Res)
+deriving DecidableEq, Repr
+
+/-- `restoreKeptSave` past its reads (of the kept record and the save, and
+`now`): awaiting its `dbPut` of the save (`save d cur st`: the kept save
+`d` goes in, the save it read, `cur`, is kept stamped `st`), then, after
+`deleteKeys`, its `dbPut` of the kept record (`kept cur st`). -/
+inductive Rst where
+  | none
+  | save (d cur st : Nat)
+  | kept (cur st : Nat)
+deriving DecidableEq, Repr
+
+structure St where
+  /-- IndexedDB `save:<game>` (0: none) -/
+  save : Nat
+  /-- `syncState.sigs["save:<game>"]`, the bytes it stands for (0: none) -/
+  sig : Nat
+  /-- Drive's `save:<game>` (0: none) -/
+  drive : Nat
+  /-- IndexedDB `oldsave:<game>` -/
+  kept : Option Rec
+  /-- Drive's `oldsave:<game>` -/
+  dkept : Option Rec
+  /-- this device's `Date.now()` -/
+  now : Nat
+  /-- the next new save's bytes, made here or on another device -/
+  fresh : Nat
+  /-- `isRomLoaded(game) || loadingName === game` -/
+  loaded : Bool
+  pc : Pc
+  /-- ghost: every save Drive's `save:<game>` has held -/
+  synced : List Nat
+  /-- ghost: since the pull read the save, something other than the pull
+  wrote the save or the kept record (a Restore, or a play) -/
+  touched : Bool
+  /-- ghost: the kept record came from Drive stamped at or after this
+  device's clock as it arrived (another device's clock ahead of this one) -/
+  ahead : Bool
+  /-- ghost: "has another device's save now. Restore yours" was shown -/
+  toast : Bool
+  /-- a Restore in flight -/
+  rst : Rst
+deriving DecidableEq, Repr
+
+def init : St := ⟨0, 0, 0, none, none, 1, 1, false, .idle, [], false, false, false, .none⟩
+
+inductive Ev where
+  /-- the game boots here (`loadRom`), or lets go (`unloadGame`) -/
+  | load | unload
+  /-- the running game saves (`persistSave`, then `markUpload`) -/
+  | play
+  /-- this device's flush sends `save:<game>` (changed since it was synced) -/
+  | flushSave
+  /-- ...or `oldsave:<game>` -/
+  | flushKept
+  /-- another device's save of the game lands on Drive -/
+  | remote
+  /-- another device's kept record lands on Drive, stamped by its clock -/
+  | remoteKept (d st : Nat)
+  /-- a pull's iteration for `oldsave:<game>`: `writeSyncBytes` -> `storeKeptRecord` -/
+  | pullKept
+  /-- Restore in the game's menu (`restoreKeptSave`): its reads of the
+  kept record and the save, `now` taken; then its `dbPut` of the save, and
+  (after `deleteKeys`) its `dbPut` of the kept record -/
+  | restore | restoreSave | restoreKept
+  /-- the pull's iteration for `save:<game>`: its download taken, the
+  save read, the keep's two IndexedDB requests, the write segment -/
+  | pullTake | pullRead | pullGet | pullPut | pullWrite
+deriving DecidableEq, Repr
+
+/-- `keepAside`: 2bd23963's keep before the write; `false` is the code
+before it. -/
+def step (keepAside : Bool) (s : St) : Ev → St
+  | .load => { s with loaded := true }
+  | .unload => { s with loaded := false }
+  | .play => if s.loaded then { s with save := s.fresh, fresh := s.fresh + 1, touched := true } else s
+  -- runExclusive: not during a pull; sent only when changed (`sig !== sigs[name]`)
+  | .flushSave =>
+      if s.pc = .idle ∧ s.save ≠ 0 ∧ s.save ≠ s.sig then
+        { s with drive := s.save, sig := s.save, synced := s.synced ++ [s.save] }
+      else s
+  | .flushKept =>
+      match s.pc, s.kept with
+      | .idle, some r => { s with dkept := some r }
+      | _, _ => s
+  | .remote => { s with drive := s.fresh, synced := s.synced ++ [s.fresh], fresh := s.fresh + 1 }
+  | .remoteKept d st => { s with dkept := some ⟨d, st⟩ }
+  -- storeKeptRecord: `if (cur && cur.kept >= rec.kept) return false`
+  | .pullKept =>
+      match s.pc, s.dkept with
+      | .idle, some r =>
+          match s.kept with
+          | some c =>
+              if c.kept ≥ r.kept then s
+              else { s with kept := some r, ahead := decide (r.kept ≥ s.now) }
+          | none => { s with kept := some r, ahead := decide (r.kept ≥ s.now) }
+      | _, _ => s
+  -- restoreKeptSave: the kept save becomes the save, the save is kept in its
+  -- place stamped now (`kept: now`; with no save, a "restored" record)
+  | .restore =>
+      match s.rst, s.kept with
+      | .none, some r =>
+          if r.data ≠ 0 then { s with rst := .save r.data s.save s.now, now := s.now + 1 }
+          else s
+      | _, _ => s
+  | .restoreSave =>
+      match s.rst with
+      | .save d cur st => { s with save := d, touched := true, rst := .kept cur st }
+      | _ => s
+  | .restoreKept =>
+      match s.rst with
+      | .kept cur st =>
+          { s with kept := some ⟨cur, st⟩, ahead := false, touched := true, rst := .none }
+      | _ => s
+  | .pullTake =>
+      if s.pc = .idle ∧ s.loaded = false ∧ s.drive ≠ 0 then { s with pc := .read s.drive } else s
+  -- `mine && mySig !== sigs[name] && mySig !== sigOfBytes(bytes)`: kept aside,
+  -- `kept: now`
+  | .pullRead =>
+      match s.pc with
+      | .read b =>
+          if keepAside = true ∧ s.save ≠ 0 ∧ s.save ≠ s.sig ∧ s.save ≠ b then
+            { s with pc := .get b s.save s.now, now := s.now + 1, touched := false }
+          else { s with pc := .write b s.save .none, touched := false }
+      | _ => s
+  | .pullGet =>
+      match s.pc with
+      | .get b mine st =>
+          match s.kept with
+          | some c => if c.kept ≥ st then { s with pc := .write b mine .refused }
+                      else { s with pc := .put b mine st }
+          | none => { s with pc := .put b mine st }
+      | _ => s
+  | .pullPut =>
+      match s.pc with
+      | .put b mine st => { s with kept := some ⟨mine, st⟩, ahead := false, pc := .write b mine .stored }
+      | _ => s
+  -- the write segment: not for a game loaded or loading; written where it
+  -- differs from what was last synced; the toast when the keep stored
+  | .pullWrite =>
+      match s.pc with
+      | .write b _ res =>
+          if s.loaded then { s with pc := .idle }
+          else if b ≠ s.sig then
+            { s with save := b, sig := b, pc := .idle, toast := s.toast || res == .stored }
+          else { s with pc := .idle }
+      | _ => s
+
+def run (k : Bool) (s : St) (es : List Ev) : St := es.foldl (step k) s
+
+inductive Reachable : St → Prop
+  | init : Reachable init
+  | step {s : St} (e : Ev) : Reachable s → Reachable (step true s e)
+
+/-! ### The invariant -/
+
+/-- What holds while the pull's iteration is in flight. -/
+def Win (s : St) : Prop :=
+  match s.pc with
+  | .idle => True
+  | .read b => b ∈ s.synced
+  | .get b mine st => b ∈ s.synced ∧ mine ≠ s.sig ∧ mine ≠ b ∧ mine ≠ 0 ∧ st < s.now ∧
+      (s.touched = false → s.save = mine ∧ ∀ r, s.kept = some r → r.kept < st ∨ s.ahead = true)
+  | .put b mine st => b ∈ s.synced ∧ mine ≠ s.sig ∧ mine ≠ b ∧ mine ≠ 0 ∧ st < s.now ∧
+      (s.touched = false → s.save = mine)
+  | .write b mine res => b ∈ s.synced ∧ (s.touched = false → s.save = mine) ∧
+      match res with
+      | .none => mine = 0 ∨ mine = s.sig ∨ mine = b
+      | .stored => s.touched = false → s.kept.map Rec.data = some mine
+      | .refused => s.touched = false → s.ahead = true
+
+/-- The stamp a Restore in flight will write. -/
+def rstStamp : Rst → Option Nat
+  | .none => none
+  | .save _ _ st => some st
+  | .kept _ st => some st
+
+structure Inv (s : St) : Prop where
+  sig : s.sig = 0 ∨ s.sig ∈ s.synced
+  drive : s.drive = 0 ∨ s.drive ∈ s.synced
+  stamp : ∀ r, s.kept = some r → r.kept < s.now ∨ s.ahead = true
+  win : Win s
+  rstSt : ∀ st, rstStamp s.rst = some st → st < s.now
+
+theorem inv_init : Inv init :=
+  ⟨Or.inl rfl, Or.inl rfl, by simp [init], by simp [Win, init], by simp [init, rstStamp]⟩
+
+/-- Win only grows with `synced` and with `now`, all else equal. -/
+theorem win_frame {s s' : St} (h : Win s) (hp : s'.pc = s.pc) (hsv : s'.save = s.save)
+    (hsg : s'.sig = s.sig) (hk : s'.kept = s.kept) (hn : s.now ≤ s'.now) (ht : s'.touched = s.touched)
+    (ha : s'.ahead = s.ahead) (hy : ∀ x ∈ s.synced, x ∈ s'.synced) : Win s' := by
+  unfold Win at h ⊢
+  rw [hp, hsv, hsg, hk, ht, ha]
+  revert h
+  cases s.pc with
+  | idle => intro _; trivial
+  | read b => intro h; exact hy _ h
+  | get b mine st => intro ⟨a, b', c, d, e, f⟩; exact ⟨hy _ a, b', c, d, by omega, f⟩
+  | put b mine st => intro ⟨a, b', c, d, e, f⟩; exact ⟨hy _ a, b', c, d, by omega, f⟩
+  | write b mine res => intro ⟨a, b', c⟩; exact ⟨hy _ a, b', c⟩
+
+/-- With the window touched, Win asks only what no writer of the save or
+the kept record changes. -/
+theorem win_touch {s s' : St} (h : Win s) (hp : s'.pc = s.pc) (hsg : s'.sig = s.sig)
+    (hn : s.now ≤ s'.now) (ht : s'.touched = true) (hy : ∀ x ∈ s.synced, x ∈ s'.synced) : Win s' := by
+  unfold Win at h ⊢
+  rw [hp, hsg, ht]
+  revert h
+  cases s.pc with
+  | idle => intro _; trivial
+  | read b => intro h; exact hy _ h
+  | get b mine st => intro ⟨a, b', c, d, e, _⟩; exact ⟨hy _ a, b', c, d, by omega, by simp⟩
+  | put b mine st => intro ⟨a, b', c, d, e, _⟩; exact ⟨hy _ a, b', c, d, by omega, by simp⟩
+  | write b mine res =>
+    intro ⟨a, _, c⟩
+    refine ⟨hy _ a, by simp, ?_⟩
+    cases res
+    · exact c
+    · simp
+    · simp
+
+theorem inv_step (s : St) (e : Ev) (hI : Inv s) : Inv (step true s e) := by
+  obtain ⟨i1, i2, i3, i4, i5⟩ := hI
+  cases e with
+  | load => exact ⟨i1, i2, i3, win_frame i4 rfl rfl rfl rfl (Nat.le_refl _) rfl rfl (fun _ h => h), i5⟩
+  | unload => exact ⟨i1, i2, i3, win_frame i4 rfl rfl rfl rfl (Nat.le_refl _) rfl rfl (fun _ h => h), i5⟩
+  | play =>
+    simp only [step]; split
+    · exact ⟨i1, i2, i3, win_touch i4 rfl rfl (Nat.le_refl _) rfl (fun _ h => h), i5⟩
+    · exact ⟨i1, i2, i3, i4, i5⟩
+  | flushSave =>
+    simp only [step]; split
+    · rename_i hc
+      refine ⟨Or.inr (by simp), Or.inr (by simp), i3, ?_, i5⟩
+      simp [Win, hc.1]
+    · exact ⟨i1, i2, i3, i4, i5⟩
+  | flushKept =>
+    simp only [step]; split
+    · exact ⟨i1, i2, i3, win_frame i4 rfl rfl rfl rfl (Nat.le_refl _) rfl rfl (fun _ h => h), i5⟩
+    · exact ⟨i1, i2, i3, i4, i5⟩
+  | remote =>
+    simp only [step]
+    refine ⟨?_, Or.inr (by simp), i3, win_frame i4 rfl rfl rfl rfl (Nat.le_refl _) rfl rfl
+      (fun _ h => by simp [h]), i5⟩
+    rcases i1 with h | h
+    · exact Or.inl h
+    · exact Or.inr (by simp [h])
+  | remoteKept d st => exact ⟨i1, i2, i3, win_frame i4 rfl rfl rfl rfl (Nat.le_refl _) rfl rfl (fun _ h => h), i5⟩
+  | pullKept =>
+    simp only [step]; split
+    · rename_i r hp hd
+      have hw : Win { s with kept := some r, ahead := decide (r.kept ≥ s.now) } := by
+        simp [Win, hp]
+      have hs : ∀ x, some r = some x → x.kept < s.now ∨ decide (r.kept ≥ s.now) = true := by
+        intro x hx; cases hx; by_cases h : r.kept ≥ s.now <;> simp [h]; omega
+      split
+      · split
+        · exact ⟨i1, i2, i3, i4, i5⟩
+        · exact ⟨i1, i2, hs, hw, i5⟩
+      · exact ⟨i1, i2, hs, hw, i5⟩
+    · exact ⟨i1, i2, i3, i4, i5⟩
+  | restore =>
+    simp only [step]; split
+    · split
+      · refine ⟨i1, i2, fun r hr => (i3 r hr).imp_left Nat.lt_succ_of_lt,
+          win_frame i4 rfl rfl rfl rfl (by simp) rfl rfl (fun _ h => h), ?_⟩
+        intro st h; simp [rstStamp] at h ⊢; omega
+      · exact ⟨i1, i2, i3, i4, i5⟩
+    · exact ⟨i1, i2, i3, i4, i5⟩
+  | restoreSave =>
+    simp only [step]; split
+    · rename_i d cur st hr
+      refine ⟨i1, i2, i3, win_touch i4 rfl rfl (Nat.le_refl _) rfl (fun _ h => h), ?_⟩
+      intro x hx; simp [rstStamp] at hx; subst hx; exact i5 _ (by simp [rstStamp, hr])
+    · exact ⟨i1, i2, i3, i4, i5⟩
+  | restoreKept =>
+    simp only [step]; split
+    · rename_i cur st hr
+      refine ⟨i1, i2, ?_, win_touch i4 rfl rfl (Nat.le_refl _) rfl (fun _ h => h), by simp [rstStamp]⟩
+      intro x hx; simp at hx; subst hx; left; exact i5 _ (by simp [rstStamp, hr])
+    · exact ⟨i1, i2, i3, i4, i5⟩
+  | pullTake =>
+    simp only [step]; split
+    · rename_i hc
+      refine ⟨i1, i2, i3, ?_, i5⟩
+      simp only [Win]
+      rcases i2 with h | h
+      · exact absurd h hc.2.2
+      · exact h
+    · exact ⟨i1, i2, i3, i4, i5⟩
+  | pullRead =>
+    simp only [step]; split
+    · rename_i b hp
+      have hb : b ∈ s.synced := by simpa [Win, hp] using i4
+      split
+      · rename_i hc
+        refine ⟨i1, i2, fun r hr => ?_, ?_, fun st h => Nat.lt_succ_of_lt (i5 st h)⟩
+        · rcases i3 r hr with h | h
+          · exact Or.inl (Nat.lt_succ_of_lt h)
+          · right; exact h
+        · simp only [Win]
+          exact ⟨hb, hc.2.2.1, hc.2.2.2, hc.2.1, by omega, fun _ => ⟨by trivial, i3⟩⟩
+      · rename_i hc
+        refine ⟨i1, i2, i3, ?_, i5⟩
+        simp only [Win]
+        refine ⟨hb, fun _ => by trivial, ?_⟩
+        by_cases h0 : s.save = 0
+        · exact Or.inl h0
+        by_cases h1 : s.save = s.sig
+        · exact Or.inr (Or.inl h1)
+        by_cases h2 : s.save = b
+        · exact Or.inr (Or.inr h2)
+        · exact absurd ⟨by trivial, h0, h1, h2⟩ hc
+    · exact ⟨i1, i2, i3, i4, i5⟩
+  | pullGet =>
+    simp only [step]; split
+    · rename_i b mine st hp
+      have hw : b ∈ s.synced ∧ mine ≠ s.sig ∧ mine ≠ b ∧ mine ≠ 0 ∧ st < s.now ∧
+          (s.touched = false → s.save = mine ∧ ∀ r, s.kept = some r → r.kept < st ∨ s.ahead = true) := by
+        simpa [Win, hp] using i4
+      obtain ⟨a1, a2, a3, a4, a5, a6⟩ := hw
+      split
+      · rename_i c hk
+        split
+        · rename_i hge
+          refine ⟨i1, i2, i3, ?_, i5⟩
+          simp only [Win]
+          refine ⟨a1, fun ht => (a6 ht).1, fun ht => ?_⟩
+          rcases (a6 ht).2 c hk with h | h
+          · omega
+          · exact h
+        · exact ⟨i1, i2, i3, ⟨a1, a2, a3, a4, a5, fun ht => (a6 ht).1⟩, i5⟩
+      · exact ⟨i1, i2, i3, ⟨a1, a2, a3, a4, a5, fun ht => (a6 ht).1⟩, i5⟩
+    · exact ⟨i1, i2, i3, i4, i5⟩
+  | pullPut =>
+    simp only [step]; split
+    · rename_i b mine st hp
+      have hw : b ∈ s.synced ∧ mine ≠ s.sig ∧ mine ≠ b ∧ mine ≠ 0 ∧ st < s.now ∧
+          (s.touched = false → s.save = mine) := by
+        simpa [Win, hp] using i4
+      obtain ⟨a1, -, -, -, a5, a6⟩ := hw
+      refine ⟨i1, i2, ?_, ?_, i5⟩
+      · intro x hx; simp at hx; subst hx; left; exact a5
+      · simp only [Win]; exact ⟨a1, a6, fun _ => rfl⟩
+    · exact ⟨i1, i2, i3, i4, i5⟩
+  | pullWrite =>
+    simp only [step]; split
+    · rename_i b mine res hp
+      have hb : b ∈ s.synced := by
+        have := i4; simp only [Win, hp] at this; exact this.1
+      split
+      · exact ⟨i1, i2, i3, by simp [Win], i5⟩
+      · split
+        · exact ⟨Or.inr hb, i2, i3, by simp [Win], i5⟩
+        · exact ⟨i1, i2, i3, by simp [Win], i5⟩
+    · exact ⟨i1, i2, i3, i4, i5⟩
+
+theorem reachable_inv {s : St} (h : Reachable s) : Inv s := by
+  induction h with
+  | init => exact inv_init
+  | step e _ ih => exact inv_step _ e ih
+
+/-! ### What the keep buys -/
+
+/-- **A save Drive never had is kept, unless a record stamped ahead refused
+it or something wrote meanwhile.** When the pull's write segment runs over a
+save Drive never held (not `synced`), with nothing but the pull writing the
+save or the kept record since the pull read it (`touched = false`), and the
+keep not refused, the save is still the game's after the write, or it is
+the kept record's. -/
+theorem pull_write_keeps {s : St} (h : Reachable s) {b mine : Nat} {res : Res}
+    (hc : s.pc = .write b mine res) (ht : s.touched = false) (hs0 : s.save ≠ 0)
+    (hun : s.save ∉ s.synced) (hr : res ≠ .refused) :
+    (step true s .pullWrite).save = s.save ∨ (step true s .pullWrite).kept.map Rec.data = some s.save := by
+  have hI := reachable_inv h
+  have hw := hI.win
+  simp only [Win, hc] at hw
+  obtain ⟨hb, hm, hres⟩ := hw
+  have hsm := hm ht
+  have hk : (step true s .pullWrite).kept = s.kept := by
+    simp only [step, hc]; split
+    · rfl
+    · split <;> rfl
+  rw [hk]
+  cases res with
+  | refused => exact absurd rfl hr
+  | stored => right; rw [hsm]; exact hres ht
+  | none =>
+    exfalso
+    rw [← hsm] at hres
+    rcases hres with h0 | h1 | h2
+    · exact hs0 h0
+    · rcases hI.sig with hz | hz
+      · exact hs0 (h1.trans hz)
+      · exact hun (h1 ▸ hz)
+    · exact hun (h2 ▸ hb)
+
+/-- **A keep is refused only by a record stamped ahead of this clock**: with
+the window untouched, a refusal means the kept record here came from another
+device whose clock was ahead of this one (`ahead`). Every stamp this device
+writes (`kept: now`) is older than its next keep's. -/
+theorem refused_only_ahead {s : St} (h : Reachable s) {b mine : Nat}
+    (hc : s.pc = .write b mine .refused) (ht : s.touched = false) : s.ahead = true := by
+  have hw := (reachable_inv h).win
+  simp only [Win, hc] at hw
+  exact hw.2.2 ht
+
+/-- Together: with no kept record stamped ahead of this device's clock and
+nothing else writing meanwhile, the pull never takes a save Drive never had
+without keeping it. -/
+theorem pull_write_keeps_unsent {s : St} (h : Reachable s) {b mine : Nat} {res : Res}
+    (hc : s.pc = .write b mine res) (ht : s.touched = false) (ha : s.ahead = false)
+    (hs0 : s.save ≠ 0) (hun : s.save ∉ s.synced) :
+    (step true s .pullWrite).save = s.save ∨ (step true s .pullWrite).kept.map Rec.data = some s.save := by
+  refine pull_write_keeps h hc ht hs0 hun ?_
+  rintro rfl
+  have := refused_only_ahead h hc ht
+  rw [ha] at this; exact absurd this (by decide)
+
+/-! ### Traces -/
+
+/-- One device saves (1, never sent); another device's save (2) reaches
+Drive; this device pulls. -/
+def unsentPull : List Ev :=
+  [.load, .play, .unload, .remote, .pullTake, .pullRead, .pullGet, .pullPut, .pullWrite]
+
+/-- Before 2bd23963 the pull wrote Drive's save over it: the save was gone
+(the never-synced case the DS finding hit; a GBA game's too). -/
+theorem bug_unsent_save_replaced_v1 :
+    let s := run false init [.load, .play, .unload, .remote, .pullTake, .pullRead, .pullWrite]
+    s.save = 2 ∧ s.kept = none ∧ 1 ∉ s.synced := by
+  decide
+
+/-- **Fixed (2bd23963)**: kept aside, with the toast. -/
+theorem regress_unsent_save_replaced :
+    let s := run true init unsentPull
+    s.save = 2 ∧ s.kept = some ⟨1, 1⟩ ∧ s.toast = true ∧ 1 ∉ s.synced := by
+  decide
+
+/-- A save already on Drive is replaced with no copy kept. -/
+theorem synced_save_not_kept :
+    let s := run true init [.load, .play, .unload, .flushSave, .remote, .pullTake, .pullRead, .pullWrite]
+    s.save = 2 ∧ s.kept = none ∧ s.toast = false := by
+  decide
+
+/-- **A second replacement drops the first.** After the first pull (save 1
+kept, Drive's 2 written; the kept record also reaches Drive), the player
+plays on from 2 (save 3) and another device's 4 reaches Drive before this
+device's flush. The next pull keeps 3 in the game's one kept record,
+stamped later, over 1; its flush sends that record over Drive's. Save 1,
+never on Drive as a save, is nowhere. -/
+def secondReplace : List Ev :=
+  unsentPull ++ [.flushKept, .load, .play, .unload, .remote,
+    .pullTake, .pullRead, .pullGet, .pullPut, .pullWrite, .flushKept]
+
+theorem bug_second_replace_drops_first :
+    let s := run true init secondReplace
+    s.save = 4 ∧ s.kept = some ⟨3, 2⟩ ∧ s.dkept = some ⟨3, 2⟩ ∧ 1 ∉ s.synced := by
+  decide
+
+/-- **A keep whose write is skipped drops the first all the same.** As
+`secondReplace`, but the game opens during the download of 4: the keep
+(which asks nothing of it) puts 3 over 1, then the write segment, seeing
+the game loaded, leaves the save (3) alone. 3 is now both the save and the
+kept record; 1 is nowhere, and nothing replaced anything. Reproduced
+against web/index.js with the download held. -/
+def keepNoWrite : List Ev :=
+  unsentPull ++ [.flushKept, .load, .play, .unload, .remote,
+    .pullTake, .load, .pullRead, .pullGet, .pullPut, .pullWrite, .flushKept]
+
+theorem bug_keep_without_write_drops_first :
+    let s := run true init keepNoWrite
+    s.save = 3 ∧ s.kept = some ⟨3, 2⟩ ∧ s.dkept = some ⟨3, 2⟩ ∧ s.toast = true ∧ 1 ∉ s.synced := by
+  decide
+
+/-- **A record stamped ahead refuses the keep, and the write goes on.**
+Another device, its clock ahead of this one, restores the game's kept save
+and stamps the record it leaves `kept: now` by its own clock (100 here):
+"restored", nothing to offer (`data` 0). It comes down here. This device's
+unsent save 1 then meets Drive's 2: `storeKeptRecord` refuses the keep
+(100 ≥ 1), `keepOldSave` returns false, and the write segment writes 2 over
+1 anyway, with no toast. -/
+def aheadTrace : List Ev :=
+  [.remoteKept 0 100, .pullKept, .load, .play, .unload, .remote,
+   .pullTake, .pullRead, .pullGet, .pullWrite]
+
+theorem bug_keep_refused_still_writes :
+    let s := run true init aheadTrace
+    s.save = 2 ∧ s.kept = some ⟨0, 100⟩ ∧ s.toast = false ∧ s.ahead = true ∧ 1 ∉ s.synced := by
+  decide
+
+/-- **...and so does a Restore.** After a first replacement (1 kept), the
+player plays on (3) and another device's 4 reaches Drive. While the pull
+downloads 4, Restore is tapped: 1 is the save again and 3 is kept ("Restore
+again to switch back"). The pull then reads 1, which Drive never had, and
+keeps it, stamped later, over 3: 3 is nowhere. Reproduced against
+web/index.js with the download held. -/
+def restoreThenPull : List Ev :=
+  unsentPull ++ [.load, .play, .unload, .remote, .pullTake, .restore, .restoreSave, .restoreKept,
+    .pullRead, .pullGet, .pullPut, .pullWrite]
+
+theorem bug_restore_then_pull_drops_switch_back :
+    let s := run true init restoreThenPull
+    s.save = 4 ∧ s.kept = some ⟨1, 3⟩ ∧ 3 ∉ s.synced := by
+  decide
+
+/-- **A Restore tapped as the pull reads the save is written over.** After
+a first replacement (1 kept), the player plays on (3) and another device's
+4 reaches Drive. Restore is tapped: it reads the kept record (1) and the
+save (3); the pull reads the save (3) before Restore's put of 1 lands, and
+keeps 3; Restore puts 1, then keeps 3 in its turn. The write segment, which
+asks nothing of the save it read, writes 4 over the restored 1. -/
+def restoreRace : List Ev :=
+  unsentPull ++ [.load, .play, .unload, .remote, .pullTake, .restore, .pullRead, .restoreSave,
+    .pullGet, .pullPut, .restoreKept, .pullWrite]
+
+theorem bug_restore_during_pull_lost :
+    let s := run true init restoreRace
+    s.save = 4 ∧ s.kept = some ⟨3, 2⟩ ∧ s.rst = .none ∧ 1 ∉ s.synced := by
+  decide
+
+end WebState.DriveLibrary.Keep

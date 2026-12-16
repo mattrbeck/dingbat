@@ -56,6 +56,10 @@ rewait's) arms the manual fallback at the dial and again at the rendezvous
 273) but lands back in `sigRedial` (402) through its `onclose`. Two-strike
 bookkeeping lives in LinkPairing; here the deadline's verdict is a free Bool.
 
+Checked again against 2bd23963 (2026-12-16, DS games sync to Drive):
+`loadRom` no longer toasts, for a DS game, that DS games stay here: one
+toast fewer, after the same commit (a DS game cannot link).
+
 What changed in index.js since, and why the model is unchanged by it:
 `loadRom`'s commit may now apply a session to the solo core it just booted
 (`opts.resume`, 11781-11789: the hero's Resume, or an earlier moment

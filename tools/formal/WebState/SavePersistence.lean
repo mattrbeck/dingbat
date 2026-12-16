@@ -46,8 +46,8 @@ slots (DS games are not modelled; a DS game's battery is the DS core's, a
 DS boot neither writes nor reads `rom.sav`, and no reader of `rom.sav` takes
 it under a DS game's name); a
 faulted core skipping persists and snapshots, an update refusing a launch,
-DS games kept off Drive (`markUpload`, `markDelete`): each only removes
-writes. `dbPutRoomy` frees a friend's ROM held from a link before
+DS games kept off Drive (`markUpload`, `markDelete`, until 2bd23963:
+below): each only removes writes. `dbPutRoomy` frees a friend's ROM held from a link before
 checkpoints: one more await, then the same `superseded()` check and put as
 after the checkpoint eviction, so `evictCk` stands for both.
 
@@ -55,6 +55,14 @@ Checked again 2026-12-16: `storeCheckpoint` under a core fault
 (`faultStopped`, not modelled) puts its session only when the battery it
 carries is the stored one: one session write fewer, after the same
 `stale()` checks.
+
+Checked again against 2bd23963 (2026-12-16, DS games sync to Drive):
+`markUpload` and `markDelete` queue every game's keys (`driveExcluded`
+gone; DS games are not modelled, and queueing for Drive writes nothing
+here); `loadRom` no longer toasts that DS games stay here; `unloadGame` of a
+DS game schedules a flush when files are queued (a DS game's battery is the
+DS core's). The pull's keep of a save it replaces (`keepOldSave`) is
+`DriveLibrary.Keep`'s and `Handoff`'s.
 
 * The core (Rust, dingbat-core) keeps the cart's battery RAM in memory and
   marks it dirty when the game writes it (gb `ram_dirty`, gba

@@ -62,8 +62,8 @@ changed since 5ea4d552). None changes a behaviour modelled here:
   boot pull first (`holdForBootPull`, taking the token at the tap when it
   waits); `on:drop` takes several files (`takeFiles`). Same shape: `openFile`.
 * `addRecentRom`, `touchRecent`, `storeLastFrame`: thumbnail bookkeeping
-  (`clearThumbsBlank`, a blank frame not stored); `markUpload` skips DS
-  games (`driveExcluded`); `pullSyncInner` settles ROM name clashes
+  (`clearThumbsBlank`, a blank frame not stored); `markUpload` skipped DS
+  games (`driveExcluded`, until 2bd23963: below); `pullSyncInner` settles ROM name clashes
   (renames, not modelled) and may queue the loaded game's picture (not
   its save); `dbPutRoomy` frees a held link ROM first (quota not modelled);
   `resumeGame` / `showMainMenu` hold a relay pause (RunPause);
@@ -77,6 +77,17 @@ token check, still `openFile`; `pullSyncInner`'s rename pass may move a
 different game here aside (renames not modelled) and its hand-off skips a
 game held by a name clash (one hand-off fewer); `storeCheckpoint` under a
 core fault puts no session whose battery is not stored (one write fewer).
+
+Checked again against 2bd23963 (2026-12-16, DS games sync to Drive). None
+changes a behaviour modelled here: `markUpload` takes every game's keys
+(DS games are not modelled); `loadRom` no longer toasts that DS games stay
+here; `unloadGame` of a DS game schedules a flush when files are queued
+(DS games are not modelled). `pullSyncInner` keeps a save here that is
+neither the last synced nor Drive's aside before its write segment
+(`keepOldSave`: two IndexedDB requests and the `oldsave:` record, not a
+file here); the write segment's checks (the game neither loaded nor
+loading, then the write) are as before, so `pullW` stands for it. What the
+keep buys and misses is `DriveLibrary.Keep`'s.
 
 | JS                                             | lines        |
 |------------------------------------------------|--------------|

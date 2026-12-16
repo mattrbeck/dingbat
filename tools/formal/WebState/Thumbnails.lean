@@ -103,7 +103,9 @@ cites function names. What moved, and how the model follows:
   before its link settles (nothing between reads the chain but the
   `ready` waits and the head's `encodeDone`, both of which only wait);
   `persistAutoState` likewise; the pull skips games held back by a ROM
-  name clash (`romClashHeld`) and DS games (never on Drive), and may mark
+  name clash (`romClashHeld`) and, until 2bd23963, DS games (none on
+  Drive; since then a DS game's picture comes down as any game's, one
+  more instance of the pull's write), and may mark
   Drive's picture of the loaded game seen so the flush sends this
   device's (Drive's side, DriveLibrary/Handoff: the frame here does not
   change); the flush holds back a never-synced picture (Drive's side).
@@ -115,6 +117,14 @@ cites function names. What moved, and how the model follows:
   the Drive switch, `writeSyncBytes` cleans a state's metadata.
 Not modelled: the blank marks themselves ("thumbsblank"), which only
 decide candidates.
+
+Checked again against 2bd23963 (2026-12-16, DS games sync to Drive):
+`loadRom` no longer toasts that DS games stay here; `unloadGame` of a DS
+game schedules a flush when files are queued (no picture work); the pull
+writes a DS game's picture as any library game's (its write of
+`frame:<name>`, for any name), and keeps a replaced save aside before its
+save write (no picture work). None changes a writer, reader or object URL
+modelled here.
 
 ## Writers of "frame:<name>"
 * `storeLastFrame` (6383–6405): copies the wasm framebuffer

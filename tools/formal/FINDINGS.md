@@ -1147,7 +1147,7 @@ upward") queues every local key the listing lacks without asking
 `driveExcluded`, so the flush uploads a DS game's ROM (up to 512 MB), save,
 states and picture. A second device with the same DS game then pulls that
 save over its own unsent progress. `DriveSession.Queue.bug_ds_files_reach_drive`;
-reproduced.
+reproduced. Closed by 2bd23963, which syncs DS games (below).
 
 **New (Medium): Keep both writes over a game added under its name meanwhile.**
 `placeRom` / `askRomClash` choose the numbered name before the same-name
@@ -1230,7 +1230,8 @@ takes over; the old model had the hole and no theorem looking at it.
 
 Properties restated because the code changed, not weakened to build:
 `DriveSession.lamp_not_spinning_when_quiet` excepts the boot's ring, and
-`no_lost_upload` / `quiet_means_synced` speak of non-DS keys;
+`no_lost_upload` / `quiet_means_synced` speak of non-DS keys (of every key
+again since 2bd23963);
 `DriveLibrary.pullSave_writes_held` excepts a clash-held game, and
 `run_flush` / `resync_reasserts_tomb` speak of the settled library;
 `Thumbnails.GInv.menuUrlOpen` allows a closed menu's URL until its exit
@@ -1245,7 +1246,7 @@ digest-checked like the rest), `Handoff`'s fourteen steps, and
 ## Fixed (2026-12-16)
 
 Every counterexample of the section above but the DS one
-(`bug_ds_files_reach_drive`, still open) is fixed in web/index.js, and its
+(`bug_ds_files_reach_drive`, closed by 2bd23963: next section) is fixed in web/index.js, and its
 failing test is now in web/tests/, failing before the fix. Each model
 follows its code, its `bug_*` is a `regress_*` on the same trace (where the
 fix makes a step of the trace impossible, the trace stops before it and says
@@ -1302,3 +1303,79 @@ again (`holdBreaks`, `SafeReachable` gone; `discipline_kept`), and
 premise of `lamp_not_spinning_when_quiet` stays, as the ring during the
 boot's own awaits is by design. `label_reachable` still excepts a faulted
 game (the card covers it; the icon is not the core's any more).
+
+## DS games sync (2026-12-16, 2bd23963)
+
+2bd23963 closes the DS finding by syncing DS games as any game, rather than
+keeping them off Drive: `driveExcluded` and `driveLibraryOf` are gone. What
+the finding showed underneath it, a save Drive never had lost to another
+device's, was not a DS case: a GBA game's never-synced save went the same
+way, and the pull now keeps such a save aside before writing Drive's over
+it (`keepOldSave`, "has another device's save now. Restore yours from the
+game's menu."). web/tests/sync-ds.test.mjs covers both, for a .nds and a
+.gba game. The flush sends a DS game's ROM (up to 512 MB) after everything
+else, one at a time, and not while a DS game runs: it stays queued, and
+closing the DS game schedules a flush.
+
+Models followed (each re-read and stamped): `DriveSession`, `DriveLibrary`
+and `Handoff` changed, the other six (`GameLifecycle`, `Modals`, `Netplay`,
+`RunPause`, `SavePersistence`, `Thumbnails`) say why they do not.
+
+- `DriveSession.Queue`: the DS exclusion is gone, so `no_lost_upload` and
+  `quiet_means_synced` are about every key again (no premise added; the
+  old `ds i = false` one removed). `bug_ds_files_reach_drive` is
+  `regress_ds_files_reach_drive`. The held-back ROM is modelled (`order`:
+  DS ROMs last; `nextItem` passes one by while `dsLoaded`; `dsUnload`):
+  `ds_rom_never_dropped` (a held ROM stays queued until its own upload
+  lands), `nextItem_no_ds_start`, `dsUnload_arms_flush`; traces
+  `ds_rom_last`, `ds_rom_held_while_ds_runs`, `ds_rom_up_after_close`. Noted,
+  not counted as a finding: while a DS game runs with its ROM queued, each
+  flush still ends at "done" (the lamp's check, then idle) with the ROM
+  unsent, and the 3-minute poll flushes again to pass it by again.
+- `DriveLibrary.Keep` (new, Layer 4): one game's save, its kept record
+  (`oldsave:<game>`, one per game; `storeKeptRecord` keeps the later `kept`
+  stamp), Drive's copies, Restore, and other devices' saves and records
+  landing at any time; the pull's iteration split at each await. Proved:
+  `pull_write_keeps` (when the write segment runs over a save Drive never
+  had, untouched since the pull read it, the save survives or is the kept
+  record, unless the keep was refused), `refused_only_ahead` (refused only
+  by a record from another device whose clock was ahead of this one),
+  `pull_write_keeps_unsent`; `regress_unsent_save_replaced` against
+  `bug_unsent_save_replaced_v1` (the code before), `synced_save_not_kept`.
+- `Handoff`: the files pass keeps the save aside (`keepOld`, field `old`,
+  counted by `kept`); `edge_closed_copy_yields` changes meaning: device 1's
+  unsent save, which Drive's copy replaces at its boot pull, used to be
+  gone everywhere (`kept ... = false`) and is now kept aside on device 1
+  (`s.a.old`, `kept ... = true`).
+
+**New (Low): one kept save per game, and a keep drops the one before.**
+The keep holds one record per game and the later stamp wins, so the
+keep's guarantee lasts until the next keep. Four ways to lose a save Drive
+never had, each a `DriveLibrary.Keep` trace and, but the last, reproduced
+against web/index.js (scratch tests, two devices on the fake Drive):
+1. `bug_second_replace_drops_first`: a save kept by one pull (1); the
+   player plays on from Drive's (3) and another device's save lands before
+   this device's flush; the next pull keeps 3 over 1. The kept record has
+   reached Drive by then, and its flush sends 3 over it: 1 is nowhere.
+2. `bug_keep_without_write_drops_first`: the same, but the game is opened
+   during the download. The keep does not ask; the write segment then
+   skips the loaded game. 3 is both the save and the kept record, nothing
+   was replaced, and 1 is gone.
+3. `bug_restore_then_pull_drops_switch_back`: Restore during the pull's
+   download puts 1 back and keeps 3 ("Restore again to switch back"); the
+   pull reads 1, which Drive never had, keeps it over 3, and writes Drive's
+   save: 3 is gone.
+4. `bug_restore_during_pull_lost`: a Restore whose save put lands between
+   the pull's read and its write: the write segment does not re-read the
+   save, so the restored save is written over (a two-request window; not
+   reproduced).
+**New (Low): a refused keep still writes, with no toast.**
+`bug_keep_refused_still_writes`: a kept record from a device whose clock
+is ahead of this one (a Restore there leaves a "restored" record stamped by
+its clock) makes `storeKeptRecord` refuse this device's keep; `keepOldSave`
+returning false only stops the toast, and the write goes on. Reproduced
+with one device an hour ahead. A fix for all five could make the write
+segment depend on the keep (skip the write when the keep was asked and did
+not store, or when the save changed since it was read), and keep more than
+one record, or never let a "replaced" keep displace a record that is still
+unsynced; that is a product choice, so the models record the traces.

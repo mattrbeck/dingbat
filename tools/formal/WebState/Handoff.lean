@@ -83,8 +83,9 @@ The code modelled, by function:
 * The toast's Switch is offered once per newer copy (`handoffOffered`); it is
   the `switch` event, available while the stash is held, and timing it out is
   not tapping it.
-* `markUpload` and `runFullSync` skip DS games' files (`driveExcluded`); the
-  game here is not one.
+* The game here is a GB/GBA game (`markUpload` and `runFullSync` take DS
+  games' files too since 2bd23963; a DS game's own branches are not
+  modelled: below).
 * Both devices run one build, so no session is refused as too new:
   `sessionHeldFor` (`refuseState`, 7881-7891) stays null, and its gates in
   `persistAutoState`, `storeLastFrame`, `maybeCheckpoint` and
@@ -154,7 +155,8 @@ section 4321-4365), `flushSyncInner` 3772-4000, `markUpload` 3717-3724,
   `bug_resume_during_handoff`; the same traces end safely in the fixed code
   (`regress_*`).
 * Open by design, when two devices played without syncing in between:
-  `edge_concurrent_play_held_wins`, `edge_closed_copy_yields`,
+  `edge_concurrent_play_held_wins`, `edge_closed_copy_yields` (since
+  2bd23963 the copy that yields is kept aside on its device),
   `edge_listing_race`; and the picture with the session,
   `edge_closed_picture_yields`.
 * Since bfe5d5c5 (the section on fe41c8ab below): `flush_holds_back_unseen_picture`,
@@ -232,9 +234,9 @@ Line numbers above are bfe5d5c5's; the code since, by function:
   `bug_fault_checkpoint_unresumable`, fixed 2026-12-16 (`storeCheckpoint`
   puts a session under a fault only with the battery it carries stored). Over-approximated: the Main Menu, Close,
   Sync and Switch stay enabled under the card (their stores return).
-* DS games are local-only (`driveExcluded`: `markUpload` and `runFullSync`
-  skip them, nothing of one is on Drive), so no DS game is ever handed off;
-  the game here is a GB/GBA game. The DS branches of `loadRom`,
+* DS games were local-only (`driveExcluded`) until 2bd23963, which syncs
+  them as any game: a DS game can now be handed off, and this model does
+  not check that it is (the game here is a GB/GBA game). The DS branches of `loadRom`,
   `persistSave` (its dirty-flag shortcut stores what the signature check
   would, where writes land), `liveSaveSig`, `takeCheckpoint`, `unloadGame`
   and `renderClosedHero`, and `ndsOffFor` in `persistAutoState` /
@@ -246,6 +248,22 @@ Line numbers above are bfe5d5c5's; the code since, by function:
   batch's blank mark (`WebState/Thumbnails`); the relay pause in
   `showMainMenu` / `resumeGame` and the dimmed flight home
   (`WebState/RunPause`); `firstListingSettled` (the home screen's tiles).
+
+## Followed to 2bd23963 (2026-12-16, "DS games sync to Drive")
+
+* The files pass keeps a save here that is neither the last synced
+  (`sigs`) nor Drive's aside before it writes Drive's over it
+  (`keepOldSave`, with a toast): `keepOld` in `fileStep`, field `old` (the
+  kept record; its own sync, a keep refused, and a second keep dropping the
+  first are `DriveLibrary.Keep`'s: here one device's clock stamps every
+  record, so every keep stores). `kept` counts it, so
+  `edge_closed_copy_yields`, where the boot pull lands the other device's
+  save over an unsent one, now finds the unsent one kept aside (before, it
+  was gone everywhere). `edge_concurrent_play_held_wins` keeps its
+  statement: device 1's save there had reached Drive.
+* The flush sends a DS game's ROM last and not while a DS game runs, and
+  `unloadGame` of a DS game schedules a flush: no ROM and no DS game is
+  modelled here. `loadRom` no longer toasts that DS games stay here.
 -/
 
 namespace WebState.Handoff
@@ -417,6 +435,9 @@ structure Dv where
   `applyRemoteRename` transaction failed): `romClashHeld` holds it, and the
   flush and the files pass skip every file of it. -/
   clash : Bool := false
+  /-- IndexedDB `oldsave:<game>`: the save a pull kept aside (0: none).
+  Local here: the kept record's own sync is `DriveLibrary.Keep`'s. -/
+  old : Nat := 0
   deriving Repr
 
 structure S where
@@ -701,6 +722,15 @@ def handoffLive (v : Dv) (list : Listing) : Bool :=
     | some (_, mt) => mt == n.mt
     | none => false
 
+/-- 2bd23963: before the files pass writes Drive's save `b` here, a save
+here that is neither the last synced nor Drive's is kept aside
+(`keepOldSave`, stamped now; one device's clock stamps every record here,
+so the keep always stores). -/
+def keepOld (v : Dv) (k : Key) (b : Blob) : Nat :=
+  let mine := v.files.get .save
+  if k == .save && mine.isSome && mine ≠ v.sigs.get .save && mine ≠ some b then
+    saveVal mine else v.old
+
 /-- The files pass of `pullSyncInner`: per Drive file, unless the game is
 held by a name clash (`romClashHeld`), in memory or unchanged since seen,
 the bytes are written where they differ from what this device last agreed
@@ -722,11 +752,11 @@ def fileStep (list : Listing) (v : Dv) (k : Key) : Dv :=
       else v
     else if v.rmt.get k = mt then v
     else
-      let v := if v.sigs.get k ≠ some b then
+      let w := if v.sigs.get k ≠ some b then
           { v with files := v.files.set k (some b), sigs := v.sigs.set k (some b),
                    drawnFor := false }
         else v
-      { v with rmt := v.rmt.set k mt }
+      { w with rmt := w.rmt.set k mt, old := keepOld v k b }
 def pullFiles (v : Dv) (list : Listing) : Dv :=
   let v := [Key.save, Key.sess, Key.frame].foldl (fileStep list) v
   let up (k : Key) := v.queued.get k || (!v.clash && (list.get k).isNone && (v.files.get k).isSome)
@@ -1582,9 +1612,10 @@ def concurrentPre : List Ev :=
 def concurrentPost : List Ev :=
   sync .a ++ sync .b ++ [.trigger .b] ++ settle .b ++ sync .a ++ sync .b
 
-/-- A battery value is still somewhere: in a device's store or core, or on Drive. -/
+/-- A battery value is still somewhere: in a device's store, core or kept
+record (since 2bd23963), or on Drive. -/
 def kept (s : S) (bat : Nat) : Bool :=
-  [s.a, s.b].any (fun v => saveVal (v.files.get .save) == bat || v.battery == bat) ||
+  [s.a, s.b].any (fun v => saveVal (v.files.get .save) == bat || v.battery == bat || v.old == bat) ||
   saveVal ((s.drv.get .save).map (·.1)) == bat
 
 /-- The device that syncs last while holding the game wins: device 1's in-game
@@ -1598,7 +1629,9 @@ theorem edge_concurrent_play_held_wins :
 
 /-- Device 1 saves in game and its page is killed before the flush; device 2,
 from the older copy, saves and syncs; device 1 opens again. The boot pull
-lands device 2's save over device 1's unsent one. -/
+lands device 2's save over device 1's unsent one. Before 2bd23963 device 1's
+save was then gone from both devices and from Drive (`kept ... = false`);
+now the pull keeps it aside first (`old`, Restore in the game's menu). -/
 def closedYieldsPre : List Ev :=
   [.tap .a, .frames .a, .mainMenu .a] ++ sync .a ++ sync .b ++
   [.tap .a, .frames .a, .gameSaves .a, .autosave .a, .hide .a, .reload .a] ++
@@ -1608,7 +1641,9 @@ def closedYieldsPost : List Ev := [.pull .a] ++ settle .a ++ [.trigger .a] ++ se
 theorem edge_closed_copy_yields :
     let p := run .fixed init closedYieldsPre
     let s := run .fixed p closedYieldsPost
-    p.a.queued.save = true ∧ kept s (saveVal (p.a.files.get .save)) = false := by
+    p.a.queued.save = true ∧ saveVal (s.a.files.get .save) = saveVal (p.b.files.get .save) ∧
+    saveVal (p.a.files.get .save) ≠ saveVal (p.b.files.get .save) ∧
+    s.a.old = saveVal (p.a.files.get .save) ∧ kept s (saveVal (p.a.files.get .save)) = true := by
   decide +kernel
 
 /-- Device 1's flush lists Drive; device 2 then syncs its newer session; device

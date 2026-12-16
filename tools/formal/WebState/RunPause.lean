@@ -37,6 +37,13 @@ the re-audit below, are fixed, and the model follows the code:
 `regress_*` on the same trace, except `regress_fault_wakes_screen`, whose last
 step (the grant) is no longer enabled: no request is made.
 
+## Checked again against 2bd23963 (2026-12-16, DS games sync to Drive)
+
+`loadRom` no longer toasts that DS games stay here (one toast fewer, after
+the commit); `unloadGame` of a DS game, after its `ndsUnload`, schedules a
+flush when Drive files are queued (`scheduleFlush`, a timer: Drive's, not
+the run state's). Neither changes `paused`, the icon or a lock.
+
 ## Re-audit at fe41c8ab (2026-12-15)
 
 Line numbers in this file are still fbdb7975's; what is new cites function
