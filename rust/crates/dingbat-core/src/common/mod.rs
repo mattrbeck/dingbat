@@ -1,5 +1,6 @@
 pub mod atomicfile;
 pub mod audio_out;
+pub mod calendar;
 pub mod cheats;
 pub mod fastpack;
 pub mod host;
@@ -19,6 +20,7 @@ pub mod rollback;
 pub mod rom_exts;
 pub mod scheduler;
 pub mod serialize;
+pub mod storage_chip;
 pub mod test_output;
 pub mod timestretch;
 pub mod util;

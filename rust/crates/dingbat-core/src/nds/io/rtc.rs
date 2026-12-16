@@ -9,7 +9,7 @@
 //! and the clock-adjust rate: docs/nds/peripherals.md, "RTC interrupts and
 //! RCNT". DSi extended commands are not modelled.
 
-use crate::gba::rtc_calendar::*;
+use crate::common::calendar::*;
 use crate::nds::*;
 
 pub const TICK_HZ: i64 = 32768i64;
@@ -101,18 +101,11 @@ pub fn param_bytes(cmd: isize, stat2: u8) -> isize {
 
 impl Rtc {
     pub fn hour_reg(&self, h: isize) -> u8 {
-        let pm = if h >= 12 { 0x40u8 } else { 0u8 };
-        if (self.stat1 & STAT1_24H) != 0 { bcd(h) | pm } else { bcd(h % 12) | pm }
+        hour_to_register(h, (self.stat1 & STAT1_24H) != 0, 0x40)
     }
 
     pub fn hour_written(&self, v: u8) -> isize {
-        let h = from_bcd(v & 0x3F);
-        if (self.stat1 & STAT1_24H) != 0 {
-            if !(0..=23).contains(&h) { 0 } else { h }
-        } else {
-            let base = if !(0..=11).contains(&h) { 0 } else { h };
-            if (v & 0x40) != 0 { base + 12 } else { base }
-        }
+        hour_from_register(v, (self.stat1 & STAT1_24H) != 0, 0x40)
     }
 
     // --- /INT and SI ------------------------------------------------------------

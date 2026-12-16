@@ -105,7 +105,7 @@ pub extern "C" fn dbw_load_nds(unix_secs: f64) -> u32 {
         let mut n = ds::new_nds(rom, vec![], vec![], vec![], true, dingbat_core::nds::types::NdsBoot::Direct);
         if FROZEN_RTC.get().is_some() {
             // The lockstep tracers' date.
-            let t = dingbat_core::gba::rtc_calendar::to_calendar_seconds(2004, 1, 1, 0, 0, 0);
+            let t = dingbat_core::common::calendar::to_calendar_seconds(2004, 1, 1, 0, 0, 0);
             n.set_fixed_clock(t);
         }
         p.nds = Some(n);

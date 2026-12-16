@@ -79,7 +79,7 @@ unsafe extern "C" {
     fn localtime_r(t: *const i64, out: *mut Tm) -> *mut Tm;
 }
 
-/// The local zone offset as rtc_calendar's `local_zone_offset` returns it:
+/// The local zone offset as calendar.rs's `local_zone_offset` returns it:
 /// the local civil time of `unix` read back as if UTC, minus `unix`; 0 if
 /// localtime fails.
 #[cfg(unix)]
@@ -101,7 +101,7 @@ fn host_local_zone_offset(unix: i64) -> i64 {
     if unsafe { localtime_r(&unix, &mut tm) }.is_null() {
         return 0;
     }
-    use dingbat_core::gba::rtc_calendar::days_from_civil;
+    use dingbat_core::common::calendar::days_from_civil;
     let adj = days_from_civil(tm.tm_year as i64 + 1900, tm.tm_mon as i64 + 1, tm.tm_mday as i64) * 86400
         + tm.tm_hour as i64 * 3600
         + tm.tm_min as i64 * 60
@@ -116,7 +116,7 @@ pub extern "C" fn dingbat_init() {
         // The core asks its host for the local time zone. Installed on the
         // API's thread.
         #[cfg(unix)]
-        dingbat_core::gba::rtc_calendar::set_local_zone_offset_hook(Some(host_local_zone_offset));
+        dingbat_core::common::calendar::set_local_zone_offset_hook(Some(host_local_zone_offset));
         with_state(|st| {
             st.perf_cores = host_perf_cores();
             api::dingbat_init(st)

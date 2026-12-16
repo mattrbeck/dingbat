@@ -103,7 +103,7 @@ pub fn host_local_zone_offset(unix: i64) -> i64 {
     if unsafe { localtime_r(&unix, &mut tm) }.is_null() {
         return 0;
     }
-    use dingbat_core::gba::rtc_calendar::days_from_civil;
+    use dingbat_core::common::calendar::days_from_civil;
     let adj = days_from_civil(tm.tm_year as i64 + 1900, tm.tm_mon as i64 + 1, tm.tm_mday as i64) * 86400
         + tm.tm_hour as i64 * 3600
         + tm.tm_min as i64 * 60
@@ -115,7 +115,7 @@ pub fn host_local_zone_offset(unix: i64) -> i64 {
 #[unsafe(no_mangle)]
 pub extern "C" fn main(_argc: c_int, _argv: *mut *mut c_char) -> c_int {
     // The core asks its host for the local time zone (the DS RTC).
-    dingbat_core::gba::rtc_calendar::set_local_zone_offset_hook(Some(host_local_zone_offset));
+    dingbat_core::common::calendar::set_local_zone_offset_hook(Some(host_local_zone_offset));
     0
 }
 

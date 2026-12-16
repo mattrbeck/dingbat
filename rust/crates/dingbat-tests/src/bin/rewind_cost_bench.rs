@@ -15,7 +15,7 @@ use dingbat_core::common::rewind::*;
 use dingbat_core::common::serialize::{bgr555_bytes, fnv1a};
 use dingbat_core::gb;
 use dingbat_core::gba;
-use dingbat_core::gba::rtc_calendar::to_calendar_seconds;
+use dingbat_core::common::calendar::to_calendar_seconds;
 use dingbat_core::nds::nds::new_nds;
 use dingbat_core::nds::rewinding::new_nds_rewind;
 use dingbat_core::nds::{Nds, NdsBoot};

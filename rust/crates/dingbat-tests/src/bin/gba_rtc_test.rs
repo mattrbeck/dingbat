@@ -10,7 +10,7 @@
 //! example in the format proposal (mGBA issue #2431).
 //!
 //! The core's `local_zone_offset` is UTC unless a host installs a hook
-//! (rtc_calendar.rs); this test installs none, so its "host local time" is
+//! (common/calendar.rs); this test installs none, so its "host local time" is
 //! UTC on both sides of each comparison.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]

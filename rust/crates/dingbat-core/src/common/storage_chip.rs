@@ -1,10 +1,21 @@
 //! Which backup chip a ROM carries, and the FLASH chip's command state
 //! machine. Shared with the DS slot-2 cart (nds/io/slot2.rs): a GBA cart in a
-//! DS reaches the same chips (GBATEK "DS Cartridge GBA Slot"). `StorageType`
-//! and `FlashStateFlag` are in types.rs; sets of them are bit masks (bit =
-//! ordinal).
+//! DS reaches the same chips (GBATEK "DS Cartridge GBA Slot"). Sets of
+//! `StorageType` and `FlashStateFlag` are bit masks (bit = ordinal).
 
-use super::*;
+ord_enum! {
+    #[allow(non_camel_case_types)] // the names reach the DS state layout (Slot2 GBA cart)
+    pub enum StorageType { stEEPROM, stSRAM, stFLASH, stFLASH512, stFLASH1M, stNone }
+}
+pub use StorageType::*;
+
+ord_enum! {
+    #[allow(non_camel_case_types)] // the names reach the DS state layout (Slot2 GBA cart)
+    pub enum FlashStateFlag {
+        fsReady, fsCmd1, fsCmd2, fsIdentification, fsPrepareWrite, fsPrepareErase, fsSetBank,
+    }
+}
+pub use FlashStateFlag::*;
 
 /// The type's printed name.
 pub fn storage_type_str(t: StorageType) -> &'static str {

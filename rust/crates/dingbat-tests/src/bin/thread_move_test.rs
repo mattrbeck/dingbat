@@ -20,7 +20,7 @@ use dingbat_core::common::rewind::{Rewind, RewindThumb, new_rewind};
 use dingbat_core::common::serialize::fnv1a;
 use dingbat_core::gb;
 use dingbat_core::gba;
-use dingbat_core::gba::rtc_calendar::{local_zone_offset, set_local_zone_offset_hook, to_calendar_seconds};
+use dingbat_core::common::calendar::{local_zone_offset, set_local_zone_offset_hook, to_calendar_seconds};
 use dingbat_core::nds::air::{firmware_with_mac, new_air_link};
 use dingbat_core::nds::nds::new_nds;
 use dingbat_core::nds::{self, AirLink, Nds, NdsBoot, boot};

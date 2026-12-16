@@ -9,7 +9,7 @@
 //! table, and the whole layout against the pinned hash. The byte format and
 //! layout are fixed: existing states must keep loading.
 
-use crate::gba::storage_chip::storage_bytes;
+use crate::common::storage_chip::storage_bytes;
 use crate::nds::*;
 use std::sync::OnceLock;
 

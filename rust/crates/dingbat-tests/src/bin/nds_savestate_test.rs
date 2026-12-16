@@ -16,8 +16,8 @@ use dingbat_core::common::serialize::{
     CoreKind, STATE_HEADER_SIZE, StateRejectKind, WholeRom, fnv1a_more, last_state_error, last_state_reject_kind,
     make_state_bytes_plain, pack_state, parse_state_thumbnail,
 };
-use dingbat_core::gba::rtc_calendar::to_calendar_seconds;
-use dingbat_core::gba::types::StorageType::*;
+use dingbat_core::common::calendar::to_calendar_seconds;
+use dingbat_core::common::storage_chip::StorageType::*;
 use dingbat_core::nds::air::{firmware_with_mac, new_air_link};
 use dingbat_core::nds::boot::synth_firmware;
 use dingbat_core::nds::dma;

@@ -21,7 +21,7 @@ use dingbat_core::common::serialize::{
     set_last_state_reject_kind,
 };
 use dingbat_core::common::test_output::TestOutput;
-use dingbat_core::gba::rtc_calendar::to_calendar_seconds;
+use dingbat_core::common::calendar::to_calendar_seconds;
 use dingbat_core::nds::types::Nds;
 use dingbat_core::util::float_str;
 use dingbat_core::{gb, gba, nds};

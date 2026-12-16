@@ -319,5 +319,5 @@ pub fn host_local_zone_offset(unix: i64) -> i64 {
 
 /// Gives this thread's cores the host's local time zone.
 pub fn install_local_zone_offset() {
-    dingbat_core::gba::rtc_calendar::set_local_zone_offset_hook(Some(host_local_zone_offset));
+    dingbat_core::common::calendar::set_local_zone_offset_hook(Some(host_local_zone_offset));
 }

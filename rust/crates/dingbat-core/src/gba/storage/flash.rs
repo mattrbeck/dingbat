@@ -24,7 +24,7 @@ impl Gba {
     }
 
     pub fn flash_storage_write(&mut self, address: u32, value: u8) {
-        // the command state machine is shared with the DS slot-2 cart (storage_chip.rs)
+        // the command state machine is shared with the DS slot-2 cart (common/storage_chip.rs)
         let Storage { memory, kind, .. } = &mut self.storage;
         let StorageKind::Flash(fl) = kind else { panic!("storage is not Flash") };
         if flash_write(memory, &mut fl.state, &mut fl.bank, fl.flash_type, address, value) {

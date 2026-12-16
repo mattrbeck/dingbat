@@ -20,8 +20,8 @@
 
 pub use crate::common::host::*;
 pub use crate::common::serialize::*;
+pub use crate::common::storage_chip::{FlashStateFlag, FlashStateFlag::*, StorageType, StorageType::*};
 pub use crate::common::util::*;
-pub use crate::gba::types::{FlashStateFlag, FlashStateFlag::*, StorageType, StorageType::*};
 pub use crate::util::*;
 pub use crate::{knob, ord_enum};
 pub use std::cell::RefCell;

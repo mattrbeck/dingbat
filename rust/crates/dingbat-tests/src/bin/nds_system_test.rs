@@ -10,7 +10,7 @@
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
 use dingbat_core::common::host::unix_now;
-use dingbat_core::gba::rtc_calendar::{from_bcd, from_calendar_seconds, local_zone_offset};
+use dingbat_core::common::calendar::{from_bcd, from_calendar_seconds, local_zone_offset};
 use dingbat_core::nds::backup::image_len;
 use dingbat_core::nds::cart;
 use dingbat_core::nds::divsqrt::{self, new_divsqrt};

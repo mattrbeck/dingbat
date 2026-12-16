@@ -1,6 +1,6 @@
 //! Every GBA type, the register layouts included, and the machine `Gba`.
-//! Types of other modules (serial, arm, storage_chip, rtc_calendar) are here
-//! too when more than one file uses them.
+//! Types of other modules (serial, arm) are here too when more than one file
+//! uses them.
 
 use super::*;
 use crate::common::ram::Ram;
@@ -403,44 +403,6 @@ gba_reg16!(
     KEYINPUT,
     KEYCNT
 );
-
-// ---- Backup chip types ----
-
-ord_enum! {
-    #[allow(non_camel_case_types)] // the names reach the DS state layout (Slot2 GBA cart)
-    pub enum StorageType { stEEPROM, stSRAM, stFLASH, stFLASH512, stFLASH1M, stNone }
-}
-pub use StorageType::*;
-
-ord_enum! {
-    #[allow(non_camel_case_types)] // the names reach the DS state layout (Slot2 GBA cart)
-    pub enum FlashStateFlag {
-        fsReady, fsCmd1, fsCmd2, fsIdentification, fsPrepareWrite, fsPrepareErase, fsSetBank,
-    }
-}
-pub use FlashStateFlag::*;
-
-// ---- RTC calendar ----
-
-#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
-pub struct CalendarTime {
-    pub year: isize,
-    pub month: isize,
-    pub day: isize,
-    pub hour: isize,
-    pub minute: isize,
-    pub second: isize,
-    pub weekday: isize,
-}
-
-#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
-pub struct TrailerClock {
-    pub seconds: i64,
-    pub weekday: isize,
-    pub latch: i64,
-    pub has_status: bool,
-    pub status: u8,
-}
 
 // ---- Pipeline ----
 

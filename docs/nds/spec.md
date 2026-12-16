@@ -165,7 +165,7 @@ rust/crates/dingbat-core/src/nds/
   io/backup.rs     save chip: EEPROM/FRAM/FLASH, detection, .sav fitting,
                    IR-cart front-end (docs/nds/saves.md)
   io/slot2.rs      GBA slot: open bus, GBA cart (ROM, SRAM/FLASH/EEPROM via
-                   gba/storage_chip.rs, GPIO), Rumble Pak, Expansion Pak
+                   common/storage_chip.rs, GPIO), Rumble Pak, Expansion Pak
                    (docs/nds/slot2.md)
   io/spu.rs        ARM7 sound: 16 channels, capture, stereo out at 32728.5 Hz
   io/rtc.rs        ARM7 RTC (host clock, or emulated time from a date),

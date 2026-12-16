@@ -802,7 +802,7 @@ impl Nds {
     }
 
     /// Headless glue: the RTC runs from emulated time starting at `calendar_seconds`
-    /// (`crate::gba::rtc_calendar::to_calendar_seconds`), for reproducible runs.
+    /// (`crate::common::calendar::to_calendar_seconds`), for reproducible runs.
     pub fn set_fixed_clock(&mut self, calendar_seconds: i64) {
         self.rtc.set_fixed_clock(&mut self.sched, calendar_seconds);
     }

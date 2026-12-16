@@ -7,7 +7,7 @@
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
-use dingbat_core::gba::types::StorageType::*;
+use dingbat_core::common::storage_chip::StorageType::*;
 use dingbat_core::nds::nds::new_nds;
 use dingbat_core::nds::slot2::*;
 use dingbat_core::nds::types::*;

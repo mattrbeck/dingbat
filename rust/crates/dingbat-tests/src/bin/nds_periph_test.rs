@@ -11,7 +11,7 @@
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
-use dingbat_core::gba::rtc_calendar::to_calendar_seconds;
+use dingbat_core::common::calendar::to_calendar_seconds;
 use dingbat_core::nds::input;
 use dingbat_core::nds::mic;
 use dingbat_core::nds::nds::new_nds;

@@ -3,7 +3,7 @@
 //! Each value's evidence: docs/nds/slot2.md. `GbaCart.flash_state` is a
 //! `FlashStateFlag` bit mask.
 
-use crate::gba::storage_chip::*;
+use crate::common::storage_chip::*;
 use crate::nds::*;
 
 // Halfwords at 0x080000B0-BF: from the reference runs only (GBATEK is silent).

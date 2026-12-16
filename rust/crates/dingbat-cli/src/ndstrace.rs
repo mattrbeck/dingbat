@@ -2,7 +2,7 @@
 //! and length, both PCs; HD and GPU-scene hashes when asked).
 
 use dingbat_core::common::serialize::fnv1a;
-use dingbat_core::gba::rtc_calendar::to_calendar_seconds;
+use dingbat_core::common::calendar::to_calendar_seconds;
 use dingbat_core::nds::nds::new_nds;
 use dingbat_core::nds::types::{NdsBoot, NdsButton};
 

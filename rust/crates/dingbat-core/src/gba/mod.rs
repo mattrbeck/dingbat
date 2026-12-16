@@ -15,12 +15,14 @@
 
 pub use crate::common::atomicfile::*;
 pub use crate::common::audio_out::*;
+pub use crate::common::calendar::*;
 pub use crate::common::host::*;
 pub use crate::common::input::*;
 pub use crate::common::psg::*;
 pub use crate::common::psg_channels::*;
 pub use crate::common::scheduler::*;
 pub use crate::common::serialize::*;
+pub use crate::common::storage_chip::*;
 pub use crate::common::test_output::*;
 pub use crate::common::util::*;
 pub use crate::util::*;
@@ -41,10 +43,6 @@ pub use gba::*;
 #[path = "rtc_calendar.rs"]
 pub mod rtc_calendar;
 pub use rtc_calendar::*;
-// shared with the DS
-#[path = "storage_chip.rs"]
-pub mod storage_chip;
-pub use storage_chip::*;
 // generated data
 #[path = "hle_bios_image.rs"]
 pub mod hle_bios_image;

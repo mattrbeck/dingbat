@@ -680,17 +680,7 @@ impl Mbc {
 // The year is a leap year when the alarm page's 2-bit counter is 0 (endrift),
 // separate from the year so year 00 can still be common, as 2100 will be.
 pub fn tama5_days_in_month(month: isize, leap_counter: isize) -> isize {
-    match month {
-        2 => {
-            if leap_counter == 0 {
-                29
-            } else {
-                28
-            }
-        }
-        4 | 6 | 9 | 11 => 30,
-        _ => 31,
-    }
+    crate::common::calendar::month_days(month, leap_counter == 0)
 }
 
 impl Mbc {
@@ -751,60 +741,23 @@ impl Mbc {
     }
 }
 
-/// The UTC calendar fields of a unix time that tama5_seed_clock reads.
-/// `weekday`: Monday = 0; `month`: January = 1.
-#[derive(Clone, Copy, Default)]
-pub struct UtcTime {
-    pub second: isize,
-    pub minute: isize,
-    pub hour: isize,
-    pub monthday: isize,
-    pub month: isize,
-    pub year: isize,
-    pub weekday: isize,
-}
-
-pub fn utc_from_unix(t: i64) -> UtcTime {
-    let days = t.div_euclid(86400);
-    let secs = t.rem_euclid(86400);
-    // 1970-01-01 was a Thursday (3)
-    let weekday = (days + 3).rem_euclid(7);
-    // days -> civil date, proleptic Gregorian
-    let z = days + 719468;
-    let era = z.div_euclid(146097);
-    let doe = z - era * 146097;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = yoe + era * 400 + (if m <= 2 { 1 } else { 0 });
-    UtcTime {
-        second: (secs % 60) as isize,
-        minute: ((secs / 60) % 60) as isize,
-        hour: (secs / 3600) as isize,
-        monthday: d as isize,
-        month: m as isize,
-        year: y as isize,
-        weekday: weekday as isize,
-    }
-}
-
 impl Mbc {
     // No battery file: the TC8521AM runs off its own cell, so a cartridge always
     // has some time in it. UTC, so the deterministic-RTC override gives both
     // netplay peers the same answer.
     pub fn tama5_seed_clock(&mut self) {
-        let now = utc_from_unix(gb_rtc_now());
+        // Calendar seconds are unix seconds read as UTC.
+        let now = crate::common::calendar::from_calendar_seconds(gb_rtc_now());
         self.tama5().rtc_pages[1][0x0A] = 1;
         self.tama5_set_hour24(now.hour);
         self.tama5_set_minutes(now.minute);
         let c = self.tama5();
         c.rtc_pages[0][0] = (now.second % 10) as u8;
         c.rtc_pages[0][1] = (now.second / 10) as u8;
-        c.rtc_pages[0][6] = (now.weekday % 7) as u8;
-        c.rtc_pages[0][7] = (now.monthday % 10) as u8;
-        c.rtc_pages[0][8] = (now.monthday / 10) as u8;
+        // Monday = 0 (from_calendar_seconds: Sunday = 0)
+        c.rtc_pages[0][6] = ((now.weekday + 6) % 7) as u8;
+        c.rtc_pages[0][7] = (now.day % 10) as u8;
+        c.rtc_pages[0][8] = (now.day / 10) as u8;
         c.rtc_pages[0][9] = (now.month % 10) as u8;
         c.rtc_pages[0][0x0A] = (now.month / 10) as u8;
         c.rtc_pages[0][0x0B] = ((now.year % 100) % 10) as u8;

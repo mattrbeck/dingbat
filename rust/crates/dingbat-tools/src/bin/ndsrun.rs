@@ -89,7 +89,7 @@
 mod ndsrun;
 
 use dingbat_core::common::rewind::REWIND_CAP_BYTES;
-use dingbat_core::gba::rtc_calendar::to_calendar_seconds;
+use dingbat_core::common::calendar::to_calendar_seconds;
 use dingbat_core::nds::rewinding::{nds_rewind_frame, nds_rewind_tick, new_nds_rewind};
 use dingbat_core::nds::*;
 use ndsrun::*;
