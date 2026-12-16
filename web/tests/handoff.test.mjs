@@ -398,3 +398,63 @@ test("a session from a deleted generation of the game does not hold this one bac
   assert.ok(s, "this device's session replaced the stale one");
   assert.equal(drive.get("stateauto:A.gba").appProperties?.gen, "2");
 });
+
+// Handoff.bug_clash_held_switch_takes_other_game: this device's "A.gba" is
+// another game than Drive's (another device added a different file of that
+// name), and the move aside failed (an aborted IndexedDB transaction, as on a
+// full device), so the game is held (romClashHeld). Drive's save and session
+// of that name are another game's: no hand-off, and no Switch to them.
+test("a game held by a name clash is not handed another game's save", async () => {
+  const clock = makeClock();
+  const drive = makeDrive({ clock });
+  // The other device's "A.gba" (first byte 0x0b, another size), its save and
+  // a session taken with it, all on Drive.
+  const other = await device(drive, clock);
+  const save = u8(0x0b, 9);
+  other.context.__rec = { bytes: u8(0x0b, 9), ts: 777, by: "other-device", dev: "iPhone",
+                          saveSig: other.runIn(`saveSignature(new Uint8Array([0x0b, 9]))`) };
+  const bundle = await other.runIn(`sessionBundle("A.gba", __rec)`);
+  // Seed Drive through the fake's own upload path: put files as another device would.
+  for (const [name, bytes] of [["rom:A.gba", u8(0x0b, 1, 2, 3, 4, 5)], ["save:A.gba", save],
+                               ["stateauto:A.gba", bundle]]) {
+    other.idb.set(name, name.startsWith("rom:") ? { name: "A.gba", data: bytes } :
+      name.startsWith("save:") ? bytes : null);
+  }
+  other.idb.delete("stateauto:A.gba");
+  other.context.__b = bundle;
+  await other.runIn(`writeSyncBytes("stateauto:A.gba", __b)`);
+  other.api.syncState.queueUp.push("rom:A.gba", "save:A.gba", "stateauto:A.gba");
+  await other.api.flushSync();
+  await drain();
+  assert.ok(drive.get("rom:A.gba") && drive.get("save:A.gba") && drive.get("stateauto:A.gba"));
+
+  // This device: its own "A.gba", a different game, played and paused here.
+  const app = await device(drive, clock);
+  // The move aside fails: the transaction that would put the ROM under
+  // "A (2).gba" aborts.
+  app.state.idbFail = (op, key) => op === "put" && String(key).startsWith("rom:A (2)");
+  app.runIn(`launchRom("A.gba")`);
+  await drain();
+  assert.equal(app.api.currentOriginalName, "A.gba");
+  app.runIn(`core.ram = [0x0a, 4]; FS.files.set("rom.sav", new Uint8Array(core.ram)); sessionMoved = true;`);
+  app.runIn("showMainMenu()");
+  await drain();
+  eq(app.idb.get("save:A.gba"), u8(0x0a, 4), "this game's own save, stored");
+
+  await app.api.flushSync();
+  await drain();
+  assert.ok(app.runIn(`romClashHeld.has("A.gba")`), "held: the move aside failed");
+  eq(drive.get("save:A.gba").bytes, save, "nothing of this game went up");
+
+  await app.api.pullSync();
+  await drain();
+  assert.ok(app.runIn(`romClashHeld.has("A.gba")`), "still held");
+  const offered = app.toasts.some((t) => t.includes("since you opened it here"));
+  if (offered) {
+    await app.runIn(`switchToHandoff("A.gba")`);
+    await drain(30);
+  }
+  // The property: a held game's files are never another game's.
+  eq(app.idb.get("save:A.gba"), u8(0x0a, 4), "this game's own save is still here (offered: " + offered + ")");
+  assert.equal(offered, false, "Switch offered to another game's moment: " + app.toasts.join(" | "));
+});

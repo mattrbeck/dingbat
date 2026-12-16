@@ -5115,6 +5115,8 @@ const handoffLive = (game, remote) => handoffStash?.game === game &&
   handoffStash.news.some((n) => remote.get(n.key)?.modifiedTime === n.f.modifiedTime);
 const switchToHandoff = async (game) => {
   if (currentOriginalName !== game || handoffStash?.game !== game) return;
+  // Held by a name clash since it was offered (pullSyncInner's hand-off).
+  if (romClashHeld.has(game)) return;
   const { news } = handoffStash;
   handoffStash = null;
   handoffOffered = "";
@@ -5297,9 +5299,11 @@ const pullSyncInner = async ({ silent = true } = {}) => {
     live(await expireKeptSaves());
 
     // The game in memory, played on another device since (see Hand-off).
+    // Not a game held by a name clash: Drive's files of its name are another game's.
     let held = currentOriginalName;
     if (held && currentRomName && !linkMode && !rollbackMode && !netActive() &&
-        loadingName !== held && lib.recents.some((r) => r.name === held)) {
+        loadingName !== held && !romClashHeld.has(held) &&
+        lib.recents.some((r) => r.name === held)) {
       // The downloads below take seconds, and the player may close the game,
       // go back into it or load another meanwhile (each moves loadGen).
       const g0 = loadGen;
