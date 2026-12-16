@@ -1,126 +1,170 @@
 -- What this models, for tools/formal/anchors.mjs (which lists stale models):
--- @models rust/crates/dingbat-desktop/src/app_input.rs: handle_input emu_pad_input push_held_input apply_trigger new_core_takes_held_input update_rumble update_fps_title
+-- @models rust/crates/dingbat-desktop/src/app_input.rs: handle_input open_dropped emu_pad_input push_held_input apply_trigger new_core_takes_held_input update_rumble update_fps_title
 -- @models rust/crates/dingbat-desktop/src/app_ui.rs: render_imgui show_menu_bar
--- @models rust/crates/dingbat-desktop/src/app_load.rs: load_rom process_pending_state
+-- @models rust/crates/dingbat-desktop/src/app_load.rs: load_rom reset_game process_pending_state
+-- @models rust/crates/dingbat-desktop/src/app_netlink.rs: linked_now service_link_setup service_netlink teardown_netlink link_mid_frame
 -- @models rust/crates/dingbat-desktop/src/main.rs: main
 -- @models rust/crates/dingbat-desktop/src/held_input.rs: held take_changes core_replaced bindable_key route_key pad_added pad_removed pad_button pad_stick pad_trigger trigger_held apply_trigger
 -- @models rust/crates/dingbat-desktop/src/keybindings_widget.rs: wants_input_keybindings_widget key_released apply_keybindings_widget reset_keybindings_widget
--- @models rust/crates/dingbat-desktop/src/controller_widget.rs: wants_input_controller_widget button_released
--- @models rust/crates/dingbat-desktop/src/config_editor.rs: capturing_keys capturing_buttons render_config_editor do_apply do_reset
+-- @models rust/crates/dingbat-desktop/src/controller_widget.rs: wants_input_controller_widget button_released apply_controller_widget reset_controller_widget
+-- @models rust/crates/dingbat-desktop/src/config_editor.rs: capturing_keys capturing_buttons end_captures render_config_editor do_apply do_reset
 
 /-
-# Run/pause state and the input path of the desktop app (src/dingbat.nim)
+# Run/pause state and the input path of the desktop app
 
-Written against a2e038f82. Line numbers are src/dingbat.nim at a2e038f82
-unless marked; Part 1 is the code as it was then. Part 2's fix shipped
-(src/dingbat/frontend/held_input.nim).
+Models the Rust desktop app (`rust/crates/dingbat-desktop/src/`) at 7d69f19a
+(2026-12-15). Part 1 is the old code the first audit found (a2e038f82, the
+Nim frontend); it stays as the record of what was fixed. Part 2 (`stepF`) is
+the code now: held_input.rs and the handle_input that calls it.
 
 ## The loop
 
-`main` (2107) runs one `while app.running` loop whose phases run in a fixed
-order, and `pc` is the phase:
+`main` runs one `while app.running` loop whose phases run in a fixed order,
+and `pc` is the phase:
 
-* `emu`     -- 2430-2486: `stepping = paused and pending_step`, `pending_step = false`;
-               if `rewinding` (and no link) pop a rewind snapshot, else run one frame if
-               `not paused or stepping` and (`stepping` or the pacing gate says due);
-               a linked GBA goes through `netlink.step_frame()`; push rewind history.
-               Then `process_pending_state()` (2522-2523): Quick Save.
-* `input`   -- `handle_input()` (2546) drains every queued SDL event; any number of
+* `emu`     -- the frame, under `caught`: `stepping = paused && pending_step`,
+               `pending_step = false`; if `rewinding` (and no link) pop a rewind
+               snapshot every 33 ms, else run one frame if `!paused || stepping`
+               and (`stepping` or the pacing gate says due); a linked GBA runs
+               through `step_frame_for`; push rewind history. Then
+               `service_netlink` (a peer's BYE ends the link) and
+               `process_pending_state` (Quick Save).
+* `input`   -- `handle_input` drains every queued SDL event; any number of
                them, in any order the user produces.
-* `post`    -- `update_rumble()` (2547), `update_link_auto()`, `service_link_setup()`
-               (which may complete `finish_link`, 1826).
-* `present` -- the present gate (2556); `render_imgui()` (2584), whose skip
-               condition (1271-1283) returns before `igNewFrame`.
+* `post`    -- `update_rumble`, `update_link_auto`, `service_link_setup` (which
+               may bind a link: `linked_now`).
+* `present` -- the present gate, then `render_imgui`, whose skip condition
+               returns before `igNewFrame`.
 * `ui`      -- menu clicks and widget callbacks, which run inside `render_imgui`.
-* `title`   -- `update_fps_title` (2602); loop back to `emu`.
+* `title`   -- `update_fps_title`; then, if the iteration neither ran a frame
+               nor presented, the idle wait, which may run `handle_input` again;
+               loop back to `emu`.
 
-User input is injected only where the code receives it: SDL events in `input`,
-ImGui clicks in `ui` (reached only when the present ran and ImGui was not
-skipped).
+User input is injected only where the code receives it: SDL events in `input`
+(and in `title`, for the idle branch's second `handle_input`; the model allows
+it at every `title`, more than the code does), ImGui clicks in `ui` (reached
+only when the present ran and ImGui was not skipped).
+
+| Rust | modelled by |
+|---|---|
+| main.rs `main`: the loop, the rewind branch, `stepping` | `emulateA`, `popA`, `frameA` |
+| app_load.rs `process_pending_state` | `pendingA` |
+| app_input.rs `handle_input`, held_input.rs `route_key` | `keyF` (Part 1: `keyA`) |
+| held_input.rs `pad_button` / `pad_stick` / `pad_added` / `pad_removed`, `held` / `take_changes` via `push_held_input` | `padBtnF`, `setStF`, `coreOf` |
+| app_input.rs `apply_trigger` -> held_input.rs `apply_trigger` | `ffF` |
+| app_load.rs `load_rom` (`open_dropped`, `reset_game`) -> `new_core_takes_held_input` | `loadF` |
+| app_netlink.rs `service_link_setup` -> `linked_now` | `linkUp` |
+| app_netlink.rs `teardown_netlink` (step error, `service_netlink`, Disconnect, `load_rom`) | `linkLost` |
+| app_input.rs `update_rumble` | `post` |
+| app_ui.rs `render_imgui` (skip condition, Emulation menu), `show_menu_bar` | `presentA`, `skip`, `menuFFA`, `menu2xA` |
+| config_editor.rs `render_config_editor`, `capturing_keys` / `capturing_buttons`, `end_captures`, `do_apply`, `do_reset` | `openSettings`, `closeSettingsX`, `settingsOK`, `kbVisible` |
+| keybindings_widget.rs `key_released`, controller_widget.rs `button_released` | `kbSel`, `ctlSel` |
 
 ## What is abstracted, and why the properties survive it
 
-* One GBA game is always loaded (`emu_kind = ekGBA`). The home screen has no
-  core; the GB core's handler is the same code (1695-1707) except that Tab is
-  not link-gated, and there is no GB link.
-* Keys: the ones the properties need, with the default bindings (config.nim
-  210-223): Z = A, S = R, Right = RIGHT; Grave = rewind; Tab / Shift+Tab; Cmd
-  (Ctrl off macOS, MOD_KEY_MASK 39/42) with P / N / S = Pause / Frame Advance /
-  Quick Save. Other shortcuts (R, L, F, Q, F9, F12, 1-6) only add behaviours.
-  Inputs: A, R, RIGHT; the other seven behave like one of these.
+* One GBA game is always loaded (`emu_kind = ekGBA`), single-player or on the
+  Link Cable; the online link and the DS are not modelled. The home screen has
+  no core. A core that panics (`caught` / `guard_core` -> `core_fault`, in the
+  `desktop` profile) closes the game: the app is on the home screen, out of
+  this model; `core_fault` clears `paused`, `rewinding`, the pending requests
+  and the link, and `held` is left as it is, so the next `load_rom` presses
+  what is still held (`new_core_takes_held_input`). A failed rewind pop
+  panics there too; a failed snapshot apply ends the rewind (not modelled:
+  it only clears `rewinding`).
+* Keys: the ones the properties need, with the default bindings: Z = A,
+  S = R, Right = RIGHT; Grave = rewind; Tab / Shift+Tab; Cmd (Ctrl off macOS,
+  MOD_KEY_MASK) with P / N / S = Pause / Frame Advance / Quick Save. Other
+  shortcuts (R, L, F, Q, F9, F12, 1-6) only add behaviours. Inputs: A, R,
+  RIGHT; the other seven behave like one of these. Settings > Rewind is on.
 * Pads: two pads, each with A, D-pad right, the left stick's right half and
-  the right trigger. Controller bindings are the defaults (A -> A, DPAD_RIGHT ->
-  RIGHT). `bound_button_held` reads SDL's live button state (`Phys`).
+  the right trigger, default controller bindings (A -> A, DPAD_RIGHT -> RIGHT).
 * `Phys` is the physical world as of the last SDL event handled. A key or button
-  changes physically and its event is handled in the same `input` phase (SDL
+  changes physically and its event is handled in the same input phase (SDL
   queues it in between, and nothing else reads it before `handle_input`), so an
   event's physical change and its handling are one model event.
-* A KeyDown for a key already held is SDL's key repeat (`kev.repeat` is never
-  read by handle_input).
-* Focus loss (`focusLost`): SDL_SetKeyboardFocus(NULL) -> SDL_ResetKeyboard
-  releases every held key in scancode order, each KeyUp carrying the modifier
-  state at that moment (SDL 2.0.22 SDL_keyboard.c 562-574, 791): the modifier
-  keys have the highest scancodes (224-231), so every other key is released
-  while Cmd is still in `keysym.mod`.
-* Pad removal: SDL_PrivateJoystickRemoved recentres the pad first (axes to
-  zero, then buttons released, then hats; SDL_joystick.c 1302-1343) and then
-  posts the removal, so the app sees those release events, then
-  ControllerDeviceRemoved. SDL's own state is already at rest when the app
-  handles them.
+* A KeyDown for a key already held is SDL's key repeat (`kev.repeat`).
+* Focus loss (`focusLost`): SDL releases every held key in scancode order, each
+  KeyUp carrying the modifier state at that moment; the modifier keys have the
+  highest scancodes (224-231), so every other key is released while Cmd is
+  still in the event's `mod`. (Read in SDL 2 for Part 1; the fixed code acts on
+  no release, so Part 2 does not depend on the order or the modifiers.)
+* Pad removal: SDL recentres the pad and then posts the removal (Part 1, SDL 2).
+  The Rust's `pad_removed` drops every hold of that pad whatever SDL sent
+  first, so Part 2 models the unplug as one event.
 * `wck` is `io.WantCaptureKeyboard` as computed by the last `igNewFrame`
-  (imgui.cpp 5515-5524: ActiveId != 0 or a modal open; keyboard navigation is
-  not enabled). `imActive` is that condition now: `grab` is any ImGui press
-  that holds ActiveId (a click held on a widget, a text field in Cheats / Link
-  Cable / BIOS focused) or a modal (the state notice after a refused Quick
-  Load, the file dialog). Closing a window is a click, which ends the grab.
-  `mouseIdle` (the menu bar hiding after 3 s, 1215-1220) needs `wck = imActive`:
-  three seconds of visible menu bar are many presents, so ImGui has caught up.
+  (imgui.cpp 5515-5524, imgui 1.92.4 as vendored in rust/vendor/cimgui:
+  ActiveId != 0 or a modal open; keyboard navigation is off). `imActive` is
+  that condition now: `grab` is any ImGui press that holds ActiveId (a click
+  held on a widget, a text field in Cheats / Link Cable / BIOS focused) or a
+  modal (a notice, the file dialog). Closing a window is a click, which ends
+  the grab. `mouseIdle` (the menu bar hiding after 3 s, `show_menu_bar`) needs
+  `wck = imActive`: three seconds of visible menu bar are many presents, so
+  ImGui has caught up.
 * `menuVis` = `show_menu_bar()`; `winOpen` = any other ImGui surface in the
   skip condition (overlay, debug windows, cheats, save states, link window,
-  file dialog, state notice).
+  file dialog, a notice, a drag over the window).
 * Keybinding capture: `kbSel` = how many more releases `key_released` will
-  take (the selection walks UP..R, 10 inputs, then becomes none); `kbVisible`
-  = `keybindings.visible`, written only while Settings renders
-  (config_editor.nim 99). Same for the controller tab (113). Rebinding
-  (Apply of new bindings) is not modelled.
+  take (the selection walks UP..R, 10 inputs, then becomes none; with DS beta
+  on, X and Y follow); `key_released` refuses a key the game can never get
+  (`bindable_key`: Cmd, Grave, F9, F12), and Grave's release goes to the
+  rewind before the capture sees it. `kbVisible` = `keybindings.visible`,
+  written only while Settings renders. Same for the controller tab. Rebinding
+  (Apply of new bindings) is not modelled: `route_key` keeps, per held key,
+  the input its press meant, so a release lets go of that whatever the
+  bindings are by then.
+* Settings' X with unapplied edits ends the captures and asks "Discard
+  changes?" (a modal, the window still open): for the captures that is
+  `closeSettingsX`; a window left open only makes ImGui render more often.
 * The pacing gate (`scheduler_frame_due`, `gba_frame_due`) is the parameter
   `due`: it only decides whether a frame runs in this iteration, never how
-  many; the rewind pop cadence (33 ms) is the same parameter.
-* The link: `linkUp` is `finish_link` completing in `service_link_setup`
-  (post phase) or the CLI; `linkLost` is `teardown_netlink` (step_frame error or
-  peer BYE in `emu`, or Disconnect in the Link Cable window in `ui`).
-* Counters (`frames`, `ranPaused`, `stepReqs`, `quickSaves`, `pops`, ...) are
-  ghost state for stating the properties.
+  many; the rewind pop cadence (33 ms) is the same parameter. A linked frame
+  parked on the peer past `LINK_FRAME_BUDGET_MS` is counted when it starts
+  (`teardown_netlink` finishes a torn one); meanwhile `link_mid_frame` keeps a
+  Quick Save pending, which only delays it.
+* The link: `linkUp` is `linked_now` in `service_link_setup` (post phase);
+  `linkLost` is `teardown_netlink` (step_frame error or peer BYE in `emu`, or
+  Disconnect in the Link Cable window in `ui`). `load_rom` ends the link too.
+* A `load_rom` that fails (file gone, no ROM in the zip, the core refused, the
+  game open in another window) returns before it touches anything modelled
+  here: it is no event.
+* Counters (`frames`, `ranPaused`, `stepReqs`, `quickSaves`, `pops`,
+  `lateLinks`, ...) are ghost state for stating the properties.
 
-The fields `gz gs gright st1 st2 trigFF trigTurbo` belong to the fixed model
-(Part 2) only; the code as written never sets them.
+The fields `gz gs gright st1 st2 trigFF trigTurbo` belong to Part 2 only; the
+old code never sets them.
 
 ## Results
 
-* (a) The core holds a button iff a physical source holds it: **broken** both
-  ways. Stuck: a release eaten by the Cmd branch (also on Cmd+Tab), by
-  WantCaptureKeyboard, or by a binding capture, which stays on after Settings
-  is closed with its X. Dropped: keyboard, pads and the stick share each bit with
-  no merge, the last pad's unplug releases the keyboard's keys, and a reset
-  forgets held keys. `fix_no_stuck` / `fix_pads_seen` prove the fix.
-* (b) Rewind only while Grave is held: **broken** the same ways
-  (`bug_rewind_sticks_*`); then the game stays frozen. `fix_rewind_only_while_held`.
+* (a) The core holds a button iff a physical source holds it: **broken** in
+  the old code both ways. Stuck: a release eaten by the Cmd branch (also on
+  Cmd+Tab), by WantCaptureKeyboard, or by a binding capture, which stayed on
+  after Settings was closed with its X. Dropped: keyboard, pads and the stick
+  shared each bit with no merge, the last pad's unplug released the keyboard's
+  keys, and a reset forgot held keys. **Kept by the Rust** (`fix_no_stuck`,
+  `fix_pads_seen`).
+* (b) Rewind only while Grave is held: broken the same ways in the old code
+  (`bug_rewind_sticks_*`); kept now (`fix_rewind_only_while_held`).
 * (c) Frame advance runs one frame per request, only while paused: **kept**
-  (`paused_frames_are_requested`); but the menu item and a link that starts
-  after the request let that frame run through the link.
-* (d) The menu shows what runs: the Fast Forward check mark always does (both
-  read `apu.sync`); the 2x check mark does not once the trigger engages over 2x
-  (`bug_trigger_with_2x_checks_both`); Tab's key repeat flips it. `fix_radio`.
-* (e) Pause means no core frames: **kept** for frames (`paused_frames_are_requested`);
-  rewind still applies snapshots while paused (`obs_rewind_while_paused`), and
-  a paused linked side freezes its peer's whole app for up to 30 s
-  (`obs_pause_while_linked`). Rewind is never active while linked
+  (`paused_frames_are_requested`). The Frame Advance menu item and Cmd+N are
+  refused while linked, but nothing checks at the frame: a request made just
+  before a link comes up runs that paused frame through the link, in the old
+  code and in the Rust (`bug_step_request_outlives_link_start`,
+  `bug_rust_step_request_outlives_link_start`). The model of the fix had
+  claimed a check at the frame that never shipped; what holds is
+  `linked_step_needs_late_link`. Harmless to the link (NetLink's
+  `lead_bounded`).
+* (d) The menu shows what runs: kept now (`fix_radio`); in the old code the
+  2x check mark stayed on once the trigger engaged over 2x
+  (`bug_trigger_with_2x_checks_both`), and Tab's key repeat flipped it.
+* (e) Pause means no core frames: **kept** for frames
+  (`paused_frames_are_requested`); rewind still applies snapshots while paused
+  (`obs_rewind_while_paused`). Rewind is never active while linked
   (`no_rewind_while_linked`); rumble stops with pause at the next
   update_rumble (`no_rumble_while_paused`).
-* Part 3: while render_imgui is skipped ImGui's input queue grows without
-  bound, and a menu click then waits 2n frames behind n queued taps
+* Part 3: while render_imgui is skipped ImGui's input queue grew without
+  bound, and a menu click then waited 2n frames behind n queued taps
   (`Backlog.click_waits`). Fixed: the skip drops the queue
-  (`Backlog.regress_click_after_skip`).
+  (`Backlog.regress_click_after_skip`); `render_imgui` does it.
 -/
 namespace DesktopState.RunInput
 
@@ -144,9 +188,9 @@ structure Phys where
   kright : Bool  -- Right arrow held (bound to RIGHT)
   kshift : Bool  -- Shift held
   kcmd : Bool    -- Cmd (macOS) / Ctrl held: MOD_KEY_MASK
-  pad1 : Bool    -- pad 1 open, in `controllers` (1561)
+  pad1 : Bool    -- pad 1 open, in `controllers`
   pad2 : Bool
-  p1a : Bool     -- pad 1 A (DEFAULT_CONTROLLER_MAPPING -> A)
+  p1a : Bool     -- pad 1 A (bound to A)
   p1r : Bool     -- pad 1 D-pad right (-> RIGHT)
   p1st : Bool    -- pad 1 left stick past +STICK_DEADZONE on X
   p1tr : Bool    -- pad 1 right trigger past TRIGGER_THRESHOLD
@@ -193,44 +237,45 @@ def physRight (ph : Phys) : Bool :=
   ph.kright || (ph.pad1 && (ph.p1r || ph.p1st)) || (ph.pad2 && (ph.p2r || ph.p2st))
 
 structure App where
-  cA : Bool           -- the core sees A held: keypad.keyinput.a == 0 (keypad.nim 62-74)
+  cA : Bool           -- the core sees A held: keypad.keyinput's A bit clear
   cR : Bool           -- ... R
   cRight : Bool       -- ... RIGHT
-  stickR : Bool       -- stick_dirs[RIGHT] (1567): one array for every pad
-  padFF : Bool        -- pad_ff_held (1568): one flag for every pad
-  sync : Bool         -- gba_emu.apu.sync ("Fast Forward" is checked iff not sync)
-  turbo : Bool        -- gba_emu.apu.turbo ("2x Speed")
+  stickR : Bool       -- old code only: stick_dirs[RIGHT], one array for every pad
+  padFF : Bool        -- the trigger as last applied (old: pad_ff_held; now: trigger_seen)
+  sync : Bool         -- the core's apu.sync ("Fast Forward" is checked iff not sync)
+  turbo : Bool        -- the core's apu.turbo ("2x Speed")
   paused : Bool       -- app.paused
   pendingStep : Bool  -- app.pending_step
   pendingSave : Bool  -- app.pending_save
   rewinding : Bool    -- app.rewinding
-  linked : Bool       -- app.netlink != nil
+  linked : Bool       -- app.netlink.is_some()
   hist : Nat          -- snapshots in app.rewind
-  frames : Nat        -- ghost: core frames run (run_until_frame / step_frame)
+  frames : Nat        -- ghost: core frames run (run_until_frame / step_frame_for)
   ranPaused : Nat     -- ghost: of those, run with app.paused
   ranPausedLinked : Nat -- ghost: of those, run paused through the link
   stepReqs : Nat      -- ghost: frame-advance requests accepted (pending_step := true)
   quickSaves : Nat    -- ghost: slot-0 saves by process_pending_state
   pops : Nat          -- ghost: rewind snapshots applied
   popsPaused : Nat    -- ghost: of those, applied with app.paused
-  rumble : Bool       -- rumble_on (471)
+  rumble : Bool       -- app.rumble_on
   wck : Bool          -- io.WantCaptureKeyboard, from the last igNewFrame
   imActive : Bool     -- ImGui ActiveId != 0 or a modal popup open (what the next NewFrame reads)
-  menuVis : Bool      -- show_menu_bar() (1215)
+  menuVis : Bool      -- show_menu_bar()
   winOpen : Bool      -- another ImGui surface in the skip condition is open
   settingsOpen : Bool -- app.ce.open
+  lateLinks : Nat     -- ghost: links that came up with a frame-advance request pending
   kbTab : Bool        -- the Settings tab bar shows Keybindings (else Controller)
   kbVisible : Bool    -- app.ce.keybindings.visible
   ctlVisible : Bool   -- app.ce.controller.visible
   kbSel : Nat         -- key_released calls left before keybindings.selection is none
   ctlSel : Nat        -- button_released calls left before controller.selection is none
-  gz : Bool           -- fix only: Z's press reached the game
+  gz : Bool           -- fix only: Z's press reached the game (in held.keys)
   gs : Bool           -- fix only: S's press reached the game
   gright : Bool       -- fix only: Right's press reached the game
-  st1 : Bool          -- fix only: pad 1's stick holds RIGHT
+  st1 : Bool          -- fix only: pad 1's stick holds RIGHT (its PadHolds.stick)
   st2 : Bool          -- fix only: pad 2's stick holds RIGHT
-  trigFF : Bool       -- fix only: the trigger's pull turned fast forward on
-  trigTurbo : Bool    -- fix only: 2x Speed before that pull
+  trigFF : Bool       -- fix only: the trigger's pull turned fast forward on (trigger_ff)
+  trigTurbo : Bool    -- fix only: 2x Speed before that pull (turbo_before)
   pc : Phase
 
 structure State where
@@ -247,29 +292,29 @@ def init : State :=
            pendingSave := false, rewinding := false, linked := false, hist := 0,
            frames := 0, ranPaused := 0, ranPausedLinked := 0, stepReqs := 0, quickSaves := 0,
            pops := 0, popsPaused := 0, rumble := false, wck := false, imActive := false,
-           menuVis := false, winOpen := false, settingsOpen := false, kbTab := true,
+           menuVis := false, winOpen := false, settingsOpen := false, lateLinks := 0, kbTab := true,
            kbVisible := false, ctlVisible := false, kbSel := 0, ctlSel := 0,
            gz := false, gs := false, gright := false, st1 := false, st2 := false,
            trigFF := false, trigTurbo := false, pc := .emu } }
 
 inductive Ev where
   | emulate (due : Bool)          -- emu: the frame / rewind-pop phase, then process_pending_state
-  | linkLost                      -- teardown_netlink (2464/2467), or Disconnect (ui)
+  | linkLost                      -- teardown_netlink (emu), or Disconnect (ui)
   | key (k : Key) (down : Bool)   -- input: an SDL KeyDown (a repeat if held) / KeyUp
   | focusLost                     -- input: the window loses keyboard focus (Cmd+Tab ...)
-  | padBtn (p dpad down : Bool)   -- input: ControllerButtonDown/Up
-  | stick (p on : Bool)           -- input: ControllerAxisMotion on LEFTX (on = past the deadzone)
-  | trig (p on : Bool)            -- input: ControllerAxisMotion on TRIGGERRIGHT
-  | padAdd (p : Bool)             -- input: ControllerDeviceAdded
-  | padRemove (p : Bool)          -- input: unplug: SDL's recentring events, then ControllerDeviceRemoved
-  | mouseMove                     -- input: MouseMotion (1758): the menu bar shows
+  | padBtn (p dpad down : Bool)   -- input: a gamepad button down/up
+  | stick (p on : Bool)           -- input: axis motion on LEFTX (on = past the deadzone)
+  | trig (p on : Bool)            -- input: axis motion on the right trigger
+  | padAdd (p : Bool)             -- input: a gamepad added
+  | padRemove (p : Bool)          -- input: unplug (SDL's recentring events, then the removal)
+  | mouseMove                     -- input: mouse motion: the menu bar shows
   | mouseIdle                     -- the menu bar hides (3 s idle, or the mouse leaves)
-  | drop                          -- input: DropFile of a ROM -> load_rom (1761-1766)
+  | drop                          -- input: a ROM dropped on the window -> load_rom
   | drained                       -- input: the SDL queue is empty
-  | linkUp                        -- post: service_link_setup -> finish_link (1826-1846)
+  | linkUp                        -- post: service_link_setup -> linked_now
   | post (motor : Bool)           -- post: update_rumble (motor = the cart's rumble motor)
-  | present (due : Bool)          -- present: the present gate (2556), then render_imgui
-  | menuPause | menuStep | menuFF | menu2x | menuReset   -- ui: Emulation menu (1328-1371)
+  | present (due : Bool)          -- present: the present gate, then render_imgui
+  | menuPause | menuStep | menuFF | menu2x | menuReset   -- ui: Emulation menu
   | grab | ungrab                 -- ui: ImGui takes / drops ActiveId (or a modal opens / closes)
   | openSettings | closeSettingsX | settingsOK | switchTab
   | pickKey (n : Nat)             -- ui: a Keybindings button: selection = that input
@@ -279,29 +324,29 @@ inductive Ev where
   | title (sec : Bool)            -- title: update_fps_title; back to emu
   deriving DecidableEq, Repr
 
-/-! ## Part 1: the code as written -/
+/-! ## Part 1: the old code (a2e038f82), kept as the record of what was fixed -/
 
-/-- The KeyDown/KeyUp arm of handle_input (1634-1690), given the modifier state
-the event carries. -/
+/-- The old KeyDown/KeyUp arm of handle_input, given the modifier state the
+event carries. -/
 def keyA (a : App) (cmd shift : Bool) (k : Key) (down : Bool) : App :=
-  if a.wck then a                                                     -- 1640: `continue`
-  else if a.kbVisible && decide (a.kbSel > 0) then                    -- 1642-1643
+  if a.wck then a                                                     -- `continue`
+  else if a.kbVisible && decide (a.kbSel > 0) then
     if down then a else { a with kbSel := a.kbSel - 1 }               -- key_released
-  else if cmd then                                                    -- 1644-1667: on RELEASE
+  else if cmd then                                                    -- on RELEASE
     if down then a else
     match k with
-    | .p => { a with paused := !a.paused }                            -- 1649-1650
-    | .n => if a.paused && !a.linked then                             -- 1651-1654
+    | .p => { a with paused := !a.paused }
+    | .n => if a.paused && !a.linked then
               { a with pendingStep := true, stepReqs := a.stepReqs + 1 } else a
-    | .s => { a with pendingSave := true }                            -- 1655-1656
+    | .s => { a with pendingSave := true }
     | _ => a
   else
     match k with
-    | .bq => { a with rewinding := down && !a.linked }                -- 1674-1677
-    | .z => { a with cA := down }                                     -- 1679-1680
+    | .bq => { a with rewinding := down && !a.linked }
+    | .z => { a with cA := down }
     | .s => { a with cR := down }
     | .right => { a with cRight := down }
-    | .tab =>                                                         -- 1681-1690
+    | .tab =>
       if down && !a.linked then
         if shift then
           { a with turbo := !a.turbo, sync := if !a.turbo then true else a.sync }
@@ -324,29 +369,29 @@ def resetOrder : List Key := [.n, .p, .s, .z, .tab, .bq, .right, .shift, .cmd]
 def resetWith (f : State → Key → Bool → State) (s : State) : State :=
   resetOrder.foldl (fun s k => if s.ph.key k then f s k false else s) s
 
-/-- bound_button_held(RIGHT) (1578-1583): any open pad's button bound to RIGHT. -/
+/-- The old bound_button_held(RIGHT): any open pad's button bound to RIGHT. -/
 def padHeldR (ph : Phys) : Bool := (ph.pad1 && ph.p1r) || (ph.pad2 && ph.p2r)
 
-/-- The ControllerButtonDown/Up arm (1729-1738). -/
+/-- The old gamepad button arm. -/
 def padBtnA (a : App) (dpad down : Bool) : App :=
-  if a.ctlVisible && decide (a.ctlSel > 0) then                       -- 1732-1733
+  if a.ctlVisible && decide (a.ctlSel > 0) then
     if down then a else { a with ctlSel := a.ctlSel - 1 }
-  else if dpad then                                                   -- 1736-1738
+  else if dpad then
     if down || !a.stickR then { a with cRight := down } else a
   else { a with cA := down }
 
-/-- set_stick_dir(RIGHT, on) (1585-1590). -/
+/-- The old set_stick_dir(RIGHT, on). -/
 def setStick (ph : Phys) (a : App) (on : Bool) : App :=
   if a.stickR == on then a
   else if !on && padHeldR ph then { a with stickR := on }
   else { a with stickR := on, cRight := on }
 
-/-- set_fast_forward(held) (1592-1602). -/
+/-- The old set_fast_forward(held). -/
 def setFF (a : App) (held : Bool) : App :=
   if held == a.padFF then a else { a with padFF := held, sync := !held }
 
 /-- Unplugging pad `p`: SDL recentres it (axes, then buttons, then the hat that
-carries the D-pad), then ControllerDeviceRemoved (1717-1727). -/
+carries the D-pad), then the removal, which the old code handled so. -/
 def removeA (ph : Phys) (a : App) (p : Bool) : Phys × App :=
   let ph0 := ph.rest p
   let a := if ph.stk p then setStick ph0 a false else a
@@ -354,26 +399,26 @@ def removeA (ph : Phys) (a : App) (p : Bool) : Phys × App :=
   let a := if ph.btn p false then padBtnA a false false else a
   let a := if ph.btn p true then padBtnA a true false else a
   let ph1 := ph0.setConn p false
-  if !ph1.pad1 && !ph1.pad2 then                                      -- 1723-1727
+  if !ph1.pad1 && !ph1.pad2 then                                      -- the last pad
     (ph1, setFF { a with stickR := false, cA := false, cR := false, cRight := false } false)
   else (ph1, a)
 
-/-- load_rom (694-767): a fresh core (keypad all released, apu.sync on,
-turbo off), rewind cleared and `rewinding = false` (744-745), `paused = false`,
-pending save/load dropped (763-765). stick_dirs and pad_ff_held are kept. -/
+/-- The old load_rom: a fresh core (keypad all released, apu.sync on, turbo
+off), rewind cleared and `rewinding = false`, `paused = false`, pending
+save/load dropped. stick_dirs and pad_ff_held were kept. -/
 def loadA (a : App) : App :=
   { a with cA := false, cR := false, cRight := false, sync := true, turbo := false,
            rewinding := false, paused := false, pendingSave := false, hist := 0 }
 
-/-- The rewind branch (2432-2450): a snapshot applied every 33 ms (`due`). -/
+/-- The rewind branch of `main`: a snapshot applied every 33 ms (`due`). -/
 def popA (a : App) (due : Bool) : App :=
   if due && decide (a.hist > 0) then
     { a with hist := a.hist - 1, pops := a.pops + 1,
              popsPaused := if a.paused then a.popsPaused + 1 else a.popsPaused }
   else a
 
-/-- One core frame (2451-2476: run_until_frame, or step_frame when linked) and
-the rewind push (2479-2486, not while linked). -/
+/-- One core frame (run_until_frame, or step_frame_for when linked) and the
+rewind push (not while linked). -/
 def frameA (a : App) : App :=
   { a with frames := a.frames + 1,
            ranPaused := if a.paused then a.ranPaused + 1 else a.ranPaused,
@@ -381,27 +426,28 @@ def frameA (a : App) : App :=
              if a.paused && a.linked then a.ranPausedLinked + 1 else a.ranPausedLinked,
            hist := if a.linked then a.hist else a.hist + 1 }
 
-/-- process_pending_state's Quick Save (2522-2523, 929-933). -/
+/-- process_pending_state's Quick Save. -/
 def pendingA (a : App) : App :=
   if a.pendingSave then { a with pendingSave := false, quickSaves := a.quickSaves + 1 } else a
 
-/-- The emulate phase (2430-2486), then process_pending_state. -/
+/-- The emulate phase of `main`, then process_pending_state. The same in the
+old code and the Rust: `stepping` does not look at the link. -/
 def emulateA (a : App) (due : Bool) : App :=
-  let stepping := a.paused && a.pendingStep                           -- 2430
-  let a' := { a with pendingStep := false }                           -- 2431
+  let stepping := a.paused && a.pendingStep
+  let a' := { a with pendingStep := false }
   let a'' :=
-    if a'.rewinding && !a'.linked then popA a' due                    -- 2432
-    else if (!a'.paused || stepping) && (stepping || due) then frameA a'  -- 2451, 2454
+    if a'.rewinding && !a'.linked then popA a' due
+    else if (!a'.paused || stepping) && (stepping || due) then frameA a'
     else a'
   { pendingA a'' with pc := .input }
 
-/-- render_imgui's skip condition (1271-1283). -/
+/-- render_imgui's skip condition. -/
 def skip (a : App) : Bool :=
   !a.paused && !a.rewinding && !a.menuVis && !a.settingsOpen && !a.winOpen
 
 /-- The present phase: no present, or render_imgui returning early (no
 igNewFrame), or igNewFrame (WantCaptureKeyboard recomputed) and the Settings
-window's tab bar writing `visible` (config_editor.nim 99, 113). -/
+window's tab bar writing `visible` (render_config_editor). -/
 def presentA (a : App) (due : Bool) : App :=
   if !due || skip a then { a with pc := .title }
   else { a with wck := a.imActive,
@@ -409,12 +455,12 @@ def presentA (a : App) (due : Bool) : App :=
                 ctlVisible := if a.settingsOpen then !a.kbTab else a.ctlVisible,
                 pc := .ui }
 
-/-- The "Fast Forward" item (1356-1360): checked = not sync; a click flips it. -/
+/-- The "Fast Forward" item: checked = not sync; a click flips it. -/
 def menuFFA (a : App) : App :=
   let ff := a.sync
   { a with sync := !ff, turbo := if ff then false else a.turbo }
 
-/-- The "2x Speed" item (1353-1355). -/
+/-- The "2x Speed" item. -/
 def menu2xA (a : App) : App :=
   { a with turbo := !a.turbo, sync := if !a.turbo then true else a.sync }
 
@@ -426,30 +472,33 @@ def step (s : State) : Ev → State
   | .padBtn p dp d => { ph := s.ph.setBtn p dp d, a := padBtnA s.a dp d }
   | .stick p on => let ph := s.ph.setStk p on; { ph := ph, a := setStick ph s.a on }
   | .trig p on => { ph := s.ph.setTrg p on, a := setFF s.a on }
-  | .padAdd p => { s with ph := (s.ph.rest p).setConn p true }      -- 1709-1715
+  | .padAdd p => { s with ph := (s.ph.rest p).setConn p true }
   | .padRemove p => let r := removeA s.ph s.a p; { ph := r.1, a := r.2 }
   | .mouseMove => { s with a := { s.a with menuVis := true } }
   | .mouseIdle => { s with a := { s.a with menuVis := false } }
   | .drop => { s with a := loadA s.a }
   | .drained => { s with a := { s.a with pc := .post } }
-  -- finish_link: rewind.clear(), rewinding = false (1836-1837)
-  | .linkUp => { s with a := { s.a with linked := true, rewinding := false, hist := 0 } }
-  -- update_rumble (1614): rumble_on = gb_rumble and not paused and motor_on
+  -- linked_now: rewind.clear(), rewinding = false
+  | .linkUp =>
+    { s with a := { s.a with
+      linked := true, rewinding := false, hist := 0,
+      lateLinks := if s.a.pendingStep then s.a.lateLinks + 1 else s.a.lateLinks } }
+  -- update_rumble: rumble_on = gb_rumble && !paused && motor_on
   | .post motor => { s with a := { s.a with rumble := motor && !s.a.paused, pc := .present } }
   | .present due => { s with a := presentA s.a due }
-  | .menuPause => { s with a := { s.a with paused := !s.a.paused } }   -- 1330-1331 (BoolPtr)
-  | .menuStep =>                                                        -- 1332-1334
+  | .menuPause => { s with a := { s.a with paused := !s.a.paused } }   -- a BoolPtr item
+  | .menuStep =>
     { s with a := { s.a with pendingStep := true, stepReqs := s.a.stepReqs + 1 } }
   | .menuFF => { s with a := menuFFA s.a }
   | .menu2x => { s with a := menu2xA s.a }
-  | .menuReset => { s with a := loadA s.a }                             -- 1370-1371
+  | .menuReset => { s with a := loadA s.a }
   | .grab => { s with a := { s.a with imActive := true } }
   | .ungrab => { s with a := { s.a with imActive := false } }
-  -- File > Settings (1319); do_reset on the open edge drops both selections (config_editor 78-79)
+  -- File > Settings; do_reset on the open edge drops both selections
   | .openSettings => { s with a := { s.a with settingsOpen := true, kbSel := 0, ctlSel := 0 } }
-  -- the title-bar X (config_editor 92): only `open`; `visible` and the selections stay
+  -- the old title-bar X: only `open`; `visible` and the selections stayed
   | .closeSettingsX => { s with a := { s.a with settingsOpen := false, imActive := false } }
-  -- OK (136-138): do_apply clears both selections (keybindings_widget apply)
+  -- OK: do_apply clears both selections
   | .settingsOK =>
     { s with a := { s.a with settingsOpen := false, imActive := false, kbSel := 0, ctlSel := 0 } }
   | .switchTab => { s with a := { s.a with kbTab := !s.a.kbTab } }
@@ -460,22 +509,28 @@ def step (s : State) : Ev → State
   | .uiDone => { s with a := { s.a with pc := .title } }
   | .title _ => { s with a := { s.a with pc := .emu } }
 
+/-- Where handle_input runs: the input phase, and the idle branch after the
+title (which the code takes only when the iteration ran no frame and did not
+present; the model allows it at every title). -/
+def inPh (pc : Phase) : Bool := pc == .input || pc == .title
+
 /-- When the event can happen (the same for the code and for the fix). -/
 def en (s : State) : Ev → Bool
   | .emulate _ => s.a.pc == .emu
   | .linkLost => s.a.linked && (s.a.pc == .emu || s.a.pc == .ui)
-  | .key k d => s.a.pc == .input && (d || s.ph.key k)
-  | .focusLost | .mouseMove | .drop | .drained => s.a.pc == .input
-  | .mouseIdle => s.a.pc == .input && s.a.menuVis && s.a.wck == s.a.imActive
-  | .padBtn p dp d => s.a.pc == .input && s.ph.conn p && s.ph.btn p dp != d
-  | .stick p _ | .trig p _ | .padRemove p => s.a.pc == .input && s.ph.conn p
-  | .padAdd p => s.a.pc == .input && !s.ph.conn p
+  | .key k d => inPh s.a.pc && (d || s.ph.key k)
+  | .focusLost | .mouseMove | .drop => inPh s.a.pc
+  | .drained => s.a.pc == .input
+  | .mouseIdle => inPh s.a.pc && s.a.menuVis && s.a.wck == s.a.imActive
+  | .padBtn p dp d => inPh s.a.pc && s.ph.conn p && s.ph.btn p dp != d
+  | .stick p _ | .trig p _ | .padRemove p => inPh s.a.pc && s.ph.conn p
+  | .padAdd p => inPh s.a.pc && !s.ph.conn p
   | .linkUp => s.a.pc == .post && !s.a.linked
   | .post _ => s.a.pc == .post
   | .present _ => s.a.pc == .present
   | .menuPause | .menuFF | .menu2x | .menuReset | .openSettings | .openWin =>
     s.a.pc == .ui && s.a.menuVis
-  | .menuStep => s.a.pc == .ui && s.a.menuVis && s.a.paused   -- enabled iff paused (1333)
+  | .menuStep => s.a.pc == .ui && s.a.menuVis && s.a.paused   -- enabled iff paused
   | .grab => s.a.pc == .ui && (s.a.menuVis || s.a.settingsOpen || s.a.winOpen)
   | .ungrab => s.a.pc == .ui && s.a.imActive
   | .closeSettingsX | .settingsOK | .switchTab => s.a.pc == .ui && s.a.settingsOpen
@@ -527,11 +582,11 @@ def render : List Ev := [.drained, .post false, .present true]
 /-- From `ui` back to `input`. -/
 def back : List Ev := [.uiDone, .title false, .emulate true]
 
-/-! ### Counterexamples on the code as written -/
+/-! ### Counterexamples on the old code (all fixed; Part 2 replays them) -/
 
 /-- **Hold a game key, press Cmd, let go of the key first: the button sticks.**
-The KeyUp carries Cmd in `keysym.mod`, so it takes the shortcut branch (1644),
-which acts on releases and has no case for Z; the core never hears Z go up. -/
+The KeyUp carries Cmd in `keysym.mod`, so it takes the shortcut branch, which
+acted on releases and has no case for Z; the core never hears Z go up. -/
 theorem bug_cmd_held_release_sticks_button :
     witnesses step [.emulate true, .key .z true, .key .cmd true, .key .z false, .key .cmd false,
                     .drained]
@@ -573,15 +628,15 @@ theorem bug_rewind_sticks_on_cmd_tab :
 /-- **ImGui takes the keyboard between a press and its release.** Hold Right,
 then click into an ImGui text field (Cheats, Link Cable) or get the state
 notice (File > Quick Load with slot 0 empty): the next igNewFrame sets
-WantCaptureKeyboard, and the `continue` at 1640 drops Right's KeyUp. -/
+WantCaptureKeyboard, and the `continue` drops Right's KeyUp. -/
 theorem bug_imgui_capture_swallows_release :
     witnesses step ([.emulate true, .mouseMove, .key .right true] ++ render ++ [.grab] ++ back
                     ++ render ++ back ++ [.key .right false, .drained])
       (fun s => stuck s && s.a.cRight && !s.ph.kright) = true := by decide
 
 /-- **A binding capture takes the release of a key the game saw pressed.** Hold
-Z, click a Keybindings button: Z's KeyUp becomes the new binding (1642-1643)
-and A stays held in the running game behind the Settings window. -/
+Z, click a Keybindings button: Z's KeyUp becomes the new binding and A stays
+held in the running game behind the Settings window. -/
 theorem bug_binding_capture_swallows_release :
     witnesses step ([.emulate true, .mouseMove, .key .z true] ++ render ++ [.openSettings] ++ back
                     ++ render ++ [.pickKey 10] ++ back ++ [.key .z false, .drained])
@@ -589,7 +644,7 @@ theorem bug_binding_capture_swallows_release :
 
 /-- **Closing Settings with the X mid-capture leaves the capture on.** The X only
 clears `open`; `keybindings.visible` is written only while Settings renders
-(config_editor.nim 99) and the selection is cleared only by Apply/OK or the
+and the selection was cleared only by Apply/OK or the
 next open, so `wants_input()` stays true: every key goes to the invisible
 capture and none to the game, until ten releases have walked the selection
 off the end (the keyboard seems dead, Cmd shortcuts included). -/
@@ -629,7 +684,7 @@ theorem bug_other_pad_stick_drops_direction :
                     .stick false false, .drained]
       (fun s => s.ph.p1st && !s.a.cRight) = true := by decide
 
-/-- Unplugging the last pad releases every input (1726), keyboard-held ones too. -/
+/-- Unplugging the last pad releases every input, keyboard-held ones too. -/
 theorem bug_unplug_releases_keyboard :
     witnesses step [.emulate true, .padAdd true, .key .z true, .padRemove true, .drained]
       (fun s => s.ph.kz && !s.a.cA) = true := by decide
@@ -643,7 +698,7 @@ theorem bug_reset_drops_held_input :
 
 /-! #### Fast forward -/
 
-/-- The radio the menu comment promises (1348-1351: "enabling either clears the
+/-- The radio the menu comment promises ("enabling either clears the
 other"): the trigger writes `sync` only, so 2x Speed and Fast Forward are both
 checked; what runs is fast forward (gba_frame_due: `not sync` wins). -/
 def bothChecked (s : State) : Bool := !s.a.sync && s.a.turbo
@@ -666,7 +721,7 @@ theorem obs_trigger_release_cancels_tab_ff :
 
 /-! #### The link -/
 
-/-- Tab is suppressed while linked (1681: "would run ahead of the peer")... -/
+/-- Tab is suppressed while linked ("would run ahead of the peer")... -/
 theorem link_tab_suppressed :
     witnesses step ([.emulate true, .drained, .linkUp, .post false, .present false,
                      .title false, .emulate true, .key .tab true, .drained])
@@ -684,15 +739,16 @@ theorem bug_trigger_ff_while_linked :
                      .present false, .title false, .emulate true, .trig true true])
       (fun s => s.a.linked && !s.a.sync) = true := by decide
 
-/-- Frame advance is suppressed on Cmd+N while linked (1652), but the menu item
-(enabled iff paused, 1333) is not: a paused frame runs through the link. -/
+/-- Frame advance is suppressed on Cmd+N while linked, but the old menu item
+(enabled iff paused) was not: a paused frame runs through the link. -/
 theorem bug_menu_frame_advance_while_linked :
     witnesses step ([.emulate true, .mouseMove, .drained, .linkUp, .post false, .present true,
                      .menuPause] ++ back ++ render ++ [.menuStep] ++ back)
       (fun s => s.a.linked && s.a.paused && s.a.ranPausedLinked == 1) = true := by decide
 
 /-- The Cmd+N guard is checked when the key is released, not when the step
-runs: a link completing in the same iteration (post phase) gets the frame. -/
+runs: a link completing in the same iteration (post phase) gets the frame.
+Still so in the Rust (`bug_rust_step_request_outlives_link_start`). -/
 theorem bug_step_request_outlives_link_start :
     witnesses step ([.emulate true, .key .cmd true, .key .p true, .key .p false, .key .n true,
                      .key .n false, .key .cmd false, .drained, .linkUp, .post false,
@@ -700,9 +756,10 @@ theorem bug_step_request_outlives_link_start :
       (fun s => s.a.linked && s.a.ranPausedLinked == 1) = true := by decide
 
 /-- Pause is not suppressed while linked (Cmd+P, the menu): the peer's
-`step_frame` then stalls inside its own main loop (netlink.nim 123-147), with
-no events handled and nothing presented, for up to STALL_TIMEOUT_MS = 30 s,
-and then drops the link. -/
+`step_frame` then stalled inside its own main loop, with no events handled and
+nothing presented, for up to 30 s, and then dropped the link. Since the netlink
+fix round CLOCK carries a paused bit (`service_netlink`), and the peer waits
+with its window live (NetLink). -/
 theorem obs_pause_while_linked :
     witnesses step ([.emulate true, .drained, .linkUp, .post false, .present false,
                      .title false, .emulate true, .key .cmd true, .key .p true, .key .p false])
@@ -710,15 +767,16 @@ theorem obs_pause_while_linked :
 
 /-! #### Pause, rewind, frame advance, rumble -/
 
-/-- Rewind while paused applies snapshots (2432 does not look at `paused`): no
+/-- Rewind while paused applies snapshots (the rewind branch does not look at
+`paused`, in the Rust too): no
 frame runs, but the paused game's state moves backward. -/
 theorem obs_rewind_while_paused :
     witnesses step ([.emulate true, .key .cmd true, .key .p true, .key .p false, .key .cmd false,
                      .key .bq true] ++ idle)
       (fun s => s.a.paused && s.a.popsPaused == 1 && s.a.frames == 1) = true := by decide
 
-/-- A frame-advance request made while Grave is held is consumed (2431) by the
-rewind branch and never runs. -/
+/-- A frame-advance request made while Grave is held is consumed by the rewind
+branch and never runs (in the Rust too). -/
 theorem obs_step_dropped_while_rewinding :
     witnesses step ([.emulate true, .key .cmd true, .key .p true, .key .p false, .key .n true,
                      .key .n false, .key .cmd false, .key .bq true] ++ idle)
@@ -775,13 +833,16 @@ theorem resetWith_pres (f : State → Key → Bool → State) (P : State → Pro
     · exact hf s k hs (by assumption)
     · exact hs
 
-theorem keyStep_inv (s : State) (k : Key) (d : Bool) (h : Inv s ∧ s.a.pc = .input) :
-    Inv (keyStep s k d) ∧ (keyStep s k d).a.pc = .input := by
+theorem inPh_ne {pc : Phase} (h : inPh pc = true) : pc ≠ .present := by
+  intro e; subst e; simp [inPh] at h
+
+theorem keyStep_inv (s : State) (k : Key) (d : Bool) (h : Inv s ∧ s.a.pc ≠ .present) :
+    Inv (keyStep s k d) ∧ (keyStep s k d).a.pc ≠ .present := by
   obtain ⟨⟨h1, _, h3⟩, hpc⟩ := h
   obtain ⟨g1, g3⟩ := keyA_inv s.a (s.ph.setKey k d).kcmd (s.ph.setKey k d).kshift k d h1 h3
-  have hp : (keyStep s k d).a.pc = .input := by simp [keyStep, keyA_pc, hpc]
-  refine ⟨⟨g1, ?_, g3⟩, hp⟩
-  intro h; rw [hp] at h; cases h
+  have hp : (keyStep s k d).a.pc = s.a.pc := by simp [keyStep, keyA_pc]
+  refine ⟨⟨g1, ?_, g3⟩, by rw [hp]; exact hpc⟩
+  intro h; rw [hp] at h; exact absurd h hpc
 
 @[simp] theorem popA_eq (a : App) (due : Bool) :
     (popA a due).ranPaused = a.ranPaused ∧ (popA a due).pendingStep = a.pendingStep ∧
@@ -793,6 +854,14 @@ theorem pendingA_eq (a : App) :
     (pendingA a).ranPaused = a.ranPaused ∧ (pendingA a).pendingStep = a.pendingStep ∧
     (pendingA a).stepReqs = a.stepReqs ∧ (pendingA a).rewinding = a.rewinding ∧
     (pendingA a).linked = a.linked := by
+  unfold pendingA; split <;> simp
+
+theorem pendingA_fields (a : App) :
+    (pendingA a).gz = a.gz ∧ (pendingA a).gs = a.gs ∧ (pendingA a).gright = a.gright ∧
+    (pendingA a).st1 = a.st1 ∧ (pendingA a).st2 = a.st2 ∧ (pendingA a).kbSel = a.kbSel ∧
+    (pendingA a).ctlSel = a.ctlSel ∧ (pendingA a).settingsOpen = a.settingsOpen ∧
+    (pendingA a).ranPausedLinked = a.ranPausedLinked ∧ (pendingA a).lateLinks = a.lateLinks ∧
+    (pendingA a).pendingStep = a.pendingStep ∧ (pendingA a).linked = a.linked := by
   unfold pendingA; split <;> simp
 
 theorem emulateA_inv (a : App) (due : Bool)
@@ -853,28 +922,32 @@ theorem inv_step {s : State} {e : Ev} (h : Inv s) (he : en s e = true) :
     refine ⟨g1, fun hp => ?_, g3⟩
     simp only [step] at hp; rw [gp] at hp; cases hp
   | key k d =>
-    simp only [en, Bool.and_eq_true, beq_iff_eq] at he
-    exact (keyStep_inv s k d ⟨h, he.1⟩).1
+    simp only [en, Bool.and_eq_true] at he
+    exact (keyStep_inv s k d ⟨h, inPh_ne he.1⟩).1
   | focusLost =>
-    simp only [en, beq_iff_eq] at he
-    exact (resetWith_pres keyStep (fun s => Inv s ∧ s.a.pc = .input)
-      (fun s k hs _ => keyStep_inv s k false hs) s ⟨h, he⟩).1
+    simp only [en] at he
+    exact (resetWith_pres keyStep (fun s => Inv s ∧ s.a.pc ≠ .present)
+      (fun s k hs _ => keyStep_inv s k false hs) s ⟨h, inPh_ne he⟩).1
   | padBtn p dp d =>
-    simp only [en, Bool.and_eq_true, beq_iff_eq] at he
+    simp only [en, Bool.and_eq_true] at he
+    have hne := inPh_ne he.1.1
     obtain ⟨e1, e2, e3, e4, e5, e6⟩ := padBtnA_eq s.a dp d
-    refine ⟨?_, ?_, ?_⟩ <;> simp only [step, e1, e2, e3, e4, e5, e6, he.1.1] <;> simp_all
+    refine ⟨?_, ?_, ?_⟩ <;> simp only [step, e1, e2, e3, e4, e5, e6] <;> simp_all
   | stick p on =>
-    simp only [en, Bool.and_eq_true, beq_iff_eq] at he
+    simp only [en, Bool.and_eq_true] at he
+    have hne := inPh_ne he.1
     obtain ⟨e1, e2, e3, e4, e5, e6⟩ := setStick_eq (s.ph.setStk p on) s.a on
-    refine ⟨?_, ?_, ?_⟩ <;> simp only [step, e1, e2, e3, e4, e5, e6, he.1] <;> simp_all
+    refine ⟨?_, ?_, ?_⟩ <;> simp only [step, e1, e2, e3, e4, e5, e6] <;> simp_all
   | trig p on =>
-    simp only [en, Bool.and_eq_true, beq_iff_eq] at he
+    simp only [en, Bool.and_eq_true] at he
+    have hne := inPh_ne he.1
     obtain ⟨e1, e2, e3, e4, e5, e6⟩ := setFF_eq s.a on
-    refine ⟨?_, ?_, ?_⟩ <;> simp only [step, e1, e2, e3, e4, e5, e6, he.1] <;> simp_all
+    refine ⟨?_, ?_, ?_⟩ <;> simp only [step, e1, e2, e3, e4, e5, e6] <;> simp_all
   | padRemove p =>
-    simp only [en, Bool.and_eq_true, beq_iff_eq] at he
+    simp only [en, Bool.and_eq_true] at he
+    have hne := inPh_ne he.1
     obtain ⟨e1, e2, e3, e4, e5, e6⟩ := removeA_eq s.ph s.a p
-    refine ⟨?_, ?_, ?_⟩ <;> simp only [step, e1, e2, e3, e4, e5, e6, he.1] <;> simp_all
+    refine ⟨?_, ?_, ?_⟩ <;> simp only [step, e1, e2, e3, e4, e5, e6] <;> simp_all
   | present due =>
     have hp := presentA_pc s.a due
     refine ⟨?_, fun h => absurd h hp, ?_⟩ <;> simp only [step, presentA] <;> split <;> simp_all
@@ -896,7 +969,8 @@ theorem paused_frames_are_requested {s : State} (h : Reach step s) :
     s.a.ranPaused ≤ s.a.stepReqs := by
   have := (inv_reach h).steps; split at this <;> omega
 
-/-- **Kept: rewind is never active while linked** (1676, 1837). -/
+/-- **Kept: rewind is never active while linked** (the Grave press checks the
+link; `linked_now` ends a rewind). -/
 theorem no_rewind_while_linked {s : State} (h : Reach step s) (hr : s.a.rewinding = true) :
     s.a.linked = false := (inv_reach h).rwl hr
 
@@ -904,10 +978,10 @@ theorem no_rewind_while_linked {s : State} (h : Reach step s) (hr : s.a.rewindin
 theorem no_rumble_while_paused {s : State} (h : Reach step s) (hp : s.a.pc = .present)
     (hr : s.a.rumble = true) : s.a.paused = false := (inv_reach h).rum hp hr
 
-/-! ## Part 2: the fix, designed, proved, and shipped
+/-! ## Part 2: the code now
 
-What shipped (`src/dingbat/frontend/held_input.nim`, called from handle_input;
-tests/desktop_input_test.nim replays these traces on it):
+The fix round's design, as the Rust has it (held_input.rs, called from
+app_input.rs `handle_input`; `desktop_input_test` replays these traces on it):
 
 1. **Releases first, unfiltered.** `route_key` drops a released key from the
    held keys (keycode -> the input its press meant) and ends a rewind on
@@ -918,27 +992,31 @@ tests/desktop_input_test.nim replays these traces on it):
    focus-loss release) fires nothing.
 3. **One merge.** The keyboard's holds, each pad's button holds and each
    pad's stick directions are kept apart (per joystick instance id) and the
-   core is told their union after every key/button/axis/hotplug event
-   (`push_held_input`) and at the end of load_rom (`new_core_takes_held_input`,
-   so a key held across a reset is seen). A removed pad takes only its own
-   holds. A pad button feeds the merge even while the Controller capture is
-   recording its release (`padBtnF`).
+   core is told their union (`held` / `take_changes`) after every
+   key/button/axis/hotplug event (`push_held_input`) and at the end of
+   load_rom (`new_core_takes_held_input`, so a key held across a reset is
+   seen). A removed pad takes only its own holds. A pad button feeds the
+   merge even while the Controller capture is recording its release
+   (`padBtnF`).
 4. **Trigger fast forward** (`apply_trigger`) reads every open pad's
    trigger. It is momentary: a pull turns fast forward on and clears 2x (the
    menu's radio); its release restores the speed from before the pull, unless
    the speed was changed during the hold. A pull while fast forward is already
    on (Tab latched it) or while linked does nothing, nor does its release.
    load_rom re-applies a held trigger.
-5. **Link gating** (the netlink fix round's, modelled here): the Fast Forward /
-   2x Speed menu items check `app.netlink == nil` like Tab; `stepping` requires
-   `app.netlink == nil`, which covers the Frame Advance item and a link that
-   comes up between the request and the frame.
+5. **Link gating**: the Fast Forward / 2x Speed / Frame Advance menu items are
+   disabled while linked, as Tab and Cmd+N are refused. Nothing checks at the
+   frame: `stepping` is `paused && pending_step`, so a request accepted just
+   before a link comes up runs through it (`emulateF` = `emulateA`; the
+   earlier model had a check here that never shipped).
 6. **A capture ends with Settings.** handle_input consults a capture only
    while `app.ce.open` (`capturing_keys` / `capturing_buttons`);
-   ConfigEditor.render clears both `visible` flags every frame before the tab
-   bar sets them (so a collapsed window captures nothing), and drops both
-   selections in the frame the window is closed.
+   `render_config_editor` clears both `visible` flags every frame before the
+   tab bar sets them (so a collapsed window captures nothing), and its X ends
+   both captures (`end_captures`).
 7. Tab (and the other toggles) ignore key repeats.
+8. `load_rom` ends the link and first takes a Quick Save still pending for the
+   outgoing game (`loadF`).
 
 `stepF` is `step` with these changes; the core's bits are recomputed by
 `coreOf` after every event. -/
@@ -975,7 +1053,9 @@ def pressF (a : App) (shift rep : Bool) : Key → App
 def keyF1 (a : App) (cmd shift rep : Bool) (k : Key) (down : Bool) : App :=
   if a.wck then a
   else if a.settingsOpen && a.kbVisible && decide (a.kbSel > 0) then
-    if down then a else { a with kbSel := a.kbSel - 1 }
+    -- key_released refuses what bindable_key refuses; Grave's release went to
+    -- the rewind before the capture
+    if down || k == .cmd || k == .bq then a else { a with kbSel := a.kbSel - 1 }
   else if cmd then
     if down && !rep then shortcutF a k else a
   else if down then pressF a shift rep k
@@ -1022,14 +1102,15 @@ def coreOf (ph : Phys) (a : App) : App :=
            cR := a.gs,
            cRight := a.gright || (ph.pad1 && ph.p1r) || (ph.pad2 && ph.p2r) || a.st1 || a.st2 }
 
-/-- load_rom, then `new_core_takes_held_input`: the fresh core runs at normal
-speed and the trigger is seen afresh, so one still pulled engages again. -/
+/-- load_rom: a Quick Save still pending is the outgoing game's and is taken
+first, the link ends (teardown_netlink), then the fresh core; then
+`new_core_takes_held_input`: the fresh core runs at normal speed and the
+trigger is seen afresh, so one still pulled engages again. -/
 def loadF (ph : Phys) (a : App) : App :=
-  ffF ph { loadA a with padFF := false, trigFF := false }
+  ffF ph { loadA (pendingA a) with linked := false, padFF := false, trigFF := false }
 
-/-- 5: a step request is spent without a frame when linked. -/
-def emulateF (a : App) (due : Bool) : App :=
-  emulateA { a with pendingStep := a.pendingStep && !a.linked } due
+/-- 5: the emulate phase as it was; the link is not looked at here. -/
+def emulateF (a : App) (due : Bool) : App := emulateA a due
 
 def stepF0 (s : State) : Ev → State
   | .emulate due => { s with a := emulateF s.a due }
@@ -1065,7 +1146,8 @@ structure InvF0 (s : State) : Prop where
   radio : ¬ (s.a.sync = false ∧ s.a.turbo = true)
   capK  : s.a.kbSel ≠ 0 → s.a.settingsOpen = true
   capP  : s.a.ctlSel ≠ 0 → s.a.settingsOpen = true
-  noLS  : s.a.ranPausedLinked = 0
+  lsl   : (s.a.pendingStep = true → s.a.linked = true → s.a.ranPausedLinked < s.a.lateLinks) ∧
+          s.a.ranPausedLinked ≤ s.a.lateLinks
   rwl   : s.a.rewinding = true → s.a.linked = false
 
 /-! ### The fixed key arm, field by field -/
@@ -1079,6 +1161,13 @@ theorem keyF_frame (a : App) (c sh r : Bool) (k : Key) (d : Bool) :
   unfold keyF keyF1
   cases k <;> cases d <;> simp only [relF, shortcutF, pressF] <;> (repeat' split) <;>
     simp <;> omega
+
+theorem keyF_lsl (a : App) (c sh r : Bool) (k : Key) (d : Bool) :
+    (keyF a c sh r k d).lateLinks = a.lateLinks ∧
+    ((keyF a c sh r k d).pendingStep = true → (keyF a c sh r k d).linked = true →
+      a.pendingStep = true) := by
+  unfold keyF keyF1
+  cases k <;> cases d <;> simp only [relF, shortcutF, pressF] <;> (repeat' split) <;> simp_all
 
 theorem keyF_gz (a : App) (c sh r : Bool) (k : Key) (d : Bool) :
     (keyF a c sh r k d).gz = true → (k = .z ∧ d = true) ∨ (a.gz = true ∧ (k = .z → d = true)) := by
@@ -1157,7 +1246,10 @@ theorem keyStepF_inv (s : State) (k : Key) (d : Bool) (h : InvF0 s) : InvF0 (key
   · exact keyF_radio _ _ _ _ _ _ h7
   · intro g; rw [f2]; exact h8 (f7 g)
   · rw [f3, f2]; exact h9
-  · rw [f6]; exact h10
+  · obtain ⟨k1, k2⟩ :=
+      keyF_lsl s.a (s.ph.setKey k d).kcmd (s.ph.setKey k d).kshift (d && s.ph.key k) k d
+    rw [f6, k1]
+    exact ⟨fun hp hl => h10.1 (k2 hp hl) (by rw [← f1]; exact hl), h10.2⟩
   · intro g; rw [f1]
     rcases keyF_rw _ _ _ _ _ _ g with ⟨_, _, hl⟩ | ⟨g, _⟩
     · exact hl
@@ -1172,16 +1264,20 @@ theorem emulateA_frame (a : App) (due : Bool) :
     (emulateA a due).settingsOpen = a.settingsOpen ∧
     (emulateA a due).gz = a.gz ∧ (emulateA a due).gs = a.gs ∧
     (emulateA a due).gright = a.gright ∧ (emulateA a due).st1 = a.st1 ∧
-    (emulateA a due).st2 = a.st2 := by
+    (emulateA a due).st2 = a.st2 ∧ (emulateA a due).pendingStep = false ∧
+    (emulateA a due).lateLinks = a.lateLinks := by
   unfold emulateA pendingA
   simp only
   split <;> (try split) <;> (try split) <;> simp [popA, frameA] <;> split <;> simp
 
 set_option linter.unusedSimpArgs false in
-/-- 5: with the request dropped when linked, no paused frame runs linked. -/
-theorem emulateF_rpl (a : App) (due : Bool) :
-    (emulateF a due).ranPausedLinked = a.ranPausedLinked := by
-  unfold emulateF emulateA pendingA
+/-- 5: a paused frame runs through the link only on a step request made while
+the link is up. -/
+theorem emulateA_rpl (a : App) (due : Bool) :
+    (emulateA a due).ranPausedLinked = a.ranPausedLinked ∨
+    ((emulateA a due).ranPausedLinked = a.ranPausedLinked + 1 ∧ a.pendingStep = true ∧
+      a.linked = true) := by
+  unfold emulateA pendingA
   cases hp : a.paused <;> cases hs : a.pendingStep <;> cases hl : a.linked <;>
     cases hr : a.rewinding <;> cases due <;>
     simp [hp, hs, hl, hr, popA, frameA] <;> (repeat' split) <;> simp
@@ -1197,7 +1293,8 @@ theorem ffF_frame (ph : Phys) (a : App) :
     (ffF ph a).kbSel = a.kbSel ∧ (ffF ph a).ctlSel = a.ctlSel ∧
     (ffF ph a).settingsOpen = a.settingsOpen ∧ (ffF ph a).gz = a.gz ∧ (ffF ph a).gs = a.gs ∧
     (ffF ph a).gright = a.gright ∧ (ffF ph a).st1 = a.st1 ∧ (ffF ph a).st2 = a.st2 ∧
-    (ffF ph a).ranPausedLinked = a.ranPausedLinked := by
+    (ffF ph a).ranPausedLinked = a.ranPausedLinked ∧ (ffF ph a).pendingStep = a.pendingStep ∧
+    (ffF ph a).lateLinks = a.lateLinks := by
   unfold ffF
   cases h1 : trigHeld ph <;> cases h2 : a.padFF <;> cases h3 : a.linked <;>
     cases h4 : a.sync <;> cases h5 : a.trigFF <;> simp_all
@@ -1217,7 +1314,8 @@ theorem presentA_frame (a : App) (due : Bool) :
     (presentA a due).settingsOpen = a.settingsOpen ∧
     (presentA a due).gz = a.gz ∧ (presentA a due).gs = a.gs ∧
     (presentA a due).gright = a.gright ∧ (presentA a due).st1 = a.st1 ∧
-    (presentA a due).st2 = a.st2 ∧ (presentA a due).ranPausedLinked = a.ranPausedLinked := by
+    (presentA a due).st2 = a.st2 ∧ (presentA a due).ranPausedLinked = a.ranPausedLinked ∧
+    (presentA a due).pendingStep = a.pendingStep ∧ (presentA a due).lateLinks = a.lateLinks := by
   unfold presentA; split <;> simp
 
 set_option maxHeartbeats 4000000 in
@@ -1229,44 +1327,50 @@ theorem invF0_step {s : State} {e : Ev} (h : InvF0 s) (he : en s e = true) :
     exact resetWith_pres keyStepF InvF0 (fun s k hs _ => keyStepF_inv s k false hs) s h
   | emulate due =>
     obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩ := h
-    have r := emulateF_rpl s.a due
-    obtain ⟨e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12⟩ :=
-      emulateA_frame { s.a with pendingStep := s.a.pendingStep && !s.a.linked } due
-    simp only [emulateF] at r
+    obtain ⟨e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13, e14⟩ := emulateA_frame s.a due
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-      simp only [stepF0, emulateF, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, r] <;>
-      assumption
+      simp only [stepF0, emulateF, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13,
+        e14] <;>
+      first
+      | assumption
+      | exact ⟨fun hp => absurd hp (by decide), by
+          rcases emulateA_rpl s.a due with r | ⟨r, hp, hl⟩ <;> rw [r]
+          · exact h10.2
+          · exact h10.1 hp hl⟩
   | trig p on =>
     obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩ := h
     have hr := ffF_radio (s.ph.setTrg p on) s.a h7
-    obtain ⟨e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11⟩ := ffF_frame (s.ph.setTrg p on) s.a
+    obtain ⟨e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13⟩ :=
+      ffF_frame (s.ph.setTrg p on) s.a
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-      simp only [stepF0, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11] <;>
+      simp only [stepF0, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13] <;>
       cases p <;> simp_all [Phys.setTrg]
   | padRemove p =>
     obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩ := h
     have hr := ffF_radio ((s.ph.rest p).setConn p false) (setStF s.a p false)
       (by cases p <;> simp_all [setStF])
-    obtain ⟨e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11⟩ :=
+    obtain ⟨e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13⟩ :=
       ffF_frame ((s.ph.rest p).setConn p false) (setStF s.a p false)
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-      simp only [stepF0, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11] <;>
+      simp only [stepF0, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13] <;>
       cases p <;> simp_all [setStF, Phys.rest, Phys.setConn]
   | present due =>
     obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩ := h
-    obtain ⟨e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13⟩ := presentA_frame s.a due
+    obtain ⟨e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13, e14, e15⟩ :=
+      presentA_frame s.a due
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-      simp only [stepF0, step, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13] <;>
+      simp only [stepF0, step, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13, e14,
+        e15] <;>
       assumption
   | stick p on =>
     obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩ := h
-    simp only [en, Bool.and_eq_true, beq_iff_eq] at he
+    simp only [en, Bool.and_eq_true] at he
     cases p <;> simp only [Phys.conn] at he <;>
       refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
       simp only [stepF0, setStF, Phys.setStk] <;> simp_all
   | padAdd p =>
     obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩ := h
-    simp only [en, Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at he
+    simp only [en, Bool.and_eq_true, Bool.not_eq_true'] at he
     cases p <;> simp only [Phys.conn] at he <;>
       refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
       simp only [stepF0, step, Phys.rest, Phys.setConn] <;> simp_all
@@ -1298,7 +1402,12 @@ theorem invF0_step {s : State} {e : Ev} (h : InvF0 s) (he : en s e = true) :
     simp only [stepF0, step]
     split
     · exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩
-    · exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩
+    · rename_i hl
+      exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, ⟨fun _ hl' => absurd hl' hl, h10.2⟩, h11⟩
+  | linkUp =>
+    obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩ := h
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> simp only [stepF0, step] <;>
+      cases hp : s.a.pendingStep <;> simp_all <;> omega
   | menuFF =>
     obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩ := h
     simp only [stepF0, step]
@@ -1313,12 +1422,14 @@ theorem invF0_step {s : State} {e : Ev} (h : InvF0 s) (he : en s e = true) :
     · exact ⟨h1, h2, h3, h4, h5, h6, menu2xA_radio s.a h7, h8, h9, h10, h11⟩
   | drop | menuReset =>
     obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩ := h
-    have hr := ffF_radio s.ph { loadA s.a with padFF := false, trigFF := false } (by simp [loadA])
-    obtain ⟨e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11⟩ :=
-      ffF_frame s.ph { loadA s.a with padFF := false, trigFF := false }
+    have hr := ffF_radio s.ph
+      { loadA (pendingA s.a) with linked := false, padFF := false, trigFF := false }
+      (by simp [loadA])
+    obtain ⟨e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13⟩ :=
+      ffF_frame s.ph { loadA (pendingA s.a) with linked := false, padFF := false, trigFF := false }
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-      simp only [stepF0, loadF, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11] <;>
-      simp_all [loadA]
+      simp only [stepF0, loadF, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13] <;>
+      simp_all [loadA, pendingA_fields]
   | _ =>
     obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩ := h
     simp only [en, Bool.and_eq_true, beq_iff_eq] at he
@@ -1331,7 +1442,8 @@ theorem coreOf_frame (ph : Phys) (a : App) :
     (coreOf ph a).st2 = a.st2 ∧ (coreOf ph a).sync = a.sync ∧ (coreOf ph a).turbo = a.turbo ∧
     (coreOf ph a).kbSel = a.kbSel ∧ (coreOf ph a).ctlSel = a.ctlSel ∧
     (coreOf ph a).settingsOpen = a.settingsOpen ∧
-    (coreOf ph a).ranPausedLinked = a.ranPausedLinked ∧ (coreOf ph a).linked = a.linked := by
+    (coreOf ph a).ranPausedLinked = a.ranPausedLinked ∧ (coreOf ph a).linked = a.linked ∧
+    (coreOf ph a).pendingStep = a.pendingStep ∧ (coreOf ph a).lateLinks = a.lateLinks := by
   simp [coreOf]
 
 /-- The fixed code's invariant: `InvF0` and the merge. -/
@@ -1347,11 +1459,11 @@ theorem invF_init : InvF init := by
 
 theorem invF_step {s : State} {e : Ev} (h : InvF s) (he : en s e = true) : InvF (stepF s e) := by
   have h0 := invF0_step h.base he
-  obtain ⟨c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13⟩ :=
+  obtain ⟨c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, c15⟩ :=
     coreOf_frame (stepF0 s e).ph (stepF0 s e).a
   obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩ := h0
   refine ⟨⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_⟩ <;>
-    simp only [stepF, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13] <;>
+    simp only [stepF, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, c15] <;>
     first | assumption | simp [coreOf]
 
 theorem invF_reach {s : State} (h : Reach stepF s) : InvF s := by
@@ -1400,9 +1512,21 @@ theorem fix_radio {s : State} (h : Reach stepF s) : bothChecked s = false := by
   simp only [bothChecked]
   cases h1 : s.a.sync <;> cases h2 : s.a.turbo <;> simp_all
 
-/-- **Fixed: no paused frame runs through the link.** -/
-theorem fix_no_linked_step {s : State} (h : Reach stepF s) : s.a.ranPausedLinked = 0 :=
-  (invF_reach h).base.noLS
+/-- **Every paused frame that runs through the link was asked for before the
+link came up.** The fix round's model claimed none runs (`fix_no_linked_step`,
+on a check at the frame that never shipped); the Rust does not keep that: -/
+theorem linked_step_needs_late_link {s : State} (h : Reach stepF s) :
+    s.a.ranPausedLinked ≤ s.a.lateLinks :=
+  (invF_reach h).base.lsl.2
+
+/-- Paused, Cmd+N, and a link pairs in the same loop iteration
+(`service_link_setup` runs after `handle_input`): the next emulate phase runs
+the paused frame through the link. -/
+theorem bug_rust_step_request_outlives_link_start :
+    witnesses stepF ([.emulate true, .key .cmd true, .key .p true, .key .p false, .key .n true,
+                      .key .n false, .key .cmd false, .drained, .linkUp, .post false,
+                      .present false, .title false, .emulate true])
+      (fun s => s.a.linked && s.a.paused && s.a.ranPausedLinked == 1) = true := by decide
 
 /-- **Fixed: a binding capture never outlives the Settings window.** -/
 theorem fix_capture_needs_settings {s : State} (h : Reach stepF s) :
@@ -1516,13 +1640,13 @@ theorem fix_closed_settings_never_captures (s : State) (h : s.a.settingsOpen = f
 
 /-! ## Part 3: ImGui's input queue while render_imgui is skipped
 
-`ImGui_ImplSDL2_ProcessEvent` (1631) runs for every SDL event, whatever
+`ImGui_ImplSDL3_ProcessEvent` (in `handle_input`) runs for every SDL event, whatever
 happens next, and appends to ImGui's input queue (io.AddKeyEvent /
 AddMousePosEvent / AddMouseButtonEvent, imgui.cpp 1651-1986; AddKeyEvent only
 drops an event equal to the key's latest state, so key repeats are dropped but
 every press and release is kept). Only `igNewFrame` drains the queue
 (UpdateInputEvents, imgui.cpp 10906), and render_imgui's skip condition
-(1271-1283) returns before `igNewFrame`. So during play with the menu bar
+returns before `igNewFrame`. So during play with the menu bar
 hidden and no window open (the normal full-screen game view), every key event
 piles up.
 
@@ -1533,7 +1657,8 @@ Moving the mouse brings the menu bar back and so the next presents run
 `igNewFrame`, but the move and the click on the menu sit behind the backlog:
 with one key pressed n times, the click reaches ImGui on frame 2n + 1.
 
-Checked against the real imgui 1.92.4 that dingbat links (imguin), headless:
+Checked headless against imgui 1.92.4 (the version rust/vendor/cimgui holds; the
+check was run in the Nim days, through its imgui binding):
 3000 Z taps queued, then a move and a click: the click was seen on frame
 6001 (the 6000th after the first), 50 s at 120 Hz. A long keyboard-only
 session makes the menu bar ignore clicks for that long. -/
@@ -1643,7 +1768,7 @@ theorem click_waits (n : Nat) :
 
 /-! ### The fix: render_imgui's skip branch
 
-While render_imgui skips igNewFrame it drops ImGui's queue on every skipped
+While `render_imgui` skips igNewFrame it drops ImGui's queue on every skipped
 present (`ImGuiIO_ClearEventsQueue`), and on the first one also clears the
 key and mouse state (`ClearInputKeys` / `ClearInputMouse`), since a release
 may be among what is dropped. Checked against imgui 1.92.4 headless: after
