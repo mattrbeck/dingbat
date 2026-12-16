@@ -258,15 +258,14 @@ impl Nds {
     }
 
     /// ARM9 DMA mode 4: the main-memory display FIFO has room for 4 words; the
-    /// first channel armed for this frame moves one block (its count: GBATEK
-    /// sets it to 4, larger blocks overflow the FIFO and the rest is dropped). A
-    /// channel enabled mid-frame waits for the next frame ("Transfer starts at
-    /// next frame", GBATEK).
+    /// first channel armed for this frame moves 4 units ("The FIFO can receive 4
+    /// words (8 pixels) at a time", GBATEK), a longer count continuing at the
+    /// next request. A channel enabled mid-frame waits for the next frame
+    /// ("Transfer starts at next frame", GBATEK).
     pub fn nds_mmem_request(&mut self) -> bool {
         for i in 0..4usize {
             if self.mmem_armed[i] && self.dma9.ch[i].enabled && self.dma9.timing(i) == DmaTiming::MainMemDisplay {
-                let units = self.dma9.ch[i].cur_count;
-                self.transfer_units::<Dma9Bus>(i, units);
+                self.transfer_units::<Dma9Bus>(i, 4);
                 return true;
             }
         }

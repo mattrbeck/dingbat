@@ -1506,8 +1506,8 @@ impl ArmBus for Arm9Bus {
                 // invalidate the instruction cache, whole (op2 0) or by address
                 // (op2 1; by set/index, op2 2, is not an ARM9 command: ignored),
                 // C13,1 prefetch an instruction line; data-cache lines by address
-                // (op2 1) or set/index (op2 2): C6 invalidate, C10 clean, C14
-                // clean and invalidate
+                // (op2 1): C6 invalidate, C10 clean, C14 clean and invalidate; C10
+                // and C14 also by set/index (op2 2; C6,2 is not an ARM9 command)
                 let dslot = |n: &Nds| -> Option<usize> {
                     match op2 {
                         1 => n.tm.dcache.find_slot(v),
@@ -1537,7 +1537,7 @@ impl ArmBus for Arm9Bus {
                         if op2 == 0 {
                             n.dc_invalidate_all();
                         } else if op2 == 1 {
-                            if let Some(slot) = dslot(&*n) {
+                            if let Some(slot) = n.tm.dcache.find_slot(v) {
                                 n.dc_drop(slot, false);
                                 n.tm.dcache.clear_slot(slot);
                             }

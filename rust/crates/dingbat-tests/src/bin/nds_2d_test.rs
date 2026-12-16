@@ -732,6 +732,34 @@ fn scene_3d_capture() {
     gpu3d::SCHED_NIL.with(|c| c.set(false));
 }
 
+/// A frame of main-memory display from DMA1 in mode 4, `count` words a block:
+/// 4 words per FIFO request whatever the count, so the picture is the bitmap
+/// and the ARM9 stalls for the frame's words and no more.
+fn scene_mmem_dma() {
+    println!("main-memory display from DMA mode 4");
+    for count in [4u32, 128, 256 * 192 / 2] {
+        let mut g = fresh();
+        g.dma9 = dma::new_dma(true);
+        for i in 0..256 * 192 / 2u32 {
+            let c = rgb((i % 128 / 4) as isize, (i / 128 / 8) as isize, 31) as u32;
+            <Dma9Bus as DmaBus>::write32(&mut g, 0x0200_0000 + i * 4, c * 0x10001);
+        }
+        reg32(&mut g.gpu.engine_a, 0, 0x0003_0000); // display mode 3
+        for (o, v) in [(0xBC, 0x0200_0000), (0xC0, 0x0400_0068), (0xC4, 0xA640_0000 | count)] {
+            g.write_reg::<Dma9Bus>(o, v, 0xFFFF_FFFF); // on, mode 4, 32-bit, repeat, fixed dest
+        }
+        g.mmem_armed[1] = true; // as line 0 does
+        g.arm9.cycles = 0;
+        frame(&mut g);
+        for (x, y) in [(0, 0), (131, 0), (255, 0), (8, 1), (77, 100), (255, 191)] {
+            expect_px(&g, true, x, y, rgb((x / 8) as isize, (y / 8) as isize, 31), &format!("count {count}"));
+        }
+        // per request: 2 bus cycles and 2 a word, in 67 MHz cycles
+        let want = (256 * 192 / 8) * 2 * (2 + 4 * 2);
+        check(g.arm9.cycles == want, &format!("count {count}: the ARM9's stall"), &g.arm9.cycles.to_string());
+    }
+}
+
 /// engine2d.rs `composite` paints the layers over each other; it must
 /// give what the per-pixel search in priority order gives
 /// (`composite_search`): random VRAM, palettes, OAM, 3D lines, BG modes,
@@ -857,6 +885,7 @@ fn main() {
     scene_windows_blend();
     scene_window_wrap();
     scene_3d_capture();
+    scene_mmem_dma();
     scene_composite_fuzz();
     let f = failures.with(|f| f.get());
     if f > 0 {

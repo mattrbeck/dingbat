@@ -114,9 +114,10 @@ Model:
   CPU or DMA words beyond that are dropped (Assumed);
 - for each visible line that display mode 3 or capture source B reads, the
   display takes 8 pixels at a time into `mmem_line`; before each 8, while
-  the FIFO has room for 4 words, it asks DMA mode 4 for a block (the
-  channel's count: 4 as GBATEK sets it; a larger block overflows and the
-  rest is dropped);
+  the FIFO has room for 4 words, it asks DMA mode 4 for 4 words, whatever
+  the channel's count (a longer one continues at the next request; until
+  2026-12-15 each request moved the whole count, and disp_mmem phase C,
+  count 128, stalled the ARM9 for good);
 - it asks for at most 256x192 pixels per frame (Assumed), so a DMA
   restarted every V-blank lines up with line 0 (disp_mmem phase A: equal
   to the reference pixel for pixel);
@@ -156,8 +157,9 @@ agree with GBATEK and with dingbat. Changed here:
   by lights, mode-2 extra, swap + 392, the stall on a full FIFO,
   `wake_at`) and scene_budget (RDLINES / DISP3DCNT.12 for 1, 16, 64
   full-screen quads); `rust/crates/dingbat-tests/src/bin/nds_2d_test.rs` the FIFO fed per request,
-  the exact frame's worth, the dry FIFO, overflow, and the capture busy bit
-  to line 192.
+  the exact frame's worth, DMA mode 4 with counts 4, 128 and a whole frame
+  (picture and stall), the dry FIFO, overflow, and the capture busy bit to
+  line 192.
 - Every 3d_* ROM hash is unchanged; SoulSilver frames 3000/5000/8000
   (p12 script) are byte-identical to before.
 
