@@ -1,138 +1,141 @@
 -- What this models, for tools/formal/anchors.mjs (which lists stale models):
--- @models rust/crates/dingbat-desktop/src/app_load.rs: load_rom apply_color_correction apply_master_volume apply_fifo_interp set_fullscreen
+-- @models rust/crates/dingbat-desktop/src/app_load.rs: load_rom reset_game apply_color_correction apply_master_volume apply_fifo_interp set_fullscreen remember_fullscreen track_fullscreen
 -- @models rust/crates/dingbat-desktop/src/app_ui.rs: render_imgui
--- @models rust/crates/dingbat-desktop/src/app_input.rs: handle_input
--- @models rust/crates/dingbat-desktop/src/main.rs: main
--- @models rust/crates/dingbat-desktop/src/config_editor.rs: new_config_editor do_reset do_apply has_unapplied_edits end_captures do_factory_reset render_config_editor
+-- @models rust/crates/dingbat-desktop/src/app_input.rs: handle_input open_dropped
+-- @models rust/crates/dingbat-desktop/src/app_fault.rs: core_fault
+-- @models rust/crates/dingbat-desktop/src/main.rs: main live_sync cheat_engine
+-- @models rust/crates/dingbat-desktop/src/held_input.rs: route_key bindable_key
+-- @models rust/crates/dingbat-desktop/src/config_editor.rs: new_config_editor do_reset do_apply has_unapplied_edits end_captures do_factory_reset capturing_keys capturing_buttons render_config_editor
 -- @models rust/crates/dingbat-desktop/src/keybindings_widget.rs: wants_input_keybindings_widget key_released load_preset render_keybindings_widget reset_keybindings_widget apply_to_keybindings_widget apply_keybindings_widget
 -- @models rust/crates/dingbat-desktop/src/controller_widget.rs: wants_input_controller_widget button_released render_controller_widget reset_controller_widget apply_to_controller_widget apply_controller_widget
 -- @models rust/crates/dingbat-desktop/src/bios_selection.rs: render_bios_selection reset_bios_selection apply_to_bios_selection apply_bios_selection
 -- @models rust/crates/dingbat-desktop/src/video_widget.rs: reset_video_widget apply_to_video_widget apply_video_widget
--- @models rust/crates/dingbat-desktop/src/file_explorer.rs: new_file_explorer render_file_explorer close
+-- @models rust/crates/dingbat-desktop/src/file_explorer.rs: new_file_explorer shown render_file_explorer close
+-- @models rust/crates/dingbat-desktop/src/game_load.rs: is_rom_file
 -- @models rust/crates/dingbat-desktop/src/cheats_widget.rs: attach
--- @models rust/crates/dingbat-core/src/common/config.rs: with_defaults reset_to_defaults parse_config same_file load_config_file load_config save_config_file save_config key_name_to_code key_code_to_name keycode_file_name keycode_from_file_name boot_settings
--- @models rust/crates/dingbat-desktop/src/window_restore.rs: restores_windows system_restores_windows start_fullscreen
-
+-- @models rust/crates/dingbat-core/src/common/config.rs: with_defaults reset_to_defaults default_keybindings default_controller_bindings controller_button_name controller_button_from_name gba_bios_file_ok boot_settings parse_config parse_config_text move_aside config_entries same_file load_config_file load_config save_config_file save_config key_name_to_code key_code_to_name keycode_file_name keycode_from_file_name
+-- @models rust/crates/dingbat-desktop/src/window_restore.rs: restores_windows system_restores_windows start_fullscreen observe
 /-
-# Settings: the config editor, the input-capture widgets, and config.nim
+# Settings: the config editor, the input-capture widgets, and the config file
 
-Written against a2e038f82 (branch lean-desktop-state); the `fixed` switches
-were then brought in line with the settings fix round (branch
-worktree-agent-a08659528cd06b57b), so the `regress_*` theorems describe what
-shipped. Every `bug_*` theorem still describes the code at a2e038f82.
+Models the Rust desktop app at 7d69f19a (2026-12-15):
+`rust/crates/dingbat-desktop/src/` and `dingbat-core` `common/config.rs`.
 
-**Re-audited at 03f88d6c** (2026-10-05) for the procs that changed since the
-last stamp; their citations below say `@03f88d6c`, every other line number
-is still a2e038f82's (those procs' tokens are unchanged since they were last
-checked):
-* `apply_master_volume` (dingbat 594-602 @03f88d6c) also sets each core's
-  `APU.silent` to `cfg.mute or cfg.volume <= 0` (gba `set_audio_silent`,
-  gba.nim 1816-1824; gb `apu.silent`), so a muted core skips its mix. It is
-  written in the same proc as the master volume from the same two cfg
-  fields, on every path that already called it (`load_rom` 802, the Volume
-  slider 1520, Mute 1525, live_sync 2243 @03f88d6c), so `Core.volume`
-  stands for (volume, mute, silent) and `liveOK_real` covers it unchanged.
-* `new_config` (config 310-339 @03f88d6c): pitch-correct fast-forward and the
-  analog low-pass default on (`CONFIG_DEFAULTS_REV` = 2, config 416-422).
-  `interp` (all four audio niceties) already defaulted on; the MP2K HLE is
-  still off by default, the one member `interp` misdescribes, as before.
-* `parse_config` (config 424-526 @03f88d6c) reads `defaults_rev` (426-429)
-  and takes the new defaults for those two keys from a file below rev 2
-  (470-473). `config_entries` writes `defaults_rev: 2` first (593), so every
-  file this build writes is rev 2 and `persist` (load(save(c))) is unchanged.
-  A rev-1 file written by an older build is outside `Disk`: its `false` for
-  those two (the old default; neither could be turned off without first
-  being turned on) loads as `true`, once, by design.
+History: first written against the Nim app at a2e038f82, whose behaviour is
+the `real` switches; every `bug_*` theorem is a trace of that code and stays
+as its record. The fix round's switches (`Fix`) were each checked against
+the Rust; all of them are on in it, and so is one more (`resetCur`), so
+`fixed` is the Rust as it is, and every `regress_*` and `fixed_*` theorem is
+about it.
 
-| Nim                                                          | lines            |
-|--------------------------------------------------------------|------------------|
-| `ConfigEditor.render` (open edge -> do_reset, igBegin(&open),| config_editor    |
-|   the tab bar sets each widget's `visible`, Apply / Revert / |   77-155         |
-|   OK / Reset to Defaults + its modal)                        |                  |
-| `do_reset` / `do_apply` / `do_factory_reset`                 | 35-75            |
-| `KeybindingsWidget.wants_input` / `key_released`             | keybindings 24-39|
-| `ControllerWidget.wants_input` / `button_released`           | controller 28-46 |
-| `BiosSelection.render/reset/apply`                           | bios 30-82       |
-| `VideoWidget.reset/apply`                                    | video 93-107     |
-| `FileExplorer.render` (open flag, selected_idx, Open/Cancel) | file_explorer    |
-|                                                              |   45-140         |
-| `parse_config` / `load_config` / `save_config`               | config 315-491   |
-| `load_rom`                                                   | dingbat 694-767  |
-| `apply_*` procs                                              | dingbat 512-618  |
-| `render_imgui` (skip condition, File / Emulation /           | dingbat          |
-|   Audio-Video menus, fe.render("ROM"), ce.render)            |   1265-1545      |
-| `handle_input` KeyDown/KeyUp routing, pad buttons, DropFile  | dingbat 1628-1776|
-| `main`: CLI overrides into cfg, live_sync, the loop          | dingbat 2107-2609|
+| Rust                                                          | what the model takes from it |
+|---------------------------------------------------------------|------------------------------|
+| config_editor.rs `render_config_editor`                       | the open edge's `do_reset`, `prev_open`, `visible` cleared every frame then set by the tab bar, Apply / Revert / OK, Reset to Defaults and its modal, the X (`end_captures`, `has_unapplied_edits`, "Discard changes?") |
+| `do_reset` / `do_apply` / `do_factory_reset`                  | the widgets' reset / apply; `Config::reset_to_defaults`, then App's `live_sync` (main.rs) |
+| `capturing_keys` / `capturing_buttons`                        | the editor open, and the widget's `wants_input_*` |
+| keybindings_widget.rs `key_released`, `load_preset`           | held_input.rs `bindable_key` refuses keys the game never gets |
+| controller_widget.rs `button_released`                        | only named buttons (`controller_button_name`) |
+| bios_selection.rs, video_widget.rs reset / apply              | the BIOS mode, run_bios and file; the SGB switch |
+| file_explorer.rs `render_file_explorer`                       | `selected_idx = -1` on every open and folder change; Open re-checks `shown` |
+| config.rs `load_config_file`, `parse_config`, `save_config_file`, `config_entries`, `boot_settings` | the file round trip, the damaged file moved aside, the command line kept apart |
+| app_load.rs `load_rom`, `reset_game`, `apply_*`, `set_fullscreen` | a load, Reset, live settings, fullscreen saved |
+| app_ui.rs `render_imgui`                                       | the skip condition, File / Emulation / Audio-Video menus, the ROM explorer, `render_config_editor` |
+| app_input.rs `handle_input`                                    | held_input.rs `route_key`, pad buttons, `open_dropped` |
+| main.rs `main`                                                 | `load_config`, `start_fullscreen`, `BootOverrides`, the loop |
+| app_fault.rs `core_fault`                                      | a core's panic closes the game |
 
 ## The loop, as the model sees it
 
 `main`'s `while app.running` loop is a program counter `pc`:
 
-* `emu` -- phases 1-2 (emulate, `process_pending_state`). Nothing there
-  writes this machine's state; the emulate phase only reads `cfg.rewind`. One
-  event, `frame`, moves on to `input`.
-* `input` -- phase 3, `handle_input`: any number of SDL events (`key`,
-  `padBtn`, `drop`), then `endInput`. Phase 4 (`update_rumble`, link
-  services) touches nothing here and is folded into `endInput`.
-* `present` -- phase 5 is either `renderTop` (render_imgui runs: `igNewFrame`
-  computes `io.WantCaptureKeyboard`, and `ConfigEditor.render`'s top runs:
-  the open edge, `prev_open`, and the tab bar's `visible` flags), after which
-  the `ui` pc takes ImGui clicks until `endFrame`; or `noRender`: no present
-  this iteration (the present interval has not elapsed) or render_imgui's
-  early return. Either way no widget code runs. `noRender` is always allowed:
-  the loop spins at ~1 ms and presents only at the display rate.
+* `emu` -- the frame (under `caught`), `service_netlink` / `service_online`,
+  `process_pending_state`, `poll_battery_notice`. Nothing there writes this
+  machine's state; the frame only reads `cfg.rewind`. One event, `frame`,
+  moves on to `input`.
+* `input` -- `handle_input`: any number of SDL events (`key`, `padBtn`,
+  `drop`, `toggleFs`), then `endInput`. `update_rumble` and the link services
+  touch nothing here and are folded into `endInput`.
+* `present` -- either `renderTop` (render_imgui runs: `igNewFrame` computes
+  `io.WantCaptureKeyboard`, and the top of `render_config_editor` runs: the
+  open edge, `prev_open`, and the tab bar's `visible` flags), after which the
+  `ui` pc takes ImGui clicks until `endFrame`; or `noRender`: no present this
+  iteration, or render_imgui's early return. Either way no widget code runs.
+  `noRender` is always allowed. When nothing was presented the idle wait may
+  run `handle_input` once more; with nothing here between it and the next
+  `input` phase, that is the same as the next iteration's.
 * Clicks exist only at `pc = ui`, keys only at `pc = input`. So a flag set by
   a click is first read by `handle_input` in the NEXT iteration, and
   `WantCaptureKeyboard` is the value computed at the last NewFrame, which is
   before that frame's clicks.
+* A core's panic (`coreFault`), caught around the frame and `handle_input`:
+  `core_fault` drops the core and clears `cur_path`; cfg is untouched. A panic
+  anywhere else (render_imgui runs unguarded), or any panic in a build that
+  aborts, ends the app: `restart`.
 
 ## Abstractions, and why they do not affect the stated properties
 
 * **Inputs** are `0..9` (`Input`: UP DOWN LEFT RIGHT A B SELECT START L R).
-* **Keys** are classes, by how `handle_input` and `config.nim` treat them:
-  `plain n` a key that has a KEYCODE_TABLE name and no hotkey (`plain 0..9`
-  are the default keys: arrows, z, x, backspace, return, a, s); `unnamed` a
-  key with no KEYCODE_TABLE name (every keypad key, and non-US letters such
-  as e-acute or u-umlaut -- getKeyName still shows a name in the widget);
-  `backquote`, `f9`, `f12` (checked before the bindings, 1668-1676); `tab`,
-  `digit` (checked after the bindings, 1681/1691 on a GBA, 1698/1705 on a GB); `modKey`, the MOD_KEY
-  modifier itself (LCtrl/RCtrl off macOS, LGui/RGui on macOS, 35-43). SDL2
-  puts a modifier's own bit in `keysym.mod` on its KeyDown and clears it on
-  its KeyUp; `modHeld` tracks that.
-* **Bindings** are functions (`Table[cint, Input]`). `key_released` deletes
-  the FIRST key bound to the selection; the model clears every key bound to
-  it. They differ only on a hand-edited file that binds two keys to one
-  input, and no property here depends on it.
-* **Controller** buttons are `Nat`, named iff `< 15` (config 149-164). The
-  widget refuses unnamed ones itself (controller 34), so they are not a
-  finding; the pad is modelled only for the capture routing.
+* **Keys** are classes, by how `route_key` and config.rs treat them:
+  `plain n` a key that has a KEYCODE_TABLE name and no shortcut use
+  (`plain 0..9` are the default keys: arrows, z, x, backspace, return, a, s);
+  `unnamed` a key with no KEYCODE_TABLE name (every keypad key, and non-US
+  letters such as e-acute -- `key_label` still shows a name in the widget);
+  `backquote`, `f9`, `f12` (taken before the bindings); `tab`, `digit`
+  (taken after them); `modKey`, the shortcut modifier itself (LCtrl/RCtrl off
+  macOS, LGui/RGui on macOS: `SHORTCUT_KEYS`). Its own KeyDown carries its own
+  modifier bit; `modHeld` tracks that.
+* **Routes.** `keyRoute` is where one key event goes. For presses it is
+  `route_key`'s order. A release in the Rust is applied to the game before
+  any filter (held_input.rs), and `route_key` then answers `krNone` unless a
+  capture takes it; that rule is `RunInput`'s. Here only the capture's
+  release and the press's route matter. Without a core a bound key's press
+  is `none` here; the Rust records it as held, which no core hears.
+* **Bindings** are functions (`HashMap<i32, Input>`). `key_released`
+  deletes the FIRST key bound to the selection; the model clears every key
+  bound to it. They differ only on a hand-edited file that binds two keys to
+  one input, and no property here depends on it.
+* **Controller** buttons are `Nat`, named iff `< 15`
+  (`CONTROLLER_BUTTON_NAMES`). The widget refuses unnamed ones itself, so they
+  are not a finding; the pad is modelled only for the capture routing.
+* **DS beta** is off here, and there is no DS core. With it on, a capture
+  goes on past R to the DS's X and Y (two more releases), and in a DS game
+  `nds_keybindings` come before the bindings; the General tab's DS beta box
+  and the DS fields count in `has_unapplied_edits`, which `edited` already
+  over-approximates.
 * **Config fields**: only the ones a property reads. Filter, LCD response,
-  preserve-aspect and the SGB border are read by `render_game` at every
-  present (1126, 1047 and 1152, 545, 1161), so they are live by construction and not
-  modelled. Pitch correction, the low-pass and the MP2K HLE follow exactly the
-  `fifo_interp` pattern (an apply proc called from the menu, `load_rom` and
-  `live_sync`), so `interp` stands for all four.
+  preserve-aspect, the SGB border and the DS's 3D resolution are read by
+  `render_game` / `letterbox` at every present, so they are live by
+  construction and not modelled. Pitch correction, the low-pass and the MP2K
+  HLE follow exactly the `fifo_interp` pattern (an apply function called from
+  the menu, `load_rom` and `live_sync`), so `interp` stands for all four.
   `explorer_dir` is written only by the file explorer (and saved), never by a
-  widget snapshot, so it is left out. Rumble (`gb_rumble`) is read live by
-  `update_rumble` (1614).
-* **The file**: `Disk.ok c` is "the file `save_config(c)` wrote";
-  `loadDisk` is `parse_config` of it. The one lossy step is proved by a
-  headless run (see `persist`). `Disk.bad` is a file `loadToJson` rejects
-  (hand-edited, or cut short: `writeFile` truncates then writes).
+  widget, so it is left out. Rumble (`gb_rumble`) is read live by
+  `update_rumble`.
+* **The file**: `Disk.ok c` is "the file `save_config(c)` wrote"; `loadDisk`
+  is `parse_config` of it. `Disk.bad` is a file `parse_config_text` rejects
+  (hand-edited, damaged). A write failure is not modelled (the model's save
+  always succeeds); the Rust keeps the old file then (`write_file_atomic`)
+  and says so once. `save_config_file` drops keys it does not know (a
+  retired one, or a newer build's); none is modelled.
 * **Files** the explorer and drop can load: a GB ROM, a GBA ROM, and the
   GBA BIOS image `gba_bios.bin` (hidden by the ROM dialog's extension
-  filter, not accepted by a drop).
+  filter, not accepted by `open_dropped`).
 * **Cores** keep the settings `load_rom` passes them and the fields the
-  `apply_*` procs write. `gen` is the core's identity.
+  `apply_*` functions write. `gen` is the core's identity, `file` the file it
+  was loaded from (`cur_path`). A load that fails (the file is gone, another
+  window holds the game, the core refuses the file) leaves everything here as
+  it was, so only loads that succeed are modelled.
 * **Not modelled**: the save-state slots, rewind history, link, debug
-  windows (other machines); hotkey effects beyond "the key went to a hotkey"
-  (`Route`); ImGui's ActiveId (a mouse-held widget also sets
-  WantCaptureKeyboard -- it only adds `imgui` routes); a pad being
-  unplugged (the Controller tab then clears its own selection, 72).
+  windows (other machines); shortcut effects beyond "the key went to a
+  shortcut" (`Route`); notices (modals: like the explorer's, they only add
+  `imgui` routes); ImGui's ActiveId (a mouse-held widget also sets
+  WantCaptureKeyboard -- it only adds `imgui` routes); a pad being unplugged
+  (the Controller tab then clears its own selection).
 
 ## Results
 
-Refuted for the code as it is (`real`), each a concrete trace from `init`:
+Refuted for the Nim at a2e038f82 (`real`), each a concrete trace from
+`init`:
 * (c) `bug_close_midcapture_eats_keys`, `_eats_quit`, `_eats_pad`,
   `bug_collapse_midcapture_eats_keys`: a capture outlives its window.
 * (c) `bug_bound_f12_never_reaches_game`, `bug_bound_modifier_never_presses`.
@@ -143,90 +146,92 @@ Refuted for the code as it is (`real`), each a concrete trace from `init`:
 * (d) `bug_reset_defaults_keeps_interp`.
 * `bug_fullscreen_forgotten`: fullscreen is never saved; every start is
   windowed.
+* `bug_skip_bios_cannot_undo_saved_intro`, `bug_bad_file_destroyed` (the
+  overwrite as a history bit).
 
-Proved for the code as it is: `liveOK_real` (every live setting agrees with
-cfg in every reachable state, Reset to Defaults included),
+Proved for both: `liveOK_reachable` (every live setting agrees with cfg in
+every reachable state, Reset to Defaults and a core's panic included),
 `cheatsOK_reachable`, `apply_menu_commute` / `apply_keeps_menu_fields` (the
 Settings window and the menus cannot overwrite each other), `persist_idem`.
 
-Also refuted for the code as it is: `bug_skip_bios_cannot_undo_saved_intro`,
-`bug_bad_file_destroyed` (the overwrite as a history bit).
+Proved for the Rust (`fixed`): `invF_reachable` and its corollaries
+`fixed_roundtrip`, `fixed_bound_key_reaches_game`, `fixed_bios`,
+`fixed_never_loads_bios_as_rom`, plus `fixed_closed_never_captures`,
+`fixed_reset_is_defaults`, `fixed_never_destroys_bad_file`, `liveOK_fixed`,
+`fixed_close_drops_nothing`, `fsOK_reachable`, `fixed_restart_fullscreen`,
+and a `regress_*` replay of every trace. `capture_fix_needs_both_halves`
+shows why the capture fix has the parts it has.
 
-The fixes are the `Fix` switches; `fixed` turns them on. Proved for it:
-`invF_reachable` and its corollaries `fixed_roundtrip`,
-`fixed_bound_key_reaches_game`, `fixed_bios`, `fixed_never_loads_bios_as_rom`,
-plus `fixed_closed_never_captures`, `fixed_reset_is_defaults`,
-`fixed_never_destroys_bad_file`, `liveOK_fixed`, and a `regress_*` replay of
-the traces. `capture_fix_needs_both_halves` shows why the capture fix has
-the parts it has.
-
-What shipped, switch by switch:
-* `numericKeys` (14): save_config writes an unnamed key as its decimal
-  keycode and parse_config reads it back, so `persist fixed` keeps every
+The switches, as the Rust does them:
+* `openGate`, `visGate`: `capturing_keys` / `capturing_buttons` require the
+  editor open, and `render_config_editor` clears both `visible` flags every
+  frame before the tab bar sets one.
+* `captureFilter` + `numericKeys`: `config_entries` writes a key with no
+  table name as its decimal keycode (`keycode_file_name`) and `parse_config`
+  reads it back (`keycode_from_file_name`), so `persist fixed` keeps every
   binding and `fixed_roundtrip` is load(save(cfg)) = cfg with no condition on
-  the keys. The capture filter (`captureFilter`, finding 15, the input fix's
-  keybindings_widget.nim) therefore refuses only keys `handle_input` takes
-  before the bindings; `obs_unnamed_refusal_keeps_old_key` is the filter as
-  first proposed, which would refuse a key that now works.
-* `cliApart` (17): the command line's BIOS options are `S.cli`
-  (`app.boot_overrides`); only `loadRom` reads them (`boot_settings`), and
+  the keys. `key_released` therefore refuses only what `bindable_key` names:
+  the keys `route_key` takes before the bindings.
+  `obs_unnamed_refusal_keeps_old_key` is the filter as first proposed, which
+  would refuse a key that works.
+* `cliApart`: the command line's BIOS options are `app.boot_overrides`
+  (`S.cli`); only `load_rom` reads them, through `boot_settings`, and
   --skip-bios overrides a saved intro.
-* `biosGate` (16): `boot_settings` falls back to HLE without the intro when
-  there is no image. The shipped BIOS tab also disables "Run BIOS intro" and
-  the two real-BIOS modes while there is no file; the model keeps those
-  controls enabled, a superset of the shipped behaviour, so the gate is
-  proved for configs the controls cannot produce (older files, a file that
-  went missing).
-* `moveAside` (18, config): a file that does not parse is renamed aside at
-  start or by the save that finds it. Writes also go through
-  write_file_atomic and never raise (23); a write failure is not modelled
-  here (the model's save always succeeds).
-* `resetAll`: Reset to Defaults is `Config.reset_to_defaults` (everything
-  but paths, recents and the explorer folder), and live_sync re-applies the
-  audio niceties.
-* `feFresh`: each file dialog opens (and each folder change starts) with
-  nothing selected.
-* The config half of finding 1 (save_config writes only the keys this
+* `biosGate`: `boot_settings` falls back to HLE without the intro when
+  `gba_bios_file_ok` fails. The BIOS tab also disables "Run BIOS intro" and
+  the two real-BIOS modes without a file; the model keeps those controls
+  enabled, a superset, so the gate is proved for configs the controls cannot
+  produce (older files, a file that went missing).
+* `moveAside`: `load_config_file` and `save_config_file` rename a file that
+  does not parse aside (`move_aside`), and say so in `cfg.notice`; when it
+  cannot be moved, nothing is written over it.
+* `resetAll`: Reset to Defaults is `Config::reset_to_defaults` (everything
+  but the paths, recents, explorer folder and fullscreen), and `live_sync`
+  re-applies the audio niceties.
+* `feFresh`: `render_file_explorer` opens each dialog (and starts each folder)
+  with nothing selected.
+* The config half of finding 1 (`save_config_file` writes only the keys this
   process changed, over a fresh read) is a two-process property; it is
-  modelled in `SavePersistence` (`cliOver`, `cfg_ok`), not here.
-* `fsRestore` (fix round 2): set_fullscreen saves `cfg.fullscreen`; main
-  starts fullscreen when it is set and the platform restores windows
-  (`S.sysRestore`: Windows and Linux always, macOS per its Close-windows
-  switch, read by window_restore.nim), and otherwise clears it.
-  `fsOK_reachable`: cfg, the file and the window always agree;
-  `fixed_restart_fullscreen`: a restart is fullscreen iff the window was and
-  the platform restores windows.
-* `confirmDiscard` (fix round 2): the X ends a capture, and with edits Apply
-  would save opens "Discard changes?" (Apply / Discard / Cancel) with the
-  window kept open behind it (`regress_close_discards_edits`).
-  `fixed_close_drops_nothing`: the X closes only when Apply would change
-  nothing (via `discOK_reachable`).
+  modelled in `SavePersistence`, not here.
+* `fsRestore`: `set_fullscreen` (and `track_fullscreen`, for the OS's own
+  fullscreen) saves `cfg.fullscreen`; `main` starts fullscreen when it is set
+  and `system_restores_windows()` (Windows and Linux always, macOS per its
+  Close-windows switch), and otherwise clears it.
+* `confirmDiscard`: the X ends a capture, and with edits Apply would save
+  opens "Discard changes?" (Apply / Discard / Cancel) with the window kept
+  open behind it.
+* `resetCur` (new to the model; the last Nim already did it): Emulation >
+  Reset and Cmd/Ctrl+R reload `cur_path`, the running game, not Recent's
+  first entry, so Reset after File > Recent > Clear still resets
+  (`regress_reset_after_clear`).
+* `faultCloses` (the Rust's `desktop` profile): a core's panic closes the
+  game (`core_fault`), not the app; nothing here changes but the core.
 -/
 namespace DesktopState.Settings
 
 /-! ## Keys, inputs, files -/
 
-/-- `Input` (common/input.nim): UP DOWN LEFT RIGHT A B SELECT START L R = 0..9. -/
+/-- `Input` (common/input.rs): UP DOWN LEFT RIGHT A B SELECT START L R = 0..9. -/
 abbrev Inp := Nat
 
-/-- key_released / button_released 35-39: the selection moves to the next
-input, and ends after R. -/
+/-- key_released / button_released: the selection moves to the next input,
+and ends after R (with DS beta off). -/
 def nextInp (i : Inp) : Option Inp := if i + 1 < 10 then some (i + 1) else none
 
 inductive Key where
-  | plain (n : Nat)   -- a KEYCODE_TABLE-named key no hotkey uses
+  | plain (n : Nat)   -- a KEYCODE_TABLE-named key no shortcut uses
   | unnamed           -- no KEYCODE_TABLE name: keypad keys, non-US letters
   | backquote | f9 | f12
   | tab | digit
-  | modKey            -- LCtrl/RCtrl (Windows, Linux) or LGui/RGui (macOS)
+  | modKey            -- SHORTCUT_KEYS: LCtrl/RCtrl (Windows, Linux) or LGui/RGui (macOS)
   deriving DecidableEq, Repr
 
-/-- `key_code_to_name(k) != ""` (config 130). -/
+/-- `key_code_to_name(k) != ""` (config.rs). -/
 def Key.named : Key → Bool
   | .unnamed => false
   | _ => true
 
-/-- Keys `handle_input` consumes before it looks at the bindings (1644-1681). -/
+/-- Keys `route_key` takes before it looks at the bindings: `!bindable_key`. -/
 def Key.reserved : Key → Bool
   | .backquote | .f9 | .f12 | .modKey => true
   | _ => false
@@ -235,12 +240,12 @@ def Key.reserved : Key → Bool
 def allKeys : List Key :=
   (List.range 10).map Key.plain ++ [.unnamed, .backquote, .f9, .f12, .tab, .digit, .modKey]
 
-/-- default_keybindings (config 212-223). -/
+/-- default_keybindings (config.rs). -/
 def defaultKb : Key → Option Inp
   | .plain n => if n < 10 then some n else none
   | _ => none
 
-/-- default_controller_bindings (config 168-181, 196-199). -/
+/-- default_controller_bindings (config.rs `DEFAULT_CONTROLLER_MAPPING`). -/
 def defaultPad : Nat → Option Inp
   | 0 => some 4 | 1 => some 5 | 2 => some 4 | 3 => some 5 | 4 => some 6
   | 6 => some 7 | 9 => some 8 | 10 => some 9
@@ -260,48 +265,58 @@ inductive Kind where
 def FileE.kind : FileE → Kind
   | .gbRom => .gb
   | .gbaRom => .gba
-  | .biosBin => .junk   -- load_rom 722: any extension but .gb/.gbc is a GBA cart
+  | .biosBin => .junk   -- build_core: any extension but a GB one (`is_gb_rom`) is a GBA cart
 
-/-! ## The fixes, as switches (all off = the code at a2e038f82) -/
+/-! ## The fixes, as switches (all off = the Nim at a2e038f82, all on = the Rust) -/
 
 structure Fix where
-  /-- wants_input also requires the editor to be open. -/
+  /-- The capture also requires the editor to be open (`capturing_keys`,
+  `capturing_buttons`). -/
   openGate : Bool := false
-  /-- render clears `visible` every frame before the tab bar sets it. -/
+  /-- render_config_editor clears `visible` every frame before the tab bar
+  sets it. -/
   visGate : Bool := false
-  /-- key_released refuses keys that never reach the game (and, without
-  `numericKeys`, keys the file cannot name). -/
+  /-- key_released refuses keys that never reach the game (`bindable_key`;
+  and, without `numericKeys`, keys the file cannot name). -/
   captureFilter : Bool := false
-  /-- do_factory_reset also resets fifo_interp. -/
+  /-- do_factory_reset resets every setting (`reset_to_defaults`), fifo_interp
+  included. -/
   resetAll : Bool := false
-  /-- load_rom maps "no BIOS image" to HLE and no intro. -/
+  /-- `boot_settings` maps "no BIOS image" to HLE and no intro. -/
   biosGate : Bool := false
-  /-- fe.render clears the selection when a dialog opens. -/
+  /-- render_file_explorer clears the selection when a dialog opens. -/
   feFresh : Bool := false
-  /-- save_config writes an unnamed key as its decimal keycode, and
-  parse_config reads it back (finding 14, as shipped). -/
+  /-- save_config writes an unnamed key as its decimal keycode
+  (`keycode_file_name`), and parse_config reads it back (finding 14). -/
   numericKeys : Bool := false
   /-- The command-line BIOS options live in `app.boot_overrides`, never in
   cfg; load_rom applies them through `boot_settings`, and --skip-bios
-  overrides a saved intro (finding 17, as shipped). -/
+  overrides a saved intro (finding 17). -/
   cliApart : Bool := false
-  /-- A config file that does not parse is renamed aside (at start, or when
-  a save finds it), never overwritten (finding 18, as shipped). -/
+  /-- A config file that does not parse is renamed aside (`move_aside`, at
+  start or when a save finds it), never overwritten (finding 18). -/
   moveAside : Bool := false
   /-- Fullscreen is saved when toggled; a start comes back fullscreen when
-  it quit fullscreen and the platform restores windows (window_restore.nim),
-  and otherwise clears the saved flag (fix round 2, as shipped). -/
+  it quit fullscreen and the platform restores windows (`start_fullscreen`),
+  and otherwise clears the saved flag (fix round 2). -/
   fsRestore : Bool := false
   /-- The Settings window's X ends a capture, and with edits Apply would
   save it opens "Discard changes?" (Apply / Discard / Cancel) instead of
-  closing (fix round 2, as shipped). -/
+  closing (fix round 2). -/
   confirmDiscard : Bool := false
+  /-- Reset reloads the running game (`reset_game`: `cur_path`), not
+  Recent's first entry. -/
+  resetCur : Bool := false
+  /-- A core's panic closes the game (`core_fault`), not the app. -/
+  faultCloses : Bool := false
 
+/-- The Nim at a2e038f82. -/
 def real : Fix := {}
+/-- The Rust at 7d69f19a. -/
 def fixed : Fix :=
   { openGate := true, visGate := true, captureFilter := true, resetAll := true, biosGate := true,
     feFresh := true, numericKeys := true, cliApart := true, moveAside := true, fsRestore := true,
-    confirmDiscard := true }
+    confirmDiscard := true, resetCur := true, faultCloses := true }
 
 /-! ## Config and the file -/
 
@@ -318,33 +333,30 @@ structure Cfg where
   interp    : Bool               -- cfg.fifo_interp (stands for the audio niceties)
   rewind    : Bool               -- cfg.rewind
   recent    : Option FileE       -- cfg.recents[0]
-  fullscreen : Bool              -- cfg.fullscreen (fixed; the code as it is has no such key)
+  fullscreen : Bool              -- cfg.fullscreen (the Nim at a2e038f82 had no such key)
 
-/-- new_config (config 310-339 @03f88d6c; pitch_correct_ff and audio_lowpass on
-since defaults rev 2, so all of `interp`'s fifo_interp / pitch / low-pass
-default on). -/
+/-- `Config::with_defaults` (fifo_interp, pitch_correct_ff and audio_lowpass
+on, so `interp` defaults on). -/
 def defaults : Cfg :=
   { kb := defaultKb, pad := defaultPad, useHle := true, afterBios := false,
     runBios := false, biosFile := false, sgb := false,
     volume := 100, color := true, interp := true, rewind := true,
     recent := none, fullscreen := false }
 
-/-- `parse_config(loadToJson(save_config(c)))`. save_config writes each binding
-as `key_code_to_name(k): input` (452-453); an unnamed key is written as
-`  : a`, which YAML reads as the key "", which `key_name_to_code` maps to -1,
-which parse_config drops (399-402). Run headless against the real
-config.nim (a scratch program calling save_config then load_config under a
-scratch HOME): KP_1 and e-acute bound to A and B came back as neither, the
-other eight bindings and every other field intact, and the file still
-parsed. Controller buttons: save writes only named ones (456-458), and the
-widget binds only named ones. Everything else round-trips (bools, the
-clamped volume, the recents list through yaml_str's quoting).
-With `numericKeys` an unnamed key is written as its decimal keycode and
-parsed back, so every binding survives (tests/desktop_settings_test.nim
-round-trips a keypad key and e-acute through the real config.nim).
-@03f88d6c: save_config also writes `defaults_rev: 2` (config_entries, config
-593), and parse_config honours a file's pitch_correct_ff / audio_lowpass only
-at rev >= 2 (470-473), so the round trip still keeps every field. -/
+/-- `load_config_file` of what `save_config_file(c)` wrote. Without
+`numericKeys` (the Nim at a2e038f82) an unnamed key was written as `  : a`,
+which reads as the key "", which `key_name_to_code` maps to -1, which
+parse_config dropped: run headless then, KP_1 and e-acute bound to A and B
+came back as neither, everything else intact. In the Rust
+(`numericKeys`), `config_entries` writes such a key as its decimal keycode
+(`keycode_file_name`) and `parse_config` reads it back
+(`keycode_from_file_name`; no table name is all digits, so the two never
+meet), so every binding survives (desktop_settings_test round-trips a keypad
+key and e-acute). Controller buttons: save writes only named ones
+(`controller_button_name`), and the widget binds only named ones.
+Everything else round-trips (bools, the clamped volume, the recents list
+through yaml_str's quoting); `defaults_rev: 2` is written first, so a file
+this build wrote keeps pitch_correct_ff / audio_lowpass. -/
 def persist (fx : Fix) (c : Cfg) : Cfg :=
   { c with kb := fun k => if k.named || fx.numericKeys then c.kb k else none,
            pad := fun b => if b < 15 then c.pad b else none }
@@ -352,34 +364,36 @@ def persist (fx : Fix) (c : Cfg) : Cfg :=
 inductive Disk where
   | missing           -- no ~/.config/dingbat/dingbat.yml
   | ok (c : Cfg)      -- the file save_config(c) wrote
-  | bad               -- a file loadToJson rejects
+  | bad               -- a file parse_config_text rejects
 
-/-- load_config (config 415-425): any exception -> new_config(), silently.
-Fixed, the same defaults, but the bad file is first moved aside (`launch`). -/
+/-- load_config_file: no file, or one that does not parse, gives
+`Config::with_defaults()`. The Nim did that silently; the Rust first moves
+the bad file aside and says so (`launch`). -/
 def loadDisk (fx : Fix) : Disk → Cfg
   | .missing => defaults
   | .ok c => persist fx c
   | .bad => defaults
 
-/-- The command-line BIOS overrides. The code as it is writes them INTO cfg
-(2164-2175); fixed, they stay in `S.cli` and only `loadRom` reads them. -/
+/-- The command-line BIOS overrides (`BootOverrides`). The Nim at a2e038f82
+wrote them INTO cfg; the Rust keeps them in `app.boot_overrides` (`S.cli`)
+and only `loadRom` reads them. -/
 structure Cli where
   hle       : Bool := false          -- --hle
   afterBios : Bool := false          -- --hle-after-bios
   runBios   : Option Bool := none    -- --run-bios (some true) / --skip-bios (some false), the last given
   biosArg   : Option Bool := none    -- `dingbat BIOS ROM`: some (the file exists)
 
-/-- `main` 2164-2175 (real) / `boot_settings` before its fallback (fixed).
-In the code as it is --skip-bios only clears the flag an earlier --run-bios
-set (2129), so it cannot turn a saved intro off. -/
+/-- The Nim's `main` (real) / `boot_settings` before its fallback (fixed), in
+`boot_settings`'s order. In the Nim --skip-bios only cleared the flag an
+earlier --run-bios set, so it could not turn a saved intro off. -/
 def cliApply (fx : Fix) (a : Cli) (c : Cfg) : Cfg :=
-  let c := if a.hle then { c with useHle := true, runBios := false } else c        -- 2164-2166
-  let c := if a.afterBios then { c with afterBios := true, runBios := true } else c -- 2167-2169
-  let c := match a.biosArg with                                                     -- 2170-2174
+  let c := if a.hle then { c with useHle := true, runBios := false } else c
+  let c := if a.afterBios then { c with afterBios := true, runBios := true } else c
+  let c := match a.biosArg with
     | some ex => if !a.hle && !a.afterBios then { c with biosFile := ex, useHle := false }
                  else { c with biosFile := ex }
     | none => c
-  match a.runBios with                                                              -- 2175
+  match a.runBios with
   | some true => { c with runBios := true }
   | some false => if fx.cliApart then { c with runBios := false } else c
   | none => c
@@ -407,16 +421,16 @@ structure Ed where
   vSgb       : Bool             -- video.sgb_enable
   resetPopup : Bool             -- the "Reset settings?" modal is open
   /-- A control that writes a widget value was used since the widgets were
-  last loaded or applied. The shipped check (has_unapplied_edits: the
+  last loaded or applied. The Rust's check (has_unapplied_edits: the
   widgets applied to a copy of cfg, compared by same_file) is exact; this
   over-approximates it (an edit put back by hand still counts), which only
   adds prompts to the model. `discOK_reachable` shows that whenever it is
-  false, Apply would change nothing, so the shipped check is silent too. -/
+  false, Apply would change nothing, so the Rust's check is silent too. -/
   edited     : Bool
   discardPopup : Bool           -- the "Discard changes?" modal is open
 
-/-- new_config_editor (config_editor 23-32): widgets are created empty; the
-first open's do_reset fills them. The first tab is ImGui's default. -/
+/-- new_config_editor: widgets are created empty; the first open's do_reset
+fills them. The first tab is ImGui's default. -/
 def initEd : Ed :=
   { isOpen := false, prevOpen := false, collapsed := false, tab := .kb,
     kbVis := false, kbSel := none, kbEdit := fun _ => none,
@@ -434,12 +448,13 @@ structure Fe where
 
 structure Core where
   kind      : Kind
+  file      : FileE     -- app.cur_path: the file it was loaded from (what reset_game reloads)
   gen       : Nat       -- identity of this load
-  sgb       : Bool      -- gb_emu.sgb_requested
+  sgb       : Bool      -- CoreOptions.sgb
   hle       : Bool      -- gba.use_hle
   afterBios : Bool      -- gba.hle_after_bios
   runBios   : Bool      -- gba.run_bios
-  biosFile  : Bool      -- a BIOS image is mapped (not bus.stub_bios)
+  biosFile  : Bool      -- a BIOS image is mapped (not the IRQ-only stub)
   volume    : Nat       -- apu master volume (with mute and APU.silent, written together)
   interp    : Bool      -- GBA apu fifo_interp
 
@@ -447,17 +462,17 @@ inductive Pc where
   | emu | input | present | ui
   deriving DecidableEq, Repr
 
-/-- Where one KeyDown/KeyUp goes in handle_input. -/
+/-- Where one KeyDown/KeyUp goes in handle_input (`route_key`'s `KeyRoute`). -/
 inductive Route where
-  | imgui          -- 1640: io.WantCaptureKeyboard -> continue
-  | capture        -- 1642: the Keybindings widget takes it
-  | modHotkey      -- 1644: Cmd/Ctrl + R P N S L F Q
-  | mark           -- 1668: F9
-  | shot           -- 1671: F12
-  | rewind         -- 1674: backquote
-  | game (i : Inp) -- 1679 / 1696: the core's handle_input
-  | ff             -- 1681: Tab
-  | chan           -- 1691: 1..6
+  | imgui          -- io.WantCaptureKeyboard: krNone
+  | capture        -- krCapture: the Keybindings widget takes it
+  | modHotkey      -- krShortcut: Cmd/Ctrl + R P N S L F Q
+  | mark           -- krMark: F9
+  | shot           -- krScreenshot: F12
+  | rewind         -- krRewind: backquote
+  | game (i : Inp) -- a binding: held, and the core told
+  | ff             -- krFastForward: Tab
+  | chan           -- krChannel: 1..6
   | none
   deriving DecidableEq, Repr
 
@@ -467,14 +482,14 @@ structure S where
   disk        : Disk
   ed          : Ed
   fe          : Fe
-  core        : Option Core      -- app.gba_emu / app.gb_emu
+  core        : Option Core      -- app.gba_emu / app.gb_emu (and cur_path)
   gen         : Nat              -- loads so far
-  cheatsGen   : Option Nat       -- app.cheats.engine: which core's CheatEngine
-  shaderColor : Bool             -- the `color_correct` GL uniform
+  cheatsGen   : Option Nat       -- which core's CheatEngine the Cheats window edits
+  shaderColor : Bool             -- app.look.color_correct, the shader's input
   wck         : Bool             -- io.WantCaptureKeyboard, as of the last igNewFrame
-  modHeld     : Bool             -- MOD_KEY bit of SDL's modstate
+  modHeld     : Bool             -- MOD_KEY_MASK bit of SDL's modstate
   lastRoute   : Route            -- where the last key event went
-  cli         : Cli              -- this run's command line (fixed: app.boot_overrides)
+  cli         : Cli              -- this run's command line (the Rust: app.boot_overrides)
   lostBad     : Bool             -- a file that did not parse was overwritten (history)
   fs          : Bool             -- app.fullscreen: the window is fullscreen
   /-- The platform reopens windows as they were at quit: always on Windows
@@ -482,75 +497,79 @@ structure S where
   off (NSQuitAlwaysKeepsWindows = 1). The environment; the user may flip it. -/
   sysRestore  : Bool
 
-/-! ## Helpers: the Nim procs -/
+/-! ## Helpers: the app's functions -/
 
 def Disk.isBad : Disk → Bool
   | .bad => true
   | _ => false
 
-/-- save_config (config 445-491). Truncate-and-write replaces a file that
-does not parse; fixed (`moveAside`), save_config renames it aside first. -/
+/-- save_config. The Nim's truncate-and-write replaced a file that did not
+parse; the Rust's `save_config_file` (`moveAside`) renames it aside first. -/
 def save (fx : Fix) (s : S) : S :=
   { s with disk := .ok s.cfg,
            lostBad := if fx.moveAside then s.lostBad else s.lostBad || s.disk.isBad }
 
-/-- apply_master_volume (594-602 @03f88d6c): the master volume and mute, and
-`APU.silent := cfg.mute or cfg.volume <= 0` (a muted core skips its mix), all
-from cfg in one proc; `volume` stands for the three. -/
+/-- apply_master_volume: the master volume and mute, and `silent := mute ||
+volume <= 0` (a muted core skips its mix), all from cfg in one function;
+`volume` stands for the three. -/
 def applyVolume (s : S) : S :=
   { s with core := s.core.map fun c => { c with volume := s.cfg.volume } }
 
-/-- apply_fifo_interp (596-600): GBA core only. -/
+/-- apply_fifo_interp: GBA core only. -/
 def applyInterp (s : S) : S :=
   { s with core := s.core.map fun c =>
       if c.kind = .gb then c else { c with interp := s.cfg.interp } }
 
-/-- apply_color_correction (512-515). -/
+/-- apply_color_correction (`cfg.color_correction`, never on a DS's own panel;
+no DS core here). -/
 def applyColor (s : S) : S := { s with shaderColor := s.cfg.color }
 
-/-- load_rom (694-767), after its early returns. The cheats widget is
-re-attached to the new core (732); recents[0] := the file and the whole cfg
-is saved (755-761). Fixed, the BIOS fields come from
-`boot_settings(cfg, boot_overrides)`: the command line (`cliApart`), then the
-fallback to HLE without an image (`biosGate`). -/
+/-- load_rom, once the new core is built (a load that fails changes nothing
+here). The cheats widget is re-attached (`attach`); `apply_master_volume`,
+`apply_fifo_interp`; recents[0] := the file, `cur_path` := it, and cfg is
+saved. The BIOS fields come from `boot_settings(cfg, boot_overrides)`: the
+command line (`cliApart`), then the fallback to HLE without an image
+(`biosGate`). -/
 def loadRom (fx : Fix) (s : S) (f : FileE) : S :=
   let c := s.cfg
   let b := if fx.cliApart then cliApply fx s.cli c else c
   let hle := if fx.biosGate then b.useHle || !b.biosFile else b.useHle
   let rb  := if fx.biosGate then b.runBios && b.biosFile else b.runBios
   let core : Core :=
-    { kind := f.kind, gen := s.gen + 1,
-      sgb := c.sgb,                                     -- 712
+    { kind := f.kind, file := f, gen := s.gen + 1,
+      sgb := c.sgb,                                     -- CoreOptions.sgb
       hle := hle, afterBios := b.afterBios, runBios := rb,
-      biosFile := b.biosFile,                           -- 723, bus.nim 370
-      volume := c.volume,                               -- 736 apply_master_volume
-      interp := c.interp }                              -- 739 apply_fifo_interp
+      biosFile := b.biosFile,
+      volume := c.volume,                               -- apply_master_volume
+      interp := c.interp }                              -- apply_fifo_interp
   save fx { s with core := some core, gen := s.gen + 1, cheatsGen := some (s.gen + 1),
                    cfg := { c with recent := some f } }
 
-/-- The widgets' reset() procs, i.e. do_reset (config_editor 35-39). -/
+/-- The widgets' reset functions, i.e. do_reset. -/
 def edLoad (c : Cfg) (e : Ed) : Ed :=
-  { e with kbSel := none, kbEdit := c.kb,                          -- keybindings 81-85
-           padSel := none, padEdit := c.pad,                       -- controller 95-100
-           bMode := if c.afterBios then 2 else if c.useHle then 0 else 1,  -- bios 66-76
+  { e with kbSel := none, kbEdit := c.kb,                          -- reset_keybindings_widget
+           padSel := none, padEdit := c.pad,                       -- reset_controller_widget
+           bMode := if c.afterBios then 2 else if c.useHle then 0 else 1,  -- reset_bios_selection
            bRun := c.runBios, bFile := c.biosFile,
-           vSgb := c.sgb,                                          -- video 93-99
+           vSgb := c.sgb,                                          -- reset_video_widget
            edited := false }
 
-/-- The widgets' apply() procs (config_editor 41-45), before save_config. -/
+/-- The widgets' apply_to functions (do_apply before its save_config). -/
 def edStore (e : Ed) (c : Cfg) : Cfg :=
-  { c with kb := e.kbEdit, pad := e.padEdit,                       -- keybindings 87-90, controller 102-107
-           biosFile := e.bFile, runBios := e.bRun,                 -- bios 78-82
+  { c with kb := e.kbEdit, pad := e.padEdit,                       -- keybindings, controller
+           biosFile := e.bFile, runBios := e.bRun,                 -- apply_to_bios_selection
            useHle := e.bMode == 0, afterBios := e.bMode == 2,
-           sgb := e.vSgb }                                         -- video 101-107
+           sgb := e.vSgb }                                         -- apply_to_video_widget
 
-/-- do_apply (config_editor 41-46). -/
+/-- do_apply (the keybindings and controller widgets' apply also end their
+captures). -/
 def doApply (fx : Fix) (s : S) : S :=
   save fx { s with cfg := edStore s.ed s.cfg,
                    ed := { s.ed with kbSel := none, padSel := none, edited := false } }
 
-/-- do_factory_reset's cfg writes (config_editor 52-71). fifo_interp is not
-among them. -/
+/-- do_factory_reset's cfg writes. The Nim listed fields and left out
+fifo_interp; the Rust's `reset_to_defaults` resets all but the paths,
+recents, explorer folder and fullscreen. -/
 def factoryCfg (fx : Fix) (c : Cfg) : Cfg :=
   { c with kb := defaults.kb, pad := defaults.pad, runBios := defaults.runBios,
            useHle := defaults.useHle, afterBios := defaults.afterBios,
@@ -558,18 +577,18 @@ def factoryCfg (fx : Fix) (c : Cfg) : Cfg :=
            color := defaults.color, sgb := defaults.sgb, rewind := defaults.rewind,
            interp := if fx.resetAll then defaults.interp else c.interp }
 
-/-- do_factory_reset (51-75): cfg writes, do_reset, do_apply (saves), then
-live_sync (main 2235-2241: color, volume, pitch, low-pass, interp, mp2k). -/
+/-- do_factory_reset: cfg writes, do_reset, do_apply (saves), then App's
+live_sync (color, volume, mp2k, interp, pitch, low-pass, frame size). -/
 def factoryReset (fx : Fix) (s : S) : S :=
   let s1 := { s with cfg := factoryCfg fx s.cfg }
   let s2 := doApply fx { s1 with ed := edLoad s1.cfg s1.ed }
   let s3 := applyInterp (applyVolume (applyColor s2))
   { s3 with ed := { s3.ed with resetPopup := false } }
 
-/-- The top of ConfigEditor.render (77-99): the open edge reloads the
-widgets, `prev_open` follows `open`, and while the window is open and
-expanded the tab bar sets each widget's `visible` (99, 106, 113, 120).
-Closed (82) or collapsed (igBegin false, 92) leaves `visible` as it was. -/
+/-- The top of render_config_editor: the open edge reloads the widgets,
+`prev_open` follows `open`, and while the window is open and expanded the
+tab bar sets each widget's `visible`. Closed or collapsed (igBegin false), the
+Nim left `visible` as it was; the Rust clears it first (`visGate`). -/
 def ceTop (fx : Fix) (c : Cfg) (e : Ed) : Ed :=
   let e1 := if e.isOpen && !e.prevOpen then edLoad c e else e
   let live := e1.isOpen && !e1.collapsed
@@ -577,16 +596,17 @@ def ceTop (fx : Fix) (c : Cfg) (e : Ed) : Ed :=
             kbVis := if live then e1.tab == .kb else if fx.visGate then false else e1.kbVis,
             padVis := if live then e1.tab == .pad else if fx.visGate then false else e1.padVis }
 
-/-- KeybindingsWidget.wants_input (24-25). -/
+/-- capturing_keys: `wants_input_keybindings_widget`, and (`openGate`) the
+editor open. -/
 def wantsKb (fx : Fix) (s : S) : Bool :=
   (!fx.openGate || s.ed.isOpen) && s.ed.kbVis && s.ed.kbSel.isSome
 
-/-- ControllerWidget.wants_input (28-29). -/
+/-- capturing_buttons: `wants_input_controller_widget`, and the editor open. -/
 def wantsPad (fx : Fix) (s : S) : Bool :=
   (!fx.openGate || s.ed.isOpen) && s.ed.padVis && s.ed.padSel.isSome
 
-/-- handle_input's KeyDown/KeyUp routing (1636-1700); `mods` is the event's
-MOD_KEY bit. -/
+/-- route_key, for a press; `mods` is the event's MOD_KEY_MASK bit. (A
+release: see Routes in the header.) -/
 def keyRoute (fx : Fix) (s : S) (k : Key) (mods : Bool) : Route :=
   if s.wck then .imgui
   else if wantsKb fx s then .capture
@@ -607,7 +627,7 @@ def keyRoute (fx : Fix) (s : S) (k : Key) (mods : Bool) : Route :=
           | .digit => .chan
           | _ => .none
 
-/-- key_released (keybindings 27-39), with the proposed filter. -/
+/-- key_released, with the filter (`captureFilter`: `bindable_key`). -/
 def captureKey (fx : Fix) (e : Ed) (k : Key) : Ed :=
   match e.kbSel with
   | none => e
@@ -617,7 +637,7 @@ def captureKey (fx : Fix) (e : Ed) (k : Key) : Ed :=
                                       else if e.kbEdit k' = some sel then none else e.kbEdit k',
                   kbSel := nextInp sel, edited := true }
 
-/-- button_released (controller 31-46). -/
+/-- button_released: named buttons only. -/
 def capturePad (e : Ed) (b : Nat) : Ed :=
   if b ≥ 15 then e else
   match e.padSel with
@@ -634,25 +654,26 @@ def onKey (fx : Fix) (s : S) (k : Key) (down : Bool) : S :=
   { s with modHeld := mods, lastRoute := r,
            ed := if r = .capture && !down then captureKey fx s.ed k else s.ed }
 
-/-- ControllerButtonDown/Up (1729-1737): no WantCaptureKeyboard gate. -/
+/-- A gamepad button down/up in handle_input: a release goes to
+`button_released` while `capturing_buttons`; no WantCaptureKeyboard gate. -/
 def onPad (fx : Fix) (s : S) (b : Nat) (down : Bool) : S :=
   { s with ed := if wantsPad fx s && !down then capturePad s.ed b else s.ed }
 
-/-- load_config, and (the code as it is) the CLI overrides written into it. -/
+/-- load_config, and (the Nim) the CLI overrides written into it. -/
 def cfg0 (fx : Fix) (d : Disk) (a : Cli) : Cfg :=
   if fx.cliApart then loadDisk fx d else cliApply fx a (loadDisk fx d)
 
-/-- The app as `main` leaves it before the loop (2160-2256), from whatever
-file is on disk: load_config, the CLI overrides written into cfg (fixed: kept
-beside it), new_file_explorer (selected_idx 0 is a directory),
-new_config_editor, apply_color_correction (2287). A quit (the loop's end) or
-a crash, then a relaunch, is this with the old disk. Fixed, a file that does
-not parse is moved aside, so the disk has none. -/
+/-- The app as `main` leaves it before the loop, from whatever file is on
+disk: load_config, the CLI overrides (the Nim wrote them into cfg; the Rust
+keeps them beside it), new_file_explorer (nothing selected),
+new_config_editor, apply_color_correction. A quit (the loop's end) or a
+crash, then a relaunch, is this with the old disk. In the Rust a file that
+does not parse is moved aside, so the disk has none. -/
 
 def launch (fx : Fix) (d : Disk) (a : Cli) (gen : Nat) (lost : Bool) (sys : Bool) : S :=
   let c0 := cfg0 fx d a
-  -- main, fixed: start_fullscreen(cfg.fullscreen, system_restores_windows());
-  -- a flag the platform does not honour is cleared and saved.
+  -- main: start_fullscreen(cfg.fullscreen, system_restores_windows()); a
+  -- flag the platform does not honour is cleared and saved.
   let stale := fx.fsRestore && c0.fullscreen && !sys
   let c := if stale then { c0 with fullscreen := false } else c0
   { pc := .emu, cfg := c,
@@ -675,7 +696,7 @@ inductive Ev where
   | key (k : Key) (down : Bool)
   | padBtn (b : Nat) (down : Bool)
   | drop (f : FileE)
-  -- ImGui: menus (render_imgui 1290-1470)
+  -- ImGui: menus (render_imgui)
   | menuSettings
   | menuInterp | menuColor | menuRewind
   | menuVolume (v : Nat)
@@ -689,8 +710,11 @@ inductive Ev where
   | discardApply | discardConfirm | discardCancel   -- the "Discard changes?" modal (fixed)
   -- ImGui: the file explorer modal
   | feSelect (f : FileE) | feNavigate | feOpen | feCancel
-  -- the window: Audio/Video > Fullscreen, or Cmd/Ctrl+F (set_fullscreen)
+  -- the window: Audio/Video > Fullscreen, Cmd/Ctrl+F (set_fullscreen), or the
+  -- OS's own fullscreen adopted by track_fullscreen
   | toggleFs
+  -- a core's panic, caught: core_fault closes the game
+  | coreFault
   -- the environment
   | restart (a : Cli)      -- quit or crash, then launch again (with these flags)
   | corruptFile            -- the file stops parsing (a hand edit, a cut-short write)
@@ -711,12 +735,17 @@ def gbaCore (s : S) : Bool :=
   | some c => c.kind != .gb
   | none => false
 
-/-- The ROM dialog lists directories and .gba/.gb/.gbc/.zip (1473); the BIOS
-dialog lists every file (bios 59). -/
+/-- The ROM dialog lists directories and `ROM_DIALOG_EXTS` (.gba/.gb/.gbc/.zip,
+and .nds with DS beta); the BIOS dialog lists every file. -/
 def shown : Dlg → FileE → Bool
   | .rom, .biosBin => false
   | .none, _ => false
   | _, _ => true
+
+/-- What Reset reloads: Recent's first entry (the Nim at a2e038f82), or
+`cur_path`, the running game's file (`reset_game`). -/
+def resetTarget (fx : Fix) (s : S) : Option FileE :=
+  if fx.resetCur then s.core.map (·.file) else s.cfg.recent
 
 /-- `none` = the event cannot happen in this state. -/
 def stepO (fx : Fix) (s : S) : Ev → Option S
@@ -724,7 +753,7 @@ def stepO (fx : Fix) (s : S) : Ev → Option S
   | .endInput => if s.pc == .input then some { s with pc := .present } else none
   | .renderTop =>
     -- igNewFrame computes WantCaptureKeyboard from the popups open now
-    -- (imgui.cpp 5515-5521: ActiveId or a modal), then ce.render's top.
+    -- (ActiveId or a modal), then render_config_editor's top.
     if s.pc == .present then
       some { s with pc := .ui, wck := s.ed.resetPopup || s.ed.discardPopup || s.fe.dlg != .none,
                     ed := ceTop fx s.cfg s.ed }
@@ -734,48 +763,48 @@ def stepO (fx : Fix) (s : S) : Ev → Option S
   | .key k d => if s.pc == .input then some (onKey fx s k d) else none
   | .padBtn b d => if s.pc == .input then some (onPad fx s b d) else none
   | .drop f =>
-    -- DropFile (1761-1768): ROM extensions and .zip only
+    -- open_dropped: ROM extensions and .zip only (`is_rom_file`)
     if s.pc == .input && f != .biosBin then some (loadRom fx s f) else none
   | .menuSettings =>
-    -- 1319: open = true; ce.render runs later in the same frame (1478)
+    -- File > Settings: ce.open = true; render_config_editor runs later in the same frame
     if uiFree s then some { s with ed := ceTop fx s.cfg { s.ed with isOpen := true } } else none
   | .menuInterp =>
-    -- 1404-1409: enabled for a GBA core
+    -- Audio/Video > Audio interpolation: enabled for a GBA core
     if uiFree s && gbaCore s then
       some (save fx (applyInterp { s with cfg := { s.cfg with interp := !s.cfg.interp } }))
     else none
   | .menuColor =>
-    -- 1422-1425
+    -- Audio/Video > LCD Color Correction
     if uiFree s then
       some (save fx (applyColor { s with cfg := { s.cfg with color := !s.cfg.color } }))
     else none
   | .menuRewind =>
-    -- 1335-1339
+    -- Emulation > Rewind
     if uiFree s then
       some (save fx { s with cfg := { s.cfg with rewind := !s.cfg.rewind } })
     else none
   | .menuVolume v =>
-    -- 1383-1390: the slider applies live, saves when released
+    -- Audio/Video > Volume: the slider applies live, saves when released
     if uiFree s && v ≤ 100 then
       some (save fx (applyVolume { s with cfg := { s.cfg with volume := v } }))
     else none
   | .menuOpenRom =>
-    -- 1296 open_rom, then fe.render("ROM", true, ...) (1473): fe.open, igOpenPopup
+    -- File > Open ROM, then render_file_explorer("ROM", open_popup): fe.open, igOpenPopup
     if uiFree s then
       some { s with fe := { dlg := .rom, sel := if fx.feFresh then none else s.fe.sel } }
     else none
   | .menuReset =>
-    -- 1370-1371: load_rom(recents[0]) when there is one
+    -- Emulation > Reset: load_rom of `resetTarget`, when there is one
     if uiFree s then
-      some (match s.cfg.recent with
+      some (match resetTarget fx s with
             | some f => loadRom fx s f
             | none => s)
     else none
   | .menuClearRecent =>
     if uiFree s then some (save fx { s with cfg := { s.cfg with recent := none } }) else none
   | .winClose =>
-    -- igBegin's X writes ed.open = false (92); nothing else runs. Fixed:
-    -- captures end, and edits keep the window open behind the modal.
+    -- igBegin's X writes ed.open = false. The Nim did nothing else; the Rust
+    -- ends the captures, and edits keep the window open behind the modal.
     if inWin s then
       some (if fx.confirmDiscard then
               { s with ed := { s.ed with kbSel := none, padSel := none, isOpen := s.ed.edited,
@@ -793,7 +822,7 @@ def stepO (fx : Fix) (s : S) : Ev → Option S
     -- controller 88-89
     if inTab s .pad && i < 10 then some { s with ed := { s.ed with padSel := some i } } else none
   | .kbPresetDefault =>
-    -- keybindings 43-47, 52-53
+    -- the Preset combo's Default: load_preset
     if inTab s .kb then
       some { s with ed := { s.ed with kbEdit := defaultKb, kbSel := none, edited := true } }
     else none
@@ -803,7 +832,7 @@ def stepO (fx : Fix) (s : S) : Ev → Option S
   | .setRunBios b =>
     if inTab s .bios then some { s with ed := { s.ed with bRun := b, edited := true } } else none
   | .biosBrowse =>
-    -- bios 45, 59: fe.render("GBA BIOS", browse, ...)
+    -- Browse: render_file_explorer("GBA BIOS", browse, every file)
     if inTab s .bios then
       some { s with fe := { dlg := .bios, sel := if fx.feFresh then none else s.fe.sel } }
     else none
@@ -838,34 +867,43 @@ def stepO (fx : Fix) (s : S) : Ev → Option S
     if s.pc == .ui && s.ed.discardPopup then some { s with ed := { s.ed with discardPopup := false } }
     else none
   | .feSelect f =>
-    -- file_explorer 104-108
+    -- a click on a listed file: selected_idx
     if s.pc == .ui && shown s.fe.dlg f then some { s with fe := { s.fe with sel := some f } }
     else none
   | .feNavigate =>
-    -- 113-125: selected_idx := 0 (".." or a directory sorts first), explorer_dir saved
+    -- a crumb or a folder's double-click: the selection cleared, explorer_dir saved
     if s.pc == .ui && s.fe.dlg != .none then
       some (save fx { s with fe := { s.fe with sel := none } })
     else none
   | .feOpen =>
-    -- 128-132: entries[selected_idx] if it is a file, NOT re-checked against the filter
+    -- Open (or a double-click): entries[selected_idx] if it is a file. The Nim did not
+    -- re-check the filter; the Rust does (`shown`), and `feFresh` already keeps the
+    -- ROM dialog's selection a ROM (`InvF.fe`).
     if s.pc == .ui && s.fe.dlg != .none then
       some (match s.fe.sel with
         | none => s
         | some f =>
           let s' := { s with fe := { s.fe with dlg := .none } }
           match s.fe.dlg with
-          | .rom => loadRom fx s' f                                   -- 1473-1474
-          | _ => { s' with ed := { s'.ed with bFile := true, edited := true } })  -- bios 59-64
+          | .rom => loadRom fx s' f                                   -- render_imgui's `picked`
+          | _ => { s' with ed := { s'.ed with bFile := true, edited := true } })  -- bios_buf
     else none
   | .feCancel =>
     if s.pc == .ui && s.fe.dlg != .none then some { s with fe := { s.fe with dlg := .none } }
     else none
   | .toggleFs =>
-    -- the hotkey (input phase) or the menu item (a drawn frame, no modal).
-    -- The code as it is flips the window only; fixed, cfg too, and saves.
+    -- the shortcut (input phase) or the menu item (a drawn frame, no modal).
+    -- The Nim flipped the window only; the Rust cfg too, and saves
+    -- (remember_fullscreen).
     if s.pc == .input || uiFree s then
       some (if fx.fsRestore then save fx { s with fs := !s.fs, cfg := { s.cfg with fullscreen := !s.fs } }
             else { s with fs := !s.fs })
+    else none
+  | .coreFault =>
+    -- `caught` around the frame, `guard_core` around handle_input: core_fault
+    -- drops the core and clears cur_path. The Nim's exceptions ended the app.
+    if fx.faultCloses && (s.pc == .emu || s.pc == .input) then
+      some { s with core := none, cheatsGen := none }
     else none
   | .restart a => some (launch fx s.disk a s.gen s.lostBad s.sysRestore)
   | .corruptFile => some { s with disk := .bad }
@@ -912,10 +950,10 @@ def openSettingsGba : List Ev :=
 
 /-! ## (c) A capture in progress outlives the window -/
 
-/-- Close the Settings window with its X while a key is being captured: the
-keyboard stays captured. The next key the player presses -- here the default
-A key, and then Cmd/Ctrl+Q -- goes to the hidden widget, not to the game or
-the hotkeys. -/
+/-- The Nim: close the Settings window with its X while a key is being
+captured: the keyboard stays captured. The next key the player presses --
+here the default A key, and then Cmd/Ctrl+Q -- goes to the hidden widget,
+not to the game or the shortcuts. -/
 def trCloseMidCapture : List Ev :=
   openSettingsGba ++ iter [.bindKey 0, .winClose] ++ keys (tap (.plain 4))
 
@@ -925,7 +963,7 @@ theorem bug_close_midcapture_eats_keys :
   decide
 
 /-- The same player then tries Cmd/Ctrl+Q to quit: eaten too (the capture
-test comes before the modifier test, 1642-1644). -/
+test came before the modifier test; it still does, in `route_key`). -/
 theorem bug_close_midcapture_eats_quit :
     ((run real init (trCloseMidCapture ++ keys [.key .modKey true, .key (.plain 20) true,
         .key (.plain 20) false])).map fun s => s.lastRoute) = some .capture := by
@@ -959,7 +997,7 @@ theorem bug_close_midcapture_eats_pad :
 /-- The two halves of the fix are each needed.
 * Clearing `visible` in render alone (`visGate`) does not stop the close
   trace: after the X, render may never run again (render_imgui's early
-  return when nothing is open and the menu bar has hidden, 1271-1283; here
+  return when nothing is open and the menu bar has hidden; here
   every later iteration is `noRender`), and in any case the next
   `handle_input` comes before the next render.
 * Testing `open` alone (`openGate`) does not stop the collapse trace: the
@@ -975,7 +1013,7 @@ theorem capture_fix_needs_both_halves :
         iter [] ++ keys (tap (.plain 4)))).map fun s => s.lastRoute) = some (.game 4) := by
   decide
 
-/-- With the fix: after the window closes, no key or pad button is captured. -/
+/-- The Rust: after the window closes, no key or pad button is captured. -/
 theorem fixed_closed_never_captures (s : S) (h : s.ed.isOpen = false) :
     wantsKb fixed s = false ∧ wantsPad fixed s = false := by
   simp [wantsKb, wantsPad, fixed, h]
@@ -984,7 +1022,7 @@ theorem regress_close_midcapture :
     ((run fixed init trCloseMidCapture).map fun s => s.lastRoute) = some (.game 4) := by
   decide
 
-/-- Collapse, fixed: the next frame's render clears `visible`. -/
+/-- Collapse, in the Rust: the next frame's render clears `visible`. -/
 theorem regress_collapse_midcapture :
     ((run fixed init (openSettingsGba ++ iter [.bindKey 0, .winCollapse true] ++
         iter [] ++ keys (tap (.plain 4)))).map fun s => s.lastRoute) = some (.game 4) := by
@@ -992,9 +1030,10 @@ theorem regress_collapse_midcapture :
 
 /-! ## (c) A capture accepts keys the game can never receive -/
 
-/-- Bind START to F12 (or F9, or backquote) in the Keybindings tab and press
-OK. The widget shows F12 next to START, cfg has it, and F12 still takes a
-screenshot: START is never pressed (1671 comes before 1679). -/
+/-- The Nim: bind START to F12 (or F9, or backquote) in the Keybindings tab
+and press OK. The widget shows F12 next to START, cfg has it, and F12 still
+takes a screenshot: START is never pressed (F12 is taken before the
+bindings). -/
 def trBindF12 : List Ev :=
   openSettingsGba ++ iter [.bindKey 7] ++ keys (tap .f12) ++ iter [.ok] ++ keys [.key .f12 true]
 
@@ -1003,9 +1042,9 @@ theorem bug_bound_f12_never_reaches_game :
       some (some 7, .shot) := by
   decide
 
-/-- Bind B to Ctrl (Windows/Linux) or Cmd (macOS). Its KeyDown carries its own
-modifier bit, so it takes the hotkey branch (1644), which acts only on
-releases: B is never pressed. The release does reach the game. -/
+/-- The Nim: bind B to Ctrl (Windows/Linux) or Cmd (macOS). Its KeyDown
+carries its own modifier bit, so it takes the shortcut branch: B is never
+pressed. -/
 def trBindMod : List Ev :=
   openSettingsGba ++ iter [.bindKey 5] ++ keys (tap .modKey) ++ iter [.ok] ++
     keys [.key .modKey true]
@@ -1015,8 +1054,9 @@ theorem bug_bound_modifier_never_presses :
       some (some 5, .modHotkey) := by
   decide
 
-/-- Binding Tab (or 1-6) works: the binding is tested first. The menu still
-labels Fast Forward "Tab" (1357), which no longer fast-forwards. -/
+/-- Binding Tab (or 1-6) works: the binding is tested first (still so in
+`route_key`, and `bindable_key` allows them). The menu still labels Fast
+Forward "Tab", which then no longer fast-forwards. -/
 theorem obs_bound_tab_shadows_fast_forward :
     ((run real init (openSettingsGba ++ iter [.bindKey 5] ++ keys (tap .tab) ++ iter [.ok] ++
         keys [.key .tab true])).map fun s => s.lastRoute) = some (.game 5) := by
@@ -1029,9 +1069,9 @@ theorem regress_bound_f12 :
 
 /-! ## (b) save_config(load_config(f)) and what survives a restart -/
 
-/-- Bind UP to a keypad key (the widget shows "Keypad 8"), press OK, quit,
-start again: UP has no key at all. The arrow key it replaced was unbound by
-the capture (keybindings 33), and the keypad key did not survive the file. -/
+/-- The Nim: bind UP to a keypad key (the widget shows "Keypad 8"), press
+OK, quit, start again: UP has no key at all. The arrow key it replaced was
+unbound by the capture, and the keypad key did not survive the file. -/
 def trNumpad : List Ev :=
   openSettingsGba ++ iter [.bindKey 0] ++ keys (tap .unnamed) ++ iter [.ok] ++ [.restart {}]
 
@@ -1071,8 +1111,8 @@ theorem persist_id_of_named (fx : Fix) (c : Cfg) (h : KbNamed c ∨ fx.numericKe
       | none => simp
       | some v => simp [hp x v hx]
 
-/-- The CLI overrides are written into cfg (2164-2175) and saved by the next
-save_config -- here the recents update of the ROM load. A user who chose the
+/-- The Nim wrote the CLI overrides into cfg, and the next save_config saved
+them -- here the recents update of the ROM load. A user who chose the
 real BIOS in Settings, then once ran `dingbat --hle game.gba`, is on HLE for
 good: the Settings window now shows HLE, and nothing said so. -/
 def trCliChoose : List Ev :=
@@ -1087,17 +1127,17 @@ theorem bug_cli_flag_persists :
     ((run real init trCli).map fun s => s.cfg.useHle) = some true := by
   decide
 
-/-- A config file that no longer parses is replaced by the defaults on the
-first save_config (a ROM load's recents update), with no message: every
-binding, the recents, the BIOS path and the volume are gone. -/
+/-- The Nim: a config file that no longer parses is replaced by the defaults
+on the first save_config (a ROM load's recents update), with no message:
+every binding, the recents, the BIOS path and the volume are gone. -/
 theorem bug_bad_file_overwritten :
     ((run real init (iter [.menuVolume 40] ++ [.corruptFile, .restart {}] ++
         keys [.drop .gbRom])).map fun s =>
       (match s.disk with | .ok c => c.volume | _ => 0)) = some 100 := by
   decide
 
-/-- --skip-bios cannot turn off an intro saved in Settings: it only clears
-the flag an earlier --run-bios set on the same command line (2129). -/
+/-- The Nim: --skip-bios cannot turn off an intro saved in Settings: it only
+clears the flag an earlier --run-bios set on the same command line. -/
 def trSkipBios : List Ev :=
   openSettingsGba ++ iter [.selectTab .bios] ++ iter [.biosBrowse] ++
     iter [.feSelect .biosBin, .feOpen] ++ iter [.setRunBios true, .ok] ++
@@ -1116,7 +1156,7 @@ theorem bug_bad_file_destroyed :
       (·.lostBad)) = some true := by
   decide
 
-/-- Fixed (`cliApart`): the --hle run boots HLE, and the next plain start is
+/-- The Rust (`cliApart`): the --hle run boots HLE, and the next plain start is
 back on the real BIOS the user chose; --skip-bios skips the saved intro. -/
 theorem regress_cli_flag_persists :
     ((run fixed init (trCliChoose ++ [.restart { hle := true }] ++ keys [.drop .gbaRom])).map
@@ -1125,7 +1165,7 @@ theorem regress_cli_flag_persists :
     ((run fixed init trSkipBios).map fun s => s.core.map (·.runBios)) = some (some false) := by
   decide
 
-/-- Fixed (`moveAside`): the damaged file is renamed aside at the relaunch
+/-- The Rust (`moveAside`): the damaged file is renamed aside at the relaunch
 (or by the save that finds it), so no save replaces it. -/
 theorem regress_bad_file_overwritten :
     ((run fixed init (iter [.menuVolume 40] ++ [.corruptFile, .restart {}] ++
@@ -1136,13 +1176,13 @@ theorem regress_bad_file_overwritten :
 
 /-! ## (a) BIOS settings the running app cannot honour -/
 
-/-- "Real BIOS" with no BIOS file (the help text says a BIOS is embedded) is
-accepted, saved, and loaded: the core maps the 16 KB IRQ-only stub
-(bus.nim 370-375) and sends every SWI to its vector 0x08 (arm.nim 626-636),
-which the stub does not implement. Run headless (new_gba("", rom,
-run_bios = false, use_hle = false), what load_rom builds here): Advance Wars
-showed 2 distinct frames in 900, against 714 with HLE -- the game hangs at
-its first BIOS call. -/
+/-- The Nim: "Real BIOS" with no BIOS file (the help text said a BIOS is
+embedded) is accepted, saved, and loaded: the core maps the 16 KB IRQ-only
+stub and sends every SWI to its vector 0x08, which the stub does not
+implement. Run headless then (new_gba("", rom, run_bios = false,
+use_hle = false)): Advance Wars showed 2 distinct frames in 900, against 714
+with HLE -- the game hangs at its first BIOS call. The Rust's
+`boot_settings` falls back to HLE and prints why. -/
 def trRealNoFile : List Ev :=
   openSettingsGba ++ iter [.selectTab .bios] ++ iter [.setBiosMode 1, .ok] ++
     keys [.drop .gbaRom]
@@ -1153,8 +1193,8 @@ theorem bug_real_bios_without_file :
       some (some (.gba, false, false, false)) := by
   decide
 
-/-- "Run BIOS intro" with no file: the core boots at 0 into the same stub.
-Headless: PC parked at 0x1C, one (black) frame in 900. -/
+/-- The Nim: "Run BIOS intro" with no file: the core boots at 0 into the
+same stub. Headless: PC parked at 0x1C, one (black) frame in 900. -/
 theorem bug_run_bios_without_file :
     ((run real init (openSettingsGba ++ iter [.selectTab .bios] ++
         iter [.setRunBios true, .ok] ++ keys [.drop .gbaRom])).map fun s =>
@@ -1166,9 +1206,10 @@ theorem regress_real_bios_without_file :
       s.core.map fun c => (c.hle, c.runBios)) = some (some (true, false)) := by
   decide
 
-/-- The fixes, replayed. The keypad key is written as its keycode and comes
-back after the restart (`numericKeys`); Ctrl is refused by the capture, so
-the input keeps its old key and the capture stays on that input. -/
+/-- The Rust, replayed. The keypad key is written as its keycode and comes
+back after the restart (`numericKeys`); Ctrl is refused by the capture
+(`bindable_key`), so the input keeps its old key and the capture stays on
+that input. -/
 theorem regress_numpad_and_modifier :
     ((run fixed init trNumpad).map fun s => keysFor s.cfg 0) = some [.unnamed] ∧
     ((run fixed init trBindMod).map fun s => (s.cfg.kb .modKey, keysFor s.cfg 5)) =
@@ -1177,8 +1218,8 @@ theorem regress_numpad_and_modifier :
 
 /-- The capture half alone (the filter as first proposed, refusing keys the
 file could not name) also keeps UP bound, to its old key: the keypad key
-never becomes a binding. With the numeric keycodes shipped, refusing it
-would only take a working key away, so the fixed filter does not. -/
+never becomes a binding. With the numeric keycodes, refusing it would only
+take a working key away, so `bindable_key` does not. -/
 theorem obs_unnamed_refusal_keeps_old_key :
     ((run { captureFilter := true } init trNumpad).map fun s => keysFor s.cfg 0) =
       some [.plain 0] := by
@@ -1186,8 +1227,8 @@ theorem obs_unnamed_refusal_keeps_old_key :
 
 /-! ## The file explorer's remembered selection -/
 
-/-- Pick the BIOS through Settings > BIOS > Browse, then File > Open ROM in
-the same folder and press Open with nothing highlighted: the BIOS
+/-- The Nim: pick the BIOS through Settings > BIOS > Browse, then File > Open
+ROM in the same folder and press Open with nothing highlighted: the BIOS
 selection is still `selected_idx` (the ROM dialog merely hides the row), so
 Open loads gba_bios.bin as a GBA cartridge, replaces the running game, and
 puts the BIOS at the top of Recent (so Reset reloads it). -/
@@ -1207,8 +1248,8 @@ theorem regress_rom_dialog_opens_hidden_selection :
 
 /-! ## (d) Reset to Defaults -/
 
-/-- "Restore all settings to their defaults?" leaves Audio interpolation
-off: do_factory_reset does not list it. -/
+/-- The Nim: "Restore all settings to their defaults?" leaves Audio
+interpolation off: its do_factory_reset did not list it. -/
 theorem bug_reset_defaults_keeps_interp :
     ((run real init (openSettingsGba ++ iter [.menuInterp] ++
         iter [.resetDefaults] ++ iter [.resetConfirm])).map fun s =>
@@ -1223,34 +1264,55 @@ theorem regress_reset_defaults :
 
 /-! ## Other observations -/
 
-/-- The X is Cancel: edits made before it are dropped at the next open (the
-open edge's do_reset). No prompt; the Revert button does the same. Fixed
-(`confirmDiscard`): `regress_close_discards_edits`. -/
+/-- The Nim: the X is Cancel: edits made before it are dropped at the next
+open (the open edge's do_reset). No prompt; the Revert button does the same.
+The Rust (`confirmDiscard`): `regress_close_discards_edits`. -/
 theorem obs_close_discards_edits :
     ((run real init (openSettingsGba ++ iter [.selectTab .video] ++ iter [.setSgb true] ++
         iter [.winClose] ++ iter [.menuSettings])).map fun s =>
       (s.ed.vSgb, s.cfg.sgb)) = some (false, false) := by
   decide
 
-/-- Emulation > Reset after File > Recent > Clear does nothing, silently. -/
+/-- The Nim at a2e038f82: Emulation > Reset after File > Recent > Clear does
+nothing, silently. The Rust: `regress_reset_after_clear`. -/
 theorem obs_reset_noop_after_clear :
     ((run real init (keys [.drop .gbaRom] ++ iter [.menuClearRecent] ++ iter [.menuReset])).map
       fun s => (s.core.map (·.gen), s.gen)) = some (some 1, 1) := by
   decide
 
-/-! ## What holds, for the code as it is -/
+/-- The Rust: Reset reloads the running game whatever Recent holds. -/
+theorem regress_reset_after_clear :
+    ((run fixed init (keys [.drop .gbaRom] ++ iter [.menuClearRecent] ++ iter [.menuReset])).map
+      fun s => (s.core.map (·.gen), s.gen, s.core.map (·.file), s.cfg.recent)) =
+      some (some 2, 2, some .gbaRom, some .gbaRom) := by
+  decide
 
-/-- (a)/(d): every setting applied live agrees with cfg: the colour uniform,
-and the running core's volume and (GBA) FIFO interpolation. This
+/-- The Rust: a core's panic closes the game and nothing else here: the
+settings and the file are as they were, and Reset has no game to reload
+(`core_fault` clears `cur_path`). In the Nim the same panic ended the app. -/
+theorem obs_fault_closes_game :
+    ((run fixed init (keys [.drop .gbaRom] ++ iter [.menuVolume 40] ++ [.coreFault] ++
+        iter [.menuReset])).map fun s =>
+      (s.core.isSome, s.cheatsGen, s.cfg.volume, s.cfg.recent,
+        match s.disk with | .ok c => c.volume | _ => 0)) =
+      some (false, none, 40, some .gbaRom, 40) ∧
+    (run real init (keys [.drop .gbaRom] ++ [.coreFault])).isNone := by
+  decide
+
+/-! ## What holds, for the Nim and the Rust alike -/
+
+/-- (a)/(d): every setting applied live agrees with cfg: the colour
+correction, and the running core's volume and (GBA) FIFO interpolation. This
 holds through the menus, the Settings window's Apply/OK, a ROM load, a
-relaunch and Reset to Defaults (live_sync). -/
+relaunch, a core's panic and Reset to Defaults (live_sync). -/
 def LiveOK (s : S) : Prop :=
   s.shaderColor = s.cfg.color ∧
   ∀ c, s.core = some c →
     c.volume = s.cfg.volume ∧ (c.kind = .gb ∨ c.interp = s.cfg.interp)
 
-/-- The Cheats window edits the running core's engine (attach in every load,
-732-734). -/
+/-- The Cheats window edits the running core's engine. The Nim attached it in
+every load; the Rust's widget keeps no engine (`cheat_engine!` finds the
+running core's each frame), so this holds there by construction. -/
 def CheatsOK (s : S) : Prop := s.cheatsGen = s.core.map (·.gen)
 
 /-! ### Field lemmas -/
@@ -1383,6 +1445,7 @@ theorem liveOK_stepO (fx : Fix) {s t : S} (h : LiveOK s) (e : Ev) (he : stepO fx
     | exact liveOK_save (liveOK_applyInterp _ hc (fun c hc' => (h.2 c hc').1))
     | exact liveOK_save (liveOK_applyColor _ (fun c hc' => h.2 c hc'))
     | exact liveOK_save (liveOK_applyVolume _ hc (fun c hc' => (h.2 c hc').2))
+    | exact ⟨hc, fun c hc' => by cases hc'⟩
     | (split <;> first
         | exact h
         | exact liveOK_loadRom fx _ _ hc
@@ -1403,10 +1466,10 @@ theorem reachable_induct {P : S → Prop} (fx : Fix) (h0 : P init)
 
 theorem liveOK_init : LiveOK init := liveOK_launch _ _ _ _ _ _
 
-/-- (a)/(d), proved: for the code as it is (and for the fixed code), every
-live setting agrees with cfg in every reachable state. The live side is
-consistent after Reset to Defaults; what Reset does not do is reset Audio
-interpolation (`bug_reset_defaults_keeps_interp`). -/
+/-- (a)/(d), proved: for the Nim and for the Rust, every live setting agrees
+with cfg in every reachable state. The live side is consistent after Reset
+to Defaults; what the Nim's Reset did not do is reset Audio interpolation
+(`bug_reset_defaults_keeps_interp`). -/
 theorem liveOK_reachable (fx : Fix) : ∀ s, Reachable fx s → LiveOK s :=
   reachable_induct fx liveOK_init fun _ _ e h he => liveOK_stepO fx h e he
 
@@ -1472,10 +1535,11 @@ theorem apply_keeps_menu_fields (e : Ed) (c : Cfg) :
     (edStore e c).rewind = c.rewind ∧ (edStore e c).recent = c.recent :=
   ⟨rfl, rfl, rfl, rfl, rfl⟩
 
-/-! ## The fixed code: what the fixes buy -/
+/-! ## The Rust: what the fixes buy -/
 
-/-- A key the fixed capture accepts: any key `handle_input` does not take
-before the bindings. Unnamed keys are fine now that the file keeps them. -/
+/-- A key the capture accepts (`bindable_key`): any key `route_key` does not
+take before the bindings. Unnamed keys are fine now that the file keeps
+them. -/
 def KbOk (k : Key) : Bool := !k.reserved
 
 def CfgGood (c : Cfg) : Prop :=
@@ -1487,7 +1551,7 @@ def DiskGood : Disk → Prop
   | _ => True
 
 def CoreGood (c : Core) : Prop :=
-  c.kind ≠ .junk ∧
+  (c.kind ≠ .junk ∧ c.file ≠ .biosBin) ∧
   (c.kind = .gb ∨ ((c.hle || c.afterBios || c.biosFile) = true ∧ (!c.runBios || c.biosFile) = true))
 
 structure InvF (s : S) : Prop where
@@ -1620,7 +1684,7 @@ theorem invF_loadRom {s : S} (h : InvF s) (f : FileE) (hf : f ≠ .biosBin) :
     intro c hc
     simp only [loadRom, save, Option.some.injEq] at hc
     subst hc
-    refine ⟨by cases f <;> simp_all [FileE.kind], ?_⟩
+    refine ⟨⟨by cases f <;> simp_all [FileE.kind], hf⟩, ?_⟩
     cases f with
     | gbRom => exact Or.inl rfl
     | _ => exact Or.inr (gate_ok (cliApply fixed s.cli s.cfg))
@@ -1818,7 +1882,11 @@ theorem invF_stepO {s t : S} (h : InvF s) (e : Ev) (he : stepO fixed s e = some 
     simp only [stepO] at he; split at he <;> cases he
     split
     · rename_i f hf
-      exact invF_loadRom h f (fun hb => h.cfg.2.2 (hb ▸ hf))
+      refine invF_loadRom h f ?_
+      have hm : s.core.map (·.file) = some f := hf
+      cases hc : s.core with
+      | none => rw [hc] at hm; cases hm
+      | some c => rw [hc] at hm; cases hm; exact (h.core c hc).1.2
     · exact same h rfl rfl rfl rfl rfl rfl
   | kbPresetDefault =>
     simp only [stepO] at he; split at he <;> cases he
@@ -1868,6 +1936,9 @@ theorem invF_stepO {s t : S} (h : InvF s) (e : Ev) (he : stepO fixed s e = some 
   | feCancel =>
     simp only [stepO] at he; split at he <;> cases he
     exact invF_mk' h h.cfg h.disk rfl rfl (by simp [FeGood]) rfl
+  | coreFault =>
+    simp only [stepO] at he; split at he <;> cases he
+    exact ⟨h.cfg, h.disk, h.kbEdit, h.padEdit, h.fe, fun c hc => by cases hc⟩
   | _ =>
     simp only [stepO] at he; split at he <;> cases he
     exact same h rfl rfl rfl rfl rfl rfl
@@ -1901,7 +1972,7 @@ theorem fixed_bios (s : S) (hs : Reachable fixed s) (c : Core) (hc : s.core = so
 /-- The explorer, fixed: nothing but a ROM is ever loaded as one. -/
 theorem fixed_never_loads_bios_as_rom (s : S) (hs : Reachable fixed s) (c : Core)
     (hc : s.core = some c) : c.kind ≠ .junk :=
-  ((invF_reachable s hs).core c hc).1
+  ((invF_reachable s hs).core c hc).1.1
 
 theorem lost_stepO {s t : S} (h : s.lostBad = false) (e : Ev) (he : stepO fixed s e = some t) :
     t.lostBad = false := by
@@ -1925,13 +1996,13 @@ theorem fixed_reset_is_defaults (c : Cfg) :
     r.rewind = defaults.rewind ∧ r.biosFile = c.biosFile ∧ r.recent = c.recent :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-/-- The same statement for the code as it is fails exactly on that one. -/
+/-- The same statement for the Nim fails exactly on that one. -/
 theorem real_reset_keeps (c : Cfg) : (factoryCfg real c).interp = c.interp := rfl
 
 /-! ## The Settings window's X
 
-The code as it is drops the widgets' edits on the X without asking
-(`obs_close_discards_edits`). Fixed (`confirmDiscard`), the X asks
+The Nim dropped the widgets' edits on the X without asking
+(`obs_close_discards_edits`). In the Rust (`confirmDiscard`) the X asks
 "Discard changes?" when Apply would change the file, and closes at once
 otherwise. -/
 
@@ -2168,7 +2239,7 @@ theorem discOK_stepO {s t : S} (h : DiscOK s) (e : Ev) (he : stepO fixed s e = s
 theorem discOK_reachable : ∀ s, Reachable fixed s → DiscOK s :=
   reachable_induct fixed discOK_init fun _ _ e h he => discOK_stepO h e he
 
-/-- Fixed: the X closes the window only when Apply would change nothing,
+/-- The Rust: the X closes the window only when Apply would change nothing,
 so no edit is dropped without the "Discard changes?" answer. -/
 theorem fixed_close_drops_nothing (s t : S) (hs : Reachable fixed s)
     (he : stepO fixed s .winClose = some t) (hc : t.ed.isOpen = false) :
@@ -2185,8 +2256,9 @@ theorem fixed_close_drops_nothing (s t : S) (hs : Reachable fixed s)
 
 /-! ## Fullscreen at start
 
-The code as it is never saves fullscreen: every start is windowed, however
-dingbat quit. Fixed (`fsRestore`), a start is fullscreen exactly when the
+The Nim at a2e038f82 never saved fullscreen: every start was windowed,
+however dingbat quit. In the Rust (`fsRestore`) a start is fullscreen exactly
+when the
 last run was fullscreen and the platform restores windows: Windows and
 Linux always (browsers' F11 and games' display mode come back as left); on
 macOS when "Close windows when quitting an application" is off, as AppKit
@@ -2198,7 +2270,7 @@ theorem bug_fullscreen_forgotten :
     ((run real init (keys [.toggleFs] ++ [.restart {}])).map (·.fs)) = some false := by
   decide
 
-/-- Fixed: back fullscreen; not when the platform closes windows at quit;
+/-- The Rust: back fullscreen; not when the platform closes windows at quit;
 and a flag that start did not honour is gone, so turning the macOS switch
 off later brings back nothing stale. -/
 theorem regress_fullscreen_forgotten :
@@ -2265,7 +2337,7 @@ theorem fsOK_stepO {s t : S} (h : FsOK s) (e : Ev) (he : stepO fixed s e = some 
 theorem fsOK_reachable : ∀ s, Reachable fixed s → FsOK s :=
   reachable_induct fixed ⟨rfl, fun c hc => by cases hc⟩ fun _ _ e h he => fsOK_stepO h e he
 
-/-- Fixed, in general: a quit (or crash) and a start come back fullscreen
+/-- The Rust, in general: a quit (or crash) and a start come back fullscreen
 exactly when the window was fullscreen and the platform restores windows. -/
 theorem fixed_restart_fullscreen (s : S) (hs : Reachable fixed s) (c : Cfg) (hd : s.disk = .ok c)
     (a : Cli) : (step fixed s (.restart a)).fs = (s.fs && s.sysRestore) := by
