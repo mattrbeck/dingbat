@@ -15,6 +15,7 @@ pub mod ram;
 pub mod resampler;
 pub mod rewind;
 pub mod rewind_codecs;
+pub mod rollback;
 pub mod rom_exts;
 pub mod scheduler;
 pub mod serialize;

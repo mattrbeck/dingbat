@@ -70,6 +70,7 @@ suite/savefooter_test
 suite/mbc3_test
 suite/desktop_netlink_test
 suite/gb_rollback_keys_test
+suite/gba_rollback_keys_test
 suite/link_hostile_test
 suite/inflate_bound_test
 suite/desktop_online_link_test

@@ -2033,7 +2033,7 @@ fn gb_rollback_init(em: &mut Em, rom1_path: &str, rom2_path: &str, epoch: i64) -
         core.post_init();
         cores.push(core);
     }
-    em.state_gb_rollback = Some(gb::new_gb_rollback_session(gb::new_gb_link(cores), em.rb_local, 12, 120));
+    em.state_gb_rollback = Some(gb::new_rollback_session(gb::new_gb_link(cores), em.rb_local, 12, 120));
     apply_audio_silent(em);
     for p in 0..=1 {
         em.link_rgba[p] = vec![0u32; (GB_W * GB_H) as usize];
@@ -2134,7 +2134,7 @@ pub fn rollback_init(em: &mut Em, rom1_path: &str, rom2_path: &str, local_player
 pub fn rollback_tick(em: &mut Em, local_bits: i32) -> i32 {
     if let Some(rb) = em.state_gb_rollback.as_mut() {
         match rb.tick_session(local_bits as u16) {
-            Ok(gb::GbRbStatus::Stalled) | Err(_) => return -1,
+            Ok(gb::RollbackStatus::Stalled) | Err(_) => return -1,
             Ok(_) => {}
         }
         inc_frame_count();

@@ -257,7 +257,7 @@ fn main() {
                 result.post_init();
                 result
             };
-            bench_game!(file_name, mkgb, gb, gb::new_gb_link, gb::new_gb_rollback_session, gb::GbRbStatus::Advanced);
+            bench_game!(file_name, mkgb, gb, gb::new_gb_link, gb::new_rollback_session, gb::RollbackStatus::Advanced);
         }
     }
 }

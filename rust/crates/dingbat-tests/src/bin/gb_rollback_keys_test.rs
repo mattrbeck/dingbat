@@ -38,8 +38,8 @@ fn mask(player: isize, f: isize) -> u16 {
 }
 
 fn run(delay_a: isize, delay_b: isize, want: u64) -> bool {
-    let mut a = new_gb_rollback_session(make_link(), 0, 12, 120);
-    let mut b = new_gb_rollback_session(make_link(), 1, 12, 120);
+    let mut a = new_rollback_session(make_link(), 0, 12, 120);
+    let mut b = new_rollback_session(make_link(), 1, 12, 120);
     let mut to_b: Vec<(isize, isize, u16)> = Vec::new(); // (deliver at step, frame, bits)
     let mut to_a: Vec<(isize, isize, u16)> = Vec::new();
     let mut step = 0;
@@ -68,20 +68,20 @@ fn run(delay_a: isize, delay_b: isize, want: u64) -> bool {
         if a.head < FRAMES && {
             let m = mask(0, a.head);
             a.tick_session(m).expect("tick")
-        } == GbRbStatus::Advanced
+        } == RollbackStatus::Advanced
         {
             to_b.push((step + delay_a, a.head - 1, mask(0, a.head - 1)));
         }
         if b.head < FRAMES && {
             let m = mask(1, b.head);
             b.tick_session(m).expect("tick")
-        } == GbRbStatus::Advanced
+        } == RollbackStatus::Advanced
         {
             to_a.push((step + delay_b, b.head - 1, mask(1, b.head - 1)));
         }
     }
     // The sync fingerprints too (every 120 frames, taken from the checkpoint
-    // ring with the live HeldKeys put back): the same on both peers.
+    // ring with the live held keys put back): the same on both peers.
     let prints = a.sync_out.len() as isize == FRAMES / 120 && a.sync_out == b.sync_out;
     let ca = a.checksum();
     let cb = b.checksum();
@@ -123,7 +123,7 @@ fn main_() -> isize {
         }
     }
     // A side that never rolls back: its sync fingerprints come from the ring
-    // with nothing replayed after, so only the live HeldKeys put back keep its
+    // with nothing replayed after, so only the live held keys put back keep its
     // next frame's joypad edges what they were.
     quietB.set(true);
     println!("  player 1 idle (A never rolls back):");

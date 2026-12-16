@@ -1,7 +1,6 @@
 -- What this models, for tools/formal/anchors.mjs (which lists stale models):
 -- @models web/netplay.js: rbSessionGen rbSyncPoll rbSyncCompare rbResyncBegin rbAtBarrier rbResyncStep rbResyncApply rbSyncMessage rbOnFrame rbDropped
--- @models rust/crates/dingbat-core/src/gba/rollback.rs: sync_flush tick_session feed_remote fingerprint
--- @models rust/crates/dingbat-core/src/gb/rollback.rs: sync_flush tick_session feed_remote fingerprint
+-- @models rust/crates/dingbat-core/src/common/rollback.rs: sync_flush tick_session feed_remote fingerprint
 -- @models rust/crates/dingbat-em/src/dingbat_wasm.rs: rollback_sync_poll rollback_tick rollback_init
 -- (ios/Dingbat/Sources/NetLink.swift "sync checks" is the same protocol, method for method.)
 

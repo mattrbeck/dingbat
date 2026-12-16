@@ -1895,7 +1895,7 @@ pub struct Gba {
     pub test_output: Option<Box<crate::common::test_output::TestOutput>>,
     // The front ends' ReplayMute (sched_dispatch): while set, an APU
     // sample leaves the audio queue alone. Set only by a rollback session
-    // with `mute_replays` (gba/rollback.rs), for its replays. Not saved.
+    // with `mute_replays` (common/rollback.rs), for its replays. Not saved.
     pub replay_mute: bool,
     /// The SWI's start (hle_swi), for register writes the sound driver HLE
     /// places at the cycle the real routine makes them. Not saved.

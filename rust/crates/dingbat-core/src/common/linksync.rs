@@ -1,5 +1,5 @@
 //! The fingerprint two link peers compare to know their copies of both games
-//! are still the same (gba/rollback.rs, gb/rollback.rs), and the id of the
+//! are still the same (common/rollback.rs), and the id of the
 //! emulation core a build runs (sent in the rollback HELLO).
 //!
 //! The fingerprint is over the portable state image (state_bytes), not the

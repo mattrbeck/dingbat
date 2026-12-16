@@ -1845,7 +1845,7 @@ fn build_cores(h: &mut dyn OnlineHost, rom0: &str, rom1: &str, local: isize, epo
             rc.apu.owns_audio = false;
             // mute_replays(cores[local]): see above
             h.ol().rb_gb =
-                Some(gb::new_gb_rollback_session(gb::new_gb_link(cores), local, PREDICTION_WINDOW, SYNC_EVERY));
+                Some(gb::new_rollback_session(gb::new_gb_link(cores), local, PREDICTION_WINDOW, SYNC_EVERY));
             h.ol().rb_gb.as_mut().unwrap().mute_replays = true; // ol.mute.gb = ol.rb_gb
         } else {
             let mut cores: Vec<Box<Gba>> = Vec::new();
@@ -2477,7 +2477,7 @@ pub fn tick(h: &mut dyn OnlineHost, local_bits: u16) -> isize {
     let ol = h.ol();
     // A failed checkpoint load panics.
     if let Some(r) = ol.rb_gb.as_mut() {
-        if r.tick_session(local_bits).expect("rollback: checkpoint load failed") == gb::GbRbStatus::Stalled {
+        if r.tick_session(local_bits).expect("rollback: checkpoint load failed") == gb::RollbackStatus::Stalled {
             return -1;
         }
         frame = r.head - 1;

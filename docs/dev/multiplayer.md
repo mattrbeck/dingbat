@@ -148,8 +148,8 @@ different CRCs and link fine; incompatible games fail their own handshake.
 
 ## Sync checks (online rollback link)
 
-Both sides of an online link run both games (`gba/rollback.rs`,
-`gb/rollback.rs`) and only inputs cross, so two builds whose cores differ,
+Both sides of an online link run both games (`common/rollback.rs`)
+and only inputs cross, so two builds whose cores differ,
 or a determinism bug, can drift apart silently. Builds that check now say
 so in the HELLO: `[21]` core id (`common/linksync.rs CORE_ID`, the git trees
 of `rust/crates/dingbat-core/src/{gba,gb,common}`, the same on web, iOS and

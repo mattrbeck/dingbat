@@ -45,7 +45,7 @@ fn input_frames(c: &mut Checks) {
             result.post_init();
             result
         };
-        let mut s = gb::new_gb_rollback_session(gb::new_gb_link(vec![mk(), mk()]), 0, 12, 120);
+        let mut s = gb::new_rollback_session(gb::new_gb_link(vec![mk(), mk()]), 0, 12, 120);
         let before = getOccupiedMem();
         for f in FAR {
             s.feed_remote(f, 0x3FF).unwrap();

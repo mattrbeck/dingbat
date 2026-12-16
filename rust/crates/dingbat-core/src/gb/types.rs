@@ -1092,7 +1092,7 @@ pub struct Gb {
     #[cfg(feature = "test_harness")]
     pub test_output: Option<Box<crate::common::test_output::TestOutput>>,
     // While set, an APU sample leaves the audio queue alone. Set only by a
-    // rollback session with `mute_replays` (gb/rollback.rs), for its replays.
+    // rollback session with `mute_replays` (common/rollback.rs), for its replays.
     // Not saved.
     pub replay_mute: bool,
 }

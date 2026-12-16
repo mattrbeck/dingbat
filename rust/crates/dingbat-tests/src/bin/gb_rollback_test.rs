@@ -91,8 +91,8 @@ fn main() {
 
     // Two peers, each with its OWN 2-core link. A drives player 0, B drives 1.
     const MAXAHEAD: isize = 12;
-    let mut a = new_gb_rollback_session(make_link(&rom1, &rom2), 0, MAXAHEAD, 120);
-    let mut b = new_gb_rollback_session(make_link(&rom1, &rom2), 1, MAXAHEAD, 120);
+    let mut a = new_rollback_session(make_link(&rom1, &rom2), 0, MAXAHEAD, 120);
+    let mut b = new_rollback_session(make_link(&rom1, &rom2), 1, MAXAHEAD, 120);
     let mut q_ab: Vec<(isize, isize, u16)> = Vec::new(); // (deliver_at, frame, bits)
     let mut q_ba: Vec<(isize, isize, u16)> = Vec::new();
     let mut step = 0;
@@ -120,14 +120,14 @@ fn main() {
         if a.head < frames && {
             let m = input_mask(0, a.head);
             a.tick_session(m).expect("tick")
-        } == GbRbStatus::Advanced
+        } == RollbackStatus::Advanced
         {
             q_ab.push((step + delay, a.head - 1, input_mask(0, a.head - 1)));
         }
         if b.head < frames && {
             let m = input_mask(1, b.head);
             b.tick_session(m).expect("tick")
-        } == GbRbStatus::Advanced
+        } == RollbackStatus::Advanced
         {
             q_ba.push((step + delay2, b.head - 1, input_mask(1, b.head - 1)));
         }

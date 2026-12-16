@@ -3651,7 +3651,7 @@ fn rollback_init_try(st: &mut State) -> Res<bool> {
             core.post_init();
             cores.push(core);
         }
-        let mut rb = gb::new_gb_rollback_session(gb::new_gb_link(cores), local, 12, 120);
+        let mut rb = gb::new_rollback_session(gb::new_gb_link(cores), local, 12, 120);
         rb.mute_replays = true; // rb_mute_replays(cores[rbLocal])
         st.cores.rb_gb = Some(Box::new(rb));
     } else {
@@ -3728,7 +3728,7 @@ pub fn dingbat_rollback_tick(st: &mut State, local_bits: i32) -> i32 {
 /// The guard_core body of dingbat_rollback_tick.
 fn rollback_tick_body(st: &mut State, local_bits: i32) -> Res<i32> {
     if let Some(rb) = st.cores.rb_gb.as_deref_mut() {
-        if rb.tick_session(local_bits as u16)? == gb::GbRbStatus::Stalled {
+        if rb.tick_session(local_bits as u16)? == gb::RollbackStatus::Stalled {
             return Ok(-1);
         }
         present_live(st);
