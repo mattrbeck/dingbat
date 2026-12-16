@@ -23,7 +23,7 @@ load only with DS beta on (docs/nds/beta.md).
 | Clip that! (retroactive) | off | replays the GB/GBA core's input log from anchor states | 2-3 agent-days: an input log of buttons, stylus *and* microphone per frame, anchors from the rewind ring or states, the encoder fed both screens. |
 | Link cable / wireless | off | DS wireless is the core's `Air` (two machines in one process, docs/nds/wifi.md); nothing crosses browsers | Two games in one tab: memory (a 128 MB ROM leaves a 272 MB heap each). Across browsers: the Air's frames over WebRTC with a timing model: 10+ agent-days. |
 | Library pictures batch | off | boots games on the GB/GBA core | ~1 agent-day (boot on the DS core headless, take the top screen at a frame). |
-| Drive sync | off (decision) | main has no DS core (docs/nds/web.md) | blocked on DS reaching main. |
+| Drive sync | on | docs/nds/web.md "Google Drive" | |
 
 ## What the prototype does
 

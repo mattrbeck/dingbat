@@ -54,16 +54,6 @@ struct DriveLibrary {
     var tomb: [Tomb] = []
     var ren: [Ren] = []
 
-    /// The library as Drive gets it (web driveLibraryOf): DS games are this
-    /// device's only, so none of their entries, tombstones or rename
-    /// markers goes up.
-    var forDrive: DriveLibrary {
-        let ds = RomLibrary.isNdsName
-        return DriveLibrary(recents: recents.filter { !ds($0.string("name") ?? "") },
-                            tomb: tomb.filter { !ds($0.name) },
-                            ren: ren.filter { !ds($0.from) && !ds($0.to) })
-    }
-
     var js: JSValue {
         .object(JSObject([("recents", .array(recents.map { .object($0) })),
                           ("tomb", .array(tomb.map { .object($0.js) })),
@@ -181,15 +171,6 @@ func mergeLibrary(_ a: DriveLibrary, _ b: DriveLibrary) -> DriveLibrary {
                         tomb: tomb.values, ren: ren.values)
 }
 
-/// A Drive file name / key that belongs to a DS game (web driveExcluded):
-/// nothing of a DS game goes to Drive (docs/nds/web.md "Google Drive: DS
-/// games stay local"): the account's other devices run builds with no DS
-/// core, which would list a synced .nds as a Game Boy game.
-func driveExcluded(_ key: String) -> Bool {
-    guard let p = parseDriveFileName(key) else { return false }
-    return RomLibrary.isNdsName(p.game)
-}
-
 /// Drive file name -> (game, kind); nil for anything unknown, and for a
 /// game name that could not be a file's (the game is a folder here). Slot 0
 /// keeps "state"/"statemeta", slots 1..8 append ":slotN".
@@ -239,6 +220,12 @@ final class DriveSync: ObservableObject {
     static let saveHookFile = "save-hook"
     static let keptSaveMs: Double = 30 * 24 * 3600 * 1000
     static let parallel = 6
+    /// A DS ROM is up to 512 MB and is held whole while it uploads: after
+    /// everything else, one at a time, and never beside a running DS game's.
+    static func isBigRom(_ key: String) -> Bool {
+        guard let p = parseDriveFileName(key) else { return false }
+        return p.kind == "rom" && RomLibrary.isNdsName(p.game)
+    }
 
     /// web syncStatus. `paused`: out of token and out of silent renewals
     /// with changes waiting (said quietly, not a sign-in prompt).
@@ -447,14 +434,14 @@ final class DriveSync: ObservableObject {
     }
 
     func markUpload(_ name: String) {
-        guard enrolled, parseDriveFileName(name) != nil, !driveExcluded(name) else { return }
+        guard enrolled, parseDriveFileName(name) != nil else { return }
         if !state.queueUp.contains(name) { state.queueUp.append(name) } else { remarked.insert(name) }
         saveState()
         scheduleFlush()
     }
 
     func markDelete(_ name: String) {
-        guard enrolled, parseDriveFileName(name) != nil, !driveExcluded(name) else { return }
+        guard enrolled, parseDriveFileName(name) != nil else { return }
         if !state.queueDel.contains(name) { state.queueDel.append(name) }
         // Stamped when asked for, not when it reaches Drive: an offline
         // Tuesday delete must not outrank another device's Wednesday write.
@@ -470,7 +457,7 @@ final class DriveSync: ObservableObject {
     }
 
     func markGameUpload(_ game: String) {
-        guard enrolled, !RomLibrary.isNdsName(game) else { return }
+        guard enrolled else { return }
         for n in localFiles(for: game) where !state.queueUp.contains(n) { state.queueUp.append(n) }
         saveState()
         scheduleFlush()
@@ -534,7 +521,7 @@ final class DriveSync: ObservableObject {
             games.insert(f)
         }
         for g in games {
-            for k in RomLibrary.perGameKeys(g).all where !driveExcluded(k) {
+            for k in RomLibrary.perGameKeys(g).all {
                 guard let p = parseDriveFileName(k), RomLibrary.hasKey(k) else { continue }
                 out[k] = p
             }
@@ -775,12 +762,12 @@ final class DriveSync: ObservableObject {
     }
 
     private func libraryUnchanged(_ lib: DriveLibrary, _ l: Listing) -> Bool {
-        l.libraryText != nil && l.libraryText == lib.forDrive.js.stringify()
+        l.libraryText != nil && l.libraryText == lib.js.stringify()
     }
 
     private func writeLibrary(_ lib: DriveLibrary, _ remote: Listing, readFrom: Listing) async throws {
         let keep = remote.map[Self.libraryFile]
-        try await client.uploadFile(name: Self.libraryFile, bytes: lib.forDrive.js.data(), existingID: keep?.id)
+        try await client.uploadFile(name: Self.libraryFile, bytes: lib.js.data(), existingID: keep?.id)
         for f in remote.libraryCopies where f.id != keep?.id && readFrom.libraryRead.contains(f.id) {
             try? await client.delete(f.id)
         }
@@ -953,7 +940,8 @@ final class DriveSync: ObservableObject {
             }
             // Several files at once, started in order; the first failure
             // starts nothing further (web runPool).
-            let queue = state.queueUp
+            let bigRoms = state.queueUp.filter(Self.isBigRom)
+            let queue = state.queueUp.filter { !Self.isBigRom($0) }
             let pool = UploadPool()
             let libNow = lib, remoteNow = remote
             await withTaskGroup(of: Void.self) { group in
@@ -969,6 +957,9 @@ final class DriveSync: ObservableObject {
                 }
             }
             if let failure = pool.failure { throw failure }
+            for name in bigRoms where !GameSession.shared.isNDS {
+                try await uploadOne(name, lib: lib, remote: remote, live: live)
+            }
             if !libraryUnchanged(lib, remote) {
                 let again = try await listMap(); try live()
                 try await writeLibrary(lib, again, readFrom: remote)
@@ -1194,11 +1185,19 @@ final class DriveSync: ObservableObject {
                     continue
                 }
                 let bytes = try await client.download(f.id); try live()
+                let sig = await Self.sigOff(bytes); try live()
                 if GameSession.shared.game?.fileName == p.game { continue }
                 if state.queueDel.contains(name) { continue }
                 if renamedAway.contains(p.game) { continue }
-                let sig = await Self.sigOff(bytes)
                 if sig != state.sigs[name] {
+                    // A save here that never reached Drive: kept aside.
+                    if name == "save:" + p.game, let mine = readSyncBytes(name) {
+                        let mySig = Self.sig(mine)
+                        if mySig != state.sigs[name], mySig != sig {
+                            keepReplacedSave(p.game, mine)
+                            AppModel.shared.toast("“\(Self.display(p.game))” has another device's save now. Restore yours from the game's menu.", duration: 8)
+                        }
+                    }
                     try writeSyncBytes(name, bytes)
                     state.sigs[name] = sig
                 }

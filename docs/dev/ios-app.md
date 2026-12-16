@@ -70,6 +70,8 @@ native touches (Native differences) as an XCUITest: the system pauses
 through the `-debug-events` hook (DebugEvents.swift, debug builds only),
 the deferred edges, the 44 pt targets, the switches, the accent and the
 pull to sync against the fake Drive.
+`ios/e2e/drive-ds.mjs`: a DS game's files go up, and a save Drive never had is
+kept aside when Drive's replaces it.
 
 ## What matches the web
 
@@ -297,7 +299,7 @@ the library and nothing of the DS shows in Settings.
 | `.nds` in the file picker, a `.zip`, the library; the header check (`NdsUtil.looksLikeNdsRom`) | `RomLibrary.romExtensions`, the `com.mattrb.dingbat.nds` imported type (project.yml / Info.plist, Open in), `ZipReader`, `NdsUtil.looksLikeNdsRom` (Swift port) |
 | System "DS": its chip, filter and sort (after GB), the small grey card with a corner cut, the library and hero picture = the top screen | `RomEntry.system`/`isNDS`, `Palette.badgeDs*`/`cartDs*`, `CartridgeView` / `CartShape(ds:)`, `GameSession.currentImage` (`dingbat_nds_top_rgba`; the state-slot thumbnails too) |
 | BIOS / firmware dumps optional (HLE + synthesized firmware), the console's flash one per device | Settings › Nintendo DS (ARM9 BIOS 4 KB, ARM7 BIOS 16 KB, firmware 128/256/512 KB, sizes checked), stored beside the GBA BIOS; `NdsState.prepareLoad` sets them and the flash (`Application Support/dingbat/bios/nds_flash.bin`) before each DS load |
-| DS games stay local (`driveExcluded`, `driveLibraryOf`); "this device only" in the game's menu; the once-a-session toast | `driveExcluded` / `DriveLibrary.forDrive` in `DriveSync` (uploads, deletes, full sync, the library file), `TileMenu`, `AppModel.launch` |
+| DS games sync to Drive; their ROMs after everything else, one at a time, not while a DS game runs (docs/nds/web.md "Google Drive") | `DriveSync.isBigRom` in `flushInner`, the same rule |
 | The screens: `NdsUtil.layout/compose/views` (Automatic, Stacked, Side by side, Focus, One screen; swap; gap none / hinge 8 / console 90; turn upright / book left / book right), integer scaling, the filters and looks; no colour correction, palette, LCD response or glow | `NdsUtil.swift` (the math line for line), `GameStage.ndsLayout`, `GameRenderer.encodeNds` + `nds_vertex` in `PresentShader` (each screen a quad of the 256x384 texture, turned, its own texels and grid / subpixel pitch, the gaps in the stage's colour) |
 | Settings › Nintendo DS › 3D resolution (Native / 2x / 3x / 4x): the 3D scene drawn at k x; the presenter's texture is the HD screens, every filter and look on their pixels | `NdsState.hd` (`nds-display`'s `hd`, reset with the rest), the Nintendo DS pane in `SettingsView`, `GameRenderer.picture` / `encodeNds` (texels k x); DEBUG `-nds-hd K` |
 | Settings › Nintendo DS › 3D drawn by (Automatic / Graphics card / Processor; docs/nds/gpu3d.md "Metal"): the 3D drawn by Metal at every scale, with the skip and (at 1x) the handback; the app's pictures and states take the GPU's screens; a line says what draws it; a failure hands it to the core for the run | `NdsState.gpu` (`nds-display`'s `gpu`, reset with the rest) / `coreHd` / `applyCore` / `gpuStatus`, the Nintendo DS pane in `SettingsView`, `NdsGpu3d.swift`, `GameRenderer.encodeNds` / `syncNdsScreens` / `ndsGpuFailure`; DEBUG `-nds-gpu 1\|0\|auto`, `-nds-gpu-noskip`, `-gpu-stats`; `tools/gpu3d/metal` |

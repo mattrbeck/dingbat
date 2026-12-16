@@ -4112,7 +4112,8 @@ const readSyncBytes = async (key) => {
   let v = await dbGet(key);
   if (key.startsWith("rom:")) {
     let d = v?.data;
-    return d && d.length ? new Uint8Array(d) : null;
+    if (!d?.length) return null;
+    return d instanceof Uint8Array ? d : new Uint8Array(d);
   }
   if (key.startsWith("frame:")) {
     if (!(v instanceof Blob) || !v.size) return null;
@@ -4251,20 +4252,8 @@ const libraryUnchanged = (lib, readFrom) =>
 // `readFrom` is the listing the library was read under (the flush lists
 // again before writing). The write goes to the oldest copy; the other
 // copies that read merged are then deleted, their contents being in it.
-// The library as Drive gets it. DS games are this device's only
-// (driveExcluded): not one of their entries, tombstones or rename markers
-// goes up.
-const driveLibraryOf = (lib) => {
-  const ds = (n) => isNdsRomName(n);
-  return {
-    ...lib,
-    recents: (lib.recents || []).filter((e) => !ds(e?.name)),
-    tomb: (lib.tomb || []).filter((t) => !ds(t?.name)),
-    ren: (lib.ren || []).filter((r) => !ds(r?.from) && !ds(r?.to)),
-  };
-};
 const writeDriveLibrary = async (lib, remote, readFrom = remote) => {
-  let bytes = new TextEncoder().encode(JSON.stringify(driveLibraryOf(lib)));
+  let bytes = new TextEncoder().encode(JSON.stringify(lib));
   let keep = remote.get(LIBRARY_FILE);
   await driveUploadFile(LIBRARY_FILE, bytes, keep?.id);
   let merged = libraryRead.get(readFrom) || [];
@@ -4644,7 +4633,7 @@ const scheduleFlush = () => {
 const syncRemarked = new Set();
 const markUpload = (name) => {
   if (!driveEnrolled()) return;
-  if (!parseDriveFileName(name) || driveExcluded(name)) return;
+  if (!parseDriveFileName(name)) return;
   if (!syncState.queueUp.includes(name)) syncState.queueUp.push(name);
   else syncRemarked.add(name);
   saveSyncState();
@@ -4652,7 +4641,7 @@ const markUpload = (name) => {
 };
 const markDelete = (name) => {
   if (!driveEnrolled()) return;
-  if (!parseDriveFileName(name) || driveExcluded(name)) return;
+  if (!parseDriveFileName(name)) return;
   if (!syncState.queueDel.includes(name)) syncState.queueDel.push(name);
   // Stamped with the moment it was asked for, not the moment it reaches
   // Drive: a delete made offline on Tuesday must not outrank another
@@ -4663,7 +4652,7 @@ const markDelete = (name) => {
   scheduleFlush();
 };
 const markGameUpload = (game) => {
-  if (!driveEnrolled() || isNdsRomName(game)) return;
+  if (!driveEnrolled()) return;
   localFilesForGame(game).then((names) => {
     for (let n of names) if (!syncState.queueUp.includes(n)) syncState.queueUp.push(n);
     saveSyncState();
@@ -4796,7 +4785,7 @@ const flushSyncInner = async () => {
     }
     // Each file's checks and bookkeeping touch only its own keys, so several
     // go at once (runPool); a failure still stops the flush, as before.
-    await runPool(syncState.queueUp.slice(), SYNC_PARALLEL, async (name) => {
+    const uploadOne = async (name) => {
       // Gone from the queue since this pass began: a delete asked for it
       // (markDelete unqueues), or a rename moved it to its new name.
       if (!syncState.queueUp.includes(name)) return;
@@ -4901,6 +4890,17 @@ const flushSyncInner = async () => {
       if (!syncRemarked.has(name)) {
         syncState.queueUp = syncState.queueUp.filter((n) => n !== name);
       }
+    };
+    // A DS ROM is up to 512 MB and is held whole while it uploads: after
+    // everything else, one at a time, and never beside a running DS game's.
+    const bigRom = (name) => {
+      const p = parseDriveFileName(name);
+      return p?.kind === "rom" && isNdsRomName(p.game);
+    };
+    const queued = syncState.queueUp.slice();
+    await runPool(queued.filter((n) => !bigRom(n)), SYNC_PARALLEL, uploadOne);
+    await runPool(queued.filter(bigRom), 1, async (name) => {
+      if (!ndsGameLoaded()) await uploadOne(name);
     });
     // Unchanged, it is not written, and so needs no second listing either.
     if (!libraryUnchanged(lib, remote)) {
@@ -5431,6 +5431,17 @@ const pullSyncInner = async ({ silent = true } = {}) => {
         continue;
       }
       let bytes = live(await ahead.take(f));
+      // A save here that never reached Drive is about to go: kept aside.
+      let unsent = false;
+      if (name === "save:" + p.game) {
+        const mine = live(await readSyncBytes(name));
+        const mySig = mine && sigOfBytes(mine);
+        if (mine && mySig !== syncState.sigs[name] && mySig !== sigOfBytes(bytes)) {
+          const now = Date.now();
+          unsent = live(await keepOldSave(p.game, { data: new Uint8Array(mine), at: now, del: now,
+                                                    kept: now, why: "replaced" }));
+        }
+      }
       // Again, in the run that writes: a tap during the download has booted
       // the game on the older save, and its first flush would write that
       // back over this one and upload it over the other device's.
@@ -5449,6 +5460,10 @@ const pullSyncInner = async ({ silent = true } = {}) => {
       if (sig !== syncState.sigs[name]) {
         live(await writeSyncBytes(name, bytes));
         syncState.sigs[name] = sig;
+        if (unsent) {
+          showToast("“" + displayName(p.game) + "” has another device's save now. " +
+                    "Restore yours from the game's menu.");
+        }
         // The closed hero redraws its picture: it may be this one now.
         if (heroDrawnFor === p.game) heroDrawnFor = null;
       }
@@ -5555,7 +5570,7 @@ const runFullSync = async ({ label } = /** @type {{label?: string}} */ ({})) => 
     await persistAutoState();
     await persistSave(currentRomName, currentOriginalName);
   }
-  let names = [...(await localSyncFiles()).keys()].filter((n) => !driveExcluded(n));
+  let names = [...(await localSyncFiles()).keys()];
   for (let n of names) if (!syncState.queueUp.includes(n)) syncState.queueUp.push(n);
   await saveSyncState();
   await flushSync();
@@ -8668,8 +8683,6 @@ const tileMenuEntries = (name, f) => {
 // nothing else can say is that a freed game left its save behind.
 const tileMenuStatus = (name, f) => {
   let bits = [systemOf(name)];
-  // DS games never sync (driveExcluded): say so where sync is in play.
-  if (isNdsRomName(name) && driveLinked()) bits.push("this device only");
   let size = romSizeOf(name);
   if (size) bits.push(formatBytes(size));
   if (f.missing) {
@@ -14617,7 +14630,6 @@ const loadRom = async (romName, originalName, opts = {}) => {
   // and drops what the DS core lacks.
   document.body.classList.toggle("gb-mode", !["GBA", "DS"].includes(systemOf(romName)));
   ndsApplyModeClasses();
-  if (ds) ndsNoteDriveSkip();
   // Before the class, not after: body.running hides #home, and a flight
   // measured from a display:none hero has nowhere to come from.
   flyBrand(true);
@@ -17595,6 +17607,7 @@ const unloadGame = async ({ flushSave = true, picture = true } = {}) => {
     ndsAudioQuiet();
     ndsUnload();
     ndsApplyModeClasses();
+    if (pendingCount()) scheduleFlush(); // a ROM held back while it ran
   } else {
     try { FS.unlink(stripExt(romName) + ".sav"); } catch {}
   }
@@ -19528,18 +19541,9 @@ const updateRumble = (timestamp) => {
 // the rewind scrubber and the link cable; save states, rewind and cheats
 // come back as the core exports them (body.nds-states, .nds-rewind,
 // .nds-cheats). docs/nds/web.md and docs/nds/features.md have the reasons.
-//
-// DS games are local-only: no ROM, save, picture or library entry of one
-// goes to Google Drive (driveExcluded). The app on the account's other
-// devices (main has no DS core) would list them as Game Boy games.
 
 const isNdsRomName = (n) => NdsUtil.isNdsName(n);
 const ndsGameLoaded = () => !!currentRomName && isNdsRomName(currentRomName);
-// A Drive file name / IndexedDB key that belongs to a DS game.
-const driveExcluded = (key) => {
-  const p = parseDriveFileName(String(key || ""));
-  return !!p && isNdsRomName(p.game);
-};
 
 /** @type {NdsCoreModule | null} */
 let ndsCore = null;          // the createNdsCore() instance, once fetched
@@ -20538,14 +20542,6 @@ const ndsApplyModeClasses = () => {
     document.body.classList.remove("nds-side");
     closeNdsPanel();
   }
-};
-
-// Signed in to Drive: say once a session that DS games stay here.
-let ndsDriveNoted = false;
-const ndsNoteDriveSkip = () => {
-  if (ndsDriveNoted || !driveEnrolled()) return;
-  ndsDriveNoted = true;
-  showToast("DS games stay on this device — Drive sync skips them for now");
 };
 
 // --- Display choices: Settings > Nintendo DS and the Screens panel (the

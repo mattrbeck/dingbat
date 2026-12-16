@@ -50,7 +50,7 @@ address moves) and runs `web/serve.py --dev --https` on port 8443 (`PORT=`).
 | BIOS / firmware | HLE BIOS and a synthesized firmware by default: nothing to supply. Settings > Nintendo DS takes `bios9.bin` (4 KB), `bios7.bin` (16 KB) and `firmware.bin` (128/256/512 KB), stored like the GBA BIOS (IndexedDB `bios:nds9`, `bios:nds7`, `bios:ndsfw`), used from the next DS game started from the library (a reset reboots on the BIOS the game started with). |
 | Firmware settings | What a game or the DS menu writes to the firmware flash (the user's name, birthday, language, Nintendo WFC connections) is kept, one per device like a real DS's flash, shared by every DS game. "Firmware settings" below. |
 | Power-off | A program that shuts the DS down (power manager register 0 bit 6) leaves a switched-off console: no frames, no sound, a "The game turned the DS off" layer with Restart and Library. "Power-off" below. |
-| Library | System "DS" (chip, filter chip, sort, a small grey card with a corner cut for unpictured games), the paused hero and the tile picture are the top screen. The per-game menu says "this device only" while signed in to Drive. |
+| Library | System "DS" (chip, filter chip, sort, a small grey card with a corner cut for unpictured games), the paused hero and the tile picture are the top screen. |
 
 ## Gated off (body.nds-mode)
 
@@ -185,7 +185,7 @@ changes when a game or the DS menu programs it (docs/nds/accuracy.md 6).
 
 | | |
 |---|---|
-| Where | IndexedDB `bios:ndsflash`, beside the dumps: `{ data, base, ts, by }`. One per device, shared by every DS game (one console's flash). Never synced: DS stays local, and the record is not a per-game key. |
+| Where | IndexedDB `bios:ndsflash`, beside the dumps: `{ data, base, ts, by }`. One per device, shared by every DS game (one console's flash). Never synced: it is this device's console, and not a per-game key. |
 | When | On the battery's triggers (`persistSave`: the 5 s autosave, hide, close, game switch, Menu › Library, power-off) while `nds_firmware_dirty`. The bytes are taken synchronously with the battery's (the core may be dropped right after); a put that fails is kept for the next flush. |
 | The user's firmware.bin | Stays as given (`bios:ndsfw`). The written image is its own record with `base` = the dump's signature; the next boot gets it whole. A different dump (or none) has another base, so it starts from its own settings; the record is ignored until a write on that base replaces it. (Decision: a real DS writes its own flash, but the dump is the user's file, so it stays untouched and Reset goes back to it.) |
 | The built-in firmware | `base` "built-in". Only the user area (the three Wi-Fi connection slots and both user-settings copies, `[020h]*8 - 400h` to `+ 200h`) is laid over this build's `synth_firmware` (`nds_synth_firmware`), so a later fix to the built-in header or wifi calibration (docs/nds/saves.md) still reaches a device whose settings changed. |
@@ -220,15 +220,15 @@ frame step, a boot and a state load (`ndsSyncPower`). On the change to off:
 Pause, fast-forward and the menu work as before; the layer stays until
 Restart, Library or another game.
 
-## Google Drive: DS games stay local (decision)
+## Google Drive
 
-Nothing of a DS game goes to Drive: not its ROM, save, picture, session or
-library entry (`driveExcluded`, `driveLibraryOf`). The account's other
-devices run the production app (main), which has no DS core and would list
-a synced `.nds` as a Game Boy game; a synced save would also make a
-"save only" library entry there. Saves are small enough that syncing them
-later is easy once main can play them. A toast says so once a session when
-a DS game starts while signed in; the per-game menu says "this device only".
+DS games sync as the others do: ROM, save, states, picture, session and
+library entry (since 2026-12-16; before that they stayed local, from when
+the account's other devices ran a build with no DS core). A DS ROM is up to
+512 MB and is held whole while it uploads, so the flush sends DS ROMs after
+everything else, one at a time, and not while a DS game runs. A ROM comes
+down only when its tile is tapped. The console's flash (`bios:ndsflash`)
+and the BIOS dumps stay on the device.
 
 ## Performance
 
@@ -251,7 +251,7 @@ frame at a few frames a second: judge speed with a GPU.
   round-trips a pixel through `clientPoint` and `touchPoint`; Focus's
   shapes; turned views), the button map, the audio ring, battery saves
   through a stand-in core (stored when written, booted next time, reboot on
-  import), X/Y bindings and old profiles, Drive exclusion, the save-state
+  import), X/Y bindings and old profiles, Drive sync, the save-state
   hook, the display choices stored and read back (and a damaged record
   falling back), tap-to-swap in Focus, the stylus through a turned picture,
   the V/B/O/N/H keys, the lid at boot and after a state load, mic int16 and
@@ -317,8 +317,6 @@ it in step with `rust/web-em/nds.exports`), `styles.css` "Nintendo DS",
 - The rest of docs/nds/features.md: the rewind scrubber, Record and Clip
   that!, encrypted CodeBreaker codes, the same features on iOS.
 - The GBA slot, wireless.
-- Drive sync of DS saves once main plays DS games (the firmware record
-  stays local even then: it is one device's console).
 - The favourite colour as a swatch (no colour table in GBATEK) and an
   editor for it and the message; the DS menu itself in the app (firmware
   boot from the web app: boot.md "Wasm").

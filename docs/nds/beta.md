@@ -12,7 +12,7 @@ games load and play.
 | DS games already in the library | not shown; their files, saves and states stay | shown |
 | A DS game running when it goes off | closed, its save flushed | -- |
 | Settings | no Nintendo DS section, no X/Y (DS) key rows, no DS shortcut rows | all of them |
-| Drive | DS games never sync, either way (docs/nds/web.md) | |
+| Drive | DS games' files sync, either way (docs/nds/web.md); hidden from the library | shown |
 
 Where it is kept: web `localStorage["ds-beta"]` (`dsBetaOn`, `applyDsBeta`
 in `web/index.js`; `body.ds-beta` shows `.ds-beta-only`); iOS

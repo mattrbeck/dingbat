@@ -484,28 +484,14 @@ test("a 10-key profile from before X/Y keeps its keys and gains the defaults", a
   eq(app.runIn("activeBindings.slice(10)"), [-1, 99]);
 });
 
-test("DS games never go to Drive: their files and library entries stay here", async () => {
+test("DS games' files queue for Drive as any game's", async () => {
   const { app } = await appWithCore();
-  assert.equal(app.runIn("driveExcluded('save:Game.nds')"), true);
-  assert.equal(app.runIn("driveExcluded('rom:Game.nds')"), true);
-  assert.equal(app.runIn("driveExcluded('stateauto:Game.nds')"), true);
-  assert.equal(app.runIn("driveExcluded('save:Game.gba')"), false);
   app.api.syncState = { queueUp: [], queueDel: [], queueRen: [], tomb: [], ren: [],
     sigs: {}, rmt: {}, delTs: {}, acct: "acct-1", parked: {}, connected: false };
-  assert.equal(app.api.driveEnrolled(), true);
   app.api.markUpload("save:Game.nds");
-  app.api.markUpload("save:Game.gba");
-  app.api.markDelete("rom:Game.nds");
-  eq(app.api.syncState.queueUp, ["save:Game.gba"]);
-  eq(app.api.syncState.queueDel, []);
-  // The library file that goes up has no DS entry, tombstone or rename.
-  app.context.__lib = { recents: [{ name: "A.nds", ts: 2 }, { name: "B.gba", ts: 1 }],
-                        tomb: [{ name: "C.nds", ts: 1 }, { name: "F.gb", ts: 1 }],
-                        ren: [{ from: "D.nds", to: "E.nds", ts: 1 }] };
-  const sent = app.runIn("driveLibraryOf(__lib)");
-  eq(sent.recents.map((e) => e.name), ["B.gba"]);
-  eq(sent.tomb.map((t) => t.name), ["F.gb"]);
-  eq(sent.ren, []);
+  app.api.markDelete("stateauto:Game.nds");
+  eq(app.api.syncState.queueUp, ["save:Game.nds"]);
+  eq(app.api.syncState.queueDel, ["stateauto:Game.nds"]);
 });
 
 test("save states stay off until the DS core exports them, then go through the hook", async () => {

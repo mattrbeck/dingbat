@@ -217,8 +217,6 @@ struct TileMenuView: View {
     /// else in the menu says, that a game whose file is gone left its save.
     private var status: String {
         var bits = [entry.system]
-        // DS games never sync (driveExcluded): say so where sync is in play.
-        if entry.isNDS && DriveSync.shared.linked { bits.append("this device only") }
         bits += [entry.sizeText].filter { !$0.isEmpty }
         let onDrive = DriveSync.shared.driveHasRom(entry.fileName)
         let saves = library.hasSaveData(entry)
