@@ -1,52 +1,68 @@
 -- What this models, for tools/formal/anchors.mjs (which lists stale models):
--- @models rust/crates/dingbat-desktop/src/app_load.rs: load_rom process_pending_state load_state_slot
--- @models rust/crates/dingbat-desktop/src/app_input.rs: handle_input
+-- @models rust/crates/dingbat-desktop/src/app_load.rs: load_rom reset_game process_pending_state load_state_slot
+-- @models rust/crates/dingbat-desktop/src/app_input.rs: handle_input open_dropped
 -- @models rust/crates/dingbat-desktop/src/app_ui.rs: render_imgui
--- @models rust/crates/dingbat-desktop/src/app_netlink.rs: render_link_window render_link_network teardown_netlink establish_netlink link_ready link_cancel_setup link_auto_stop link_mid_frame service_netlink service_link_setup update_link_auto
--- @models rust/crates/dingbat-desktop/src/main.rs: main
--- @models rust/crates/dingbat-desktop/src/link_cable.rs: init_link_cable auto_start auto_stop start_host start_join auto_listen cancel_setup begin_handshake poll_handshake connect_state start_connect service_setup update_auto teardown parse_host_port start_cli
--- @models rust/crates/dingbat-core/src/gba/netlink.rs: step_frame_net_link poll_socket begin_net_link poll_hello abandon new_net_link close
--- @models rust/crates/dingbat-core/src/gba/netcore.rs: try_advance handle_msg master_complete new_net_core
+-- @models rust/crates/dingbat-desktop/src/app_fault.rs: caught guard_core core_fault
+-- @models rust/crates/dingbat-desktop/src/app_netlink.rs: render_link_window render_netlink_linked render_link_local render_link_network teardown_netlink linked_now establish_netlink link_ready link_cancel_setup link_auto_stop link_mid_frame service_netlink service_link_setup update_link_auto
+-- @models rust/crates/dingbat-desktop/src/main.rs: main new on_load
+-- @models rust/crates/dingbat-desktop/src/link_cable.rs: init_link_cable close_server close_conn drop_pending cancel_setup begin_connecting auto_start auto_stop start_host start_join auto_listen begin_handshake poll_handshake connect_state connect_timeout start_connect service_setup update_auto teardown parse_host_port start_cli
+-- @models rust/crates/dingbat-core/src/gba/netlink.rs: poll_socket advance step_frame_for set_paused_net_link idle_net_link begin_net_link poll_hello abandon close shutdown
+-- @models rust/crates/dingbat-core/src/gba/netcore.rs: try_advance handle_msg handle_hello finish_unanswered master_complete remote_sio_driver_detached set_paused mid_frame new_net_core
 
 /-
-# The desktop network link cable (src/dingbat.nim @ a2e038f82)
+# The desktop network link cable
 
-Written against a2e038f82. Line numbers are `src/dingbat.nim` unless marked.
+Models the desktop app's Link Cable (`rust/crates/dingbat-desktop/src/`) at
+7d69f19a (2026-12-15). Written in 2026-09 against the Nim frontend at
+a2e038f82: `step`, `pstep`, `rstep` and every `bug_*` on them are the record
+of that code. The fixed side (`stepF`, `pstepF`, `rstepF`) followed the fix
+rounds as shipped; this pass checked it against the Rust and brought it in
+line (the tabs, `core_fault`, `service_netlink`, the order inside
+`load_rom`).
 
-**Re-audited at 03f88d6c** (2026-10-05): of the procs modelled here only
-netcore.nim `new_net_core` changed since the last stamp (919-940
-@03f88d6c). It now sets `gba.cpu.wl_cross_events = false` (938), so the
-idle-loop skip stops at every scheduler event while the core is stepped in
-lockstep with the peer (cpu.nim 793); emulation is the same either way, only
-host time differs. It still runs inside `begin_net_link` (netlink.nim
-199-217) with `attach = false`, after `begin_handshake` has refused a nil
-core (link_cable.nim 183-196), so the fixed step (`finishLinkF`, `helloF`)
-is unchanged; the 910 citation in `finishLink` is the a2e038f82 crash site.
+| Rust | what the model takes from it |
+|---|---|
+| main.rs `main` | the CLI, the loop's phases, what runs after the loop |
+| main.rs `new` (App) | the window closed on the Online tab |
+| main.rs `on_load` | the Save States window's Load: `load_state_slot` |
+| app_fault.rs `caught`, `guard_core`, `core_fault` | a core panic closes the game, ends the link with a BYE |
+| app_load.rs `load_rom`, `reset_game` | a new game ends the link or pairing first |
+| app_load.rs `load_state_slot`, `process_pending_state` | refused while linked |
+| app_input.rs `handle_input`, `open_dropped` | Ctrl+R/P/L/Q, rewind key, drop, quit |
+| app_ui.rs `render_imgui` | File > Open/Recent/Quick Load/Exit, Emulation > Reset/Pause/Link Cable... |
+| app_netlink.rs `render_link_window` and its tabs | the drawn tab; Disconnect; Cancel, Host, Join, the address box |
+| app_netlink.rs `update_link_auto` | leaving a tab ends its pairing; auto-pair runs on the Local tab |
+| app_netlink.rs `service_link_setup`, `linked_now` | one poll of the pairing; a link drops rewind |
+| app_netlink.rs `service_netlink`, `link_mid_frame`, `teardown_netlink` | BYE or loss while paused; states wait mid-frame; BYE, then finish a torn frame |
+| app_netlink.rs `establish_netlink` | `--listen` / `--connect`: `start_cli`, window on the Network tab |
+| link_cable.rs | sockets: accept, connect (never waits), HELLO polled, cancel, teardown |
+| gba/netlink.rs `step_frame_for`, `advance` | a parked frame hands back after `LINK_FRAME_BUDGET_MS`; the stall clock |
+| gba/netlink.rs `poll_hello`, `abandon`, `shutdown`, `close` | the handshake; BYE; the 3 s close drain |
+| gba/netcore.rs `handle_msg`, `finish_unanswered`, `remote_sio_driver_detached` | BYE and unplugging complete a parked exchange |
 
-The desktop app is one thread. `main`'s `while app.running` loop (2426) runs
-the same phases in the same order every iteration:
+The desktop app is one thread. `main`'s `while app.running` loop runs the
+same phases in the same order every iteration:
 
-1. emulate (2429-2485): rewind pop, else one frame if `not paused`. A linked
-   GBA frame is `app.netlink.step_frame()` (2460), which **blocks inside
-   netlink.nim** (`pump(1)` loop, netlink.nim 123-150) while the core is
-   parked on the peer, for up to `STALL_TIMEOUT_MS` = 30 s, then raises.
-   A `NetLinkError` or a BYE (`peer_done`) ends in `teardown_netlink` (2462-2467).
-2. `process_pending_state` (2487-2489, 925-940).
-3. `handle_input` (1628-1773): every queued SDL event (keys, drops, quit).
-4. `update_link_auto` (2094-2103), then `service_link_setup` (1986-2032),
-   which may call `finish_link` (1826-1848): a **blocking** HELLO handshake
-   (`new_net_link`, netlink.nim 153-175, up to `HELLO_TIMEOUT_MS` = 30 s).
-5. present + `render_imgui` (1265-1520): menu clicks and the Link Cable
-   window's buttons (`render_link_window` 2054-2092, `render_link_advanced`
-   2034-2052) and the Save States window's `on_load` (2274-2282) run here.
-6. After the loop (2606-2607): `flush_gb_save`, `input_log_close`. Nothing
-   touches `app.netlink` or `app.link_server`.
+1. emulate, under `caught`: rewind pop (only with `netlink` None), else one
+   frame unless paused. A linked GBA frame is
+   `netlink.step_frame_for(LINK_FRAME_BUDGET_MS)`: parked on the peer it
+   hands back after 8 ms with the frame unfinished; an `Err` ends in
+   `teardown_netlink`. Then `service_netlink` (guarded): our pause to the
+   peer, while paused an idle pump, and a BYE read ends the link. The model
+   folds both into one `emu` event.
+2. `process_pending_state` (guarded), skipped while `link_mid_frame`
+   (`pendHeld`).
+3. `handle_input` (guarded): every queued SDL event.
+4. `update_link_auto`, then `service_link_setup` (neither runs the core).
+5. present: `render_imgui`. The Link Cable window draws one tab (`draw`),
+   then menu clicks and the window's buttons run.
+6. After the loop: `link_auto_stop`, `link_cancel_setup`,
+   `teardown_netlink` (BYE), online `quitting`, `flush_saves`.
 
 So the model is a program counter over those phases. User events are only
 accepted where the code receives them (SDL events in phase 3, ImGui clicks in
 phase 5); the network and the other process act only where the code touches a
-socket (phase 1's `step_frame`, phase 4's accept/connect/handshake, phase 5's
-Disconnect), as the parameter of that phase's event.
+socket (phase 1, phase 4, Disconnect), as the parameter of that phase's event.
 
 ## Three parts
 
@@ -55,59 +71,78 @@ Disconnect), as the parameter of that phase's event.
   it can cause at a socket touch is a constructor of `LinkOut` / `SvcOut` /
   `Hs`. This is where properties (a)-(e) live.
 * **Part B, two processes over one socket** (`Pair`, `pstep`): the emulated
-  clocks, the bounded lead, the blocking `step_frame`, pause, quit and BYE.
+  clocks, the bounded lead, a frame parked on the peer, pause, quit and BYE.
 * **Part C, the zero-config auto-pair race** (`Race`, `rstep`): two
-  instances probing 127.0.0.1:47810 and binding it without SO_REUSEADDR.
+  instances probing 127.0.0.1:47810 and binding it.
 
-Each part has the code as it is (`step`, `pstep`, `rstep`), counterexample
-traces (`bug_*`, checked by `decide`), and the code with a proposed minimal
-fix (`stepF`, `pstepF`, `rstepF`) with the broken properties proved for
-every reachable state.
+Each part has the a2e038f82 code (`step`, `pstep`, `rstep`) with its
+counterexample traces, and the code as it is now (`stepF`, `pstepF`,
+`rstepF`) with the broken properties proved for every reachable state.
 
 ## Abstractions (and why they do not affect the properties)
 
-* A core is `gba g` / `gb g`, `g` = which `load_rom` call built it (a fresh
-  `new_gba`/`new_gb` object each time, 707/723), so "the core on screen" and
-  "the core `app.netlink` drives" (`NetLink.gba`, netlink.nim 30) can be
-  compared. The home screen is `none`; nothing on the desktop unloads a game.
-* `load_rom`'s failure exits (file missing, bad zip, 695-701) change nothing
-  and are omitted. Reset (Ctrl+R 1647, menu 1370) is `load_rom(recents[0])`,
-  a fresh core of the same kind: modelled as a load of kind `k`.
-* The accept/connect throttle (`link_attempts`, 2011-2031) only decides
-  *when* an outcome happens: `SvcOut.idle` is a throttled or empty poll;
-  `refused limit ..` says whether the retry limit was reached. Port numbers
-  are not modelled (every listener here is on the one port the peer uses).
-* `step_frame`'s inner protocol (CLOCK/TRANSFER/REPLY, netcore.nim) is the
-  outcome of the phase-1 event: a frame, a BYE read during it (`peer_done`),
-  or a `NetLinkError` (EOF/reset, or the stall timeout), with whether the
-  core was parked at S+D of an exchange (`reply_wait`, netcore.nim 482-503)
-  when it raised. Part B models the clocks behind that outcome.
-* ImGui's skip condition (1272-1285) is abstracted to: a menu item needs the
-  menu bar (`menu`, set by mouse movement in phase 3) or the home screen;
-  a Link Cable button needs the window open. The other `not X` terms only
-  make ImGui render *more* often, so the fixed-model proofs, which allow a
-  click whenever those two hold, cover every real schedule.
-* Pending save, frame advance, turbo/fast-forward inside Part A: they do not
-  touch the link state. Frame advance and fast forward cannot desync the
-  link: `step_frame` is bounded by the peer's clock whatever the pacing
-  (Part B `lead_bounded`, proved for every `ff` setting).
+* A core is `gba g` / `gb g`, `g` = which `load_rom` call built it, so "the
+  core on screen" and "the core `app.netlink` drives" can be compared. The
+  home screen is `none`; only `core_fault` returns to it.
+* `load_rom`'s refusals (file missing, bad zip, the game lock, a core that
+  will not build) come before it touches the link, change nothing here and
+  are omitted. Reset (Ctrl+R, the menu) reloads `cur_path`: a fresh core of
+  the same kind, modelled as a load of kind `k`. A DS game is not modelled
+  (no link; `load_rom` ends the link the same way).
+* The connect and probe pacing (`LINK_PROBE_INTERVAL_MS`,
+  `LINK_JOIN_GIVE_UP_MS`, wall time) only decides *when* an outcome happens:
+  `SvcOut.idle` is a poll with nothing to do; `refused limit ..` says
+  whether the give-up point was reached. Port numbers are not modelled.
+* The linked frame's protocol (CLOCK/TRANSFER/REPLY, netcore.rs) is the
+  outcome of the phase-1 event: nothing new (`frame`), a BYE read
+  (`frameBye`), or a `NetLinkError` (EOF, reset, bad data, the stall
+  timeout), with whether the core was parked at S+D of an exchange
+  (`reply_wait`) when it raised. Part B models the clocks behind that.
+* The tabs: `tab` is `app.link_tab`, the tab the window drew last;
+  `tabShown` is `app.link_tab_shown`, what `update_link_auto` last saw. The
+  window draws any tab (`draw t`): ImGui changes it only after a click in
+  the frame before, or on a SetSelected, and the model allows every
+  sequence. A new tab bar draws its first tab (Online), and
+  `render_link_window` sets `link_tab` to each tab it draws before testing
+  the next tab for the pick, so Online's draw clears the pick before the
+  picked tab is reached. Run headless against the vendored ImGui 1.92.4,
+  the window's loop drew Online on each of the first four frames; with the
+  pick kept apart, ImGui still draws Online first and the picked tab from
+  the second frame.
+* The online link (app_online.rs, online_link.rs) is another machine and is
+  taken as never active. With it active, the Local and Network tabs show
+  only "Off while linked online" and `update_auto` starts nothing.
+* ImGui's skip condition is abstracted to: a menu item needs the menu bar
+  (`menu`, set by mouse movement in phase 3) or the home screen; a Link
+  Cable button needs the window open on its tab. ImGui always draws while
+  the window is open.
+* Pending save, frame advance, turbo and fast forward inside Part A: they do
+  not touch the link state, and the desktop greys all of them out while
+  linked anyway. They cannot desync the link: a frame is bounded by the
+  peer's clock whatever the pacing (Part B `lead_bounded`, proved for every
+  `ff` setting).
 * Freezes (the UI thread blocked on the network) are a ghost `freeze` naming
-  the last blocking wait; they are by-construction facts of the code, recorded
-  so the traces show them.
-* An uncaught Nim exception or a nil dereference ends the process:
-  `pc = crashed`. On disk that loses at most one frame of battery RAM (GBA
-  `handle_saves` writes the .sav every frame, gba.nim 1530; GB flushes once per
-  frame), and all unsaved in-game progress.
+  the last blocking wait. The one left in the Rust is `NetLink::close`'s
+  drain of up to 3 s for the peer's EOF, on every teardown; the model
+  records it on Disconnect only (`wDisconnect slow`).
+* A core panic in a guarded phase (emulate with `service_netlink`, pending
+  states, input) is `fault`: `core_fault` saves the battery, ends any
+  pairing and the link (BYE), and drops the core. That is the `desktop`
+  build profile, which CI and packaging build; other profiles abort. The
+  `unwrap`s in link_cable.rs rest on `setup` naming the socket it holds:
+  the listener for `listening` (proved, `serverOwn`), `conn` for
+  `connecting` and the pending link for `handshake` (read, not modelled).
+  `crashed` is the a2e038f82 code's uncaught exceptions and nil
+  dereferences.
 
 ## Results
 
-Proved for the code as it is: rewind never runs while linked
-(`rewind_gated`); frame advance and fast forward, from the menu, Tab or the
-right trigger, keep the two clocks within one frame of each other
-(`lead_bounded`); two auto-pairing instances never both host and never pair
-as the same unit (`race_inv`).
+The a2e038f82 code, proved: rewind never runs while linked
+(`rewind_gated`); frame advance and fast forward keep the two clocks within
+one frame of each other (`lead_bounded`); two auto-pairing instances never
+both host and never pair as the same unit (`race_inv`).
 
-Refuted (`bug_*`, Part A):
+The a2e038f82 code, refuted (`bug_*`, Part A):
 (a) Reset or a new GBA game while linked leaves the link driving the old,
     hidden core (`bug_reset_while_linked_drives_hidden_core`); a GB game keeps
     a dead link with no way to disconnect (`bug_gb_switch_keeps_dead_link`).
@@ -137,47 +172,46 @@ Part C: after a session the port stays in TIME_WAIT (31 s measured on macOS)
 and nobody can auto-host (`bug_repair_waits_for_time_wait`); the leaked
 listener freezes both probers for 30 s (`bug_leaked_listener_freezes_both`).
 
-The fixes (`stepF`, `pstepF`, `rstepF`), as shipped on the fix branch
-(`frontend/link_cable.nim`, `gba/netlink.nim`, `gba/netcore.nim` and the
-link procs in `dingbat.nim`; `load_rom` and the after-the-loop teardown are
-the GameLifecycle fix), are proved to keep every one of those properties in
-every reachable state: `safeF_reachable` (Part A's
-(a)-(e) plus an honest window, and no crash), `pairF_reachable` (lead kept,
+The Rust (`stepF`, `pstepF`, `rstepF`) keeps every one of those properties
+in every reachable state: `safeF_reachable` (Part A's (a)-(e) plus an honest
+window, and no crash, a core panic included), `pairF_reachable` (lead kept,
 no pause-kill, every end a BYE) with `pairF_responsive` (Quit and Pause work
 while waiting on the peer), `raceF_reachable` (the port is held exactly by
 the listener, nobody frozen or stranded). `regress_partA`,
 `regress_partA_rest`, `regress_peer_pause` and `regress_race` replay the
-traces on the fixes. The waits on the network (`freeze`) are gone from
-`stepF`: the 30 s stall wait (`step_frame_for` hands back to the loop) and,
-in fix round 3, the CLI wait, the HELLO wait and a manual Join's connect to
-a SYN-dropping host (`noNetWaitF_reachable`, `regress_net_waits`). The 3 s
-close drain on Disconnect is recorded, not fixed.
+traces on it. Nothing waits on the network but the 3 s close drain
+(`noNetWaitF_reachable`, `regress_net_waits`).
+
+Refuted for the Rust: `--listen`, `--connect` and `--link-auto` open the
+window asking for the Network or Local tab, but the new tab bar draws the
+Online tab, and the next `update_link_auto` takes that for the player
+leaving the asked-for tab and cancels the Host, the Join or the
+auto-pairing (`bug_cli_link_cancelled_by_first_draw`).
 
 ## Found by reading, not modelled
 
-* The retry throttles count main-loop iterations, not time
-  (`link_attempts mod 10`, 2012; `> 300`, 2029; `LINK_AUTO_CONNECT_TRIES * 10`,
-  2026). The loop sleeps only `delay(1)` when idle (2603-2605), so it turns
-  over roughly once a millisecond: ~100 connects/s rather than "~6/sec", and a
-  manual Join gives up after ~0.3 s rather than "~5 s".
-* A malformed frame after the handshake raises `LinkProtoError` from
-  `feed` (netlink.nim 111), which is not a `NetLinkError`: step_frame's caller
-  (2462) does not catch it and the process dies. Anyone who can reach a
-  hosting port and send a valid HELLO can do it.
-* `app.link_client` (450) is never assigned; `link_cancel_setup`'s
-  lsConnecting branch closes nothing.
-* (@03f88d6c) `new_net_core` turns the core's `wl_cross_events` off when a
-  handshake begins (netcore.nim 938) and nothing turns it back on: after a
-  link ends, or a handshake fails or is cancelled, the same core keeps the
-  narrower idle-loop skip until a game is loaded again. Emulation is
-  identical (5284f983 checked byte-identical frames, state and audio); the
-  cost is host time only (that commit's -3.5 % FireRed instructions given
-  back). Not a state-machine property, so not modelled.
+* `new_net_core` turns the core's `wl_cross_events` off when a handshake
+  begins and nothing turns it back on: after a link ends, or a handshake
+  fails or is cancelled, the same core keeps the narrower idle-loop skip
+  until a game is loaded again. Emulation is identical; the cost is host
+  time only.
+* `teardown_netlink` finishes a torn frame with `run_until_frame`. Reached
+  from `render_imgui` (Disconnect, File > Open or Recent, Emulation > Reset
+  through `load_rom`) or after the loop, that frame runs outside `caught`:
+  a core panic there ends the app instead of closing the game.
+* The Save States window's Save (`on_save`, in `render_imgui`) is not held
+  back by `link_mid_frame` as `process_pending_state` is: it can write a
+  state of a linked core parked inside a frame, possibly at S+D of an
+  exchange. Not checked whether such a state loads cleanly.
+* The Local tab shows nothing of a handshake in progress: `auto` is off
+  once a peer answers, so for that moment (up to the 30 s HELLO deadline)
+  it reads "Open this tab in another dingbat window to link the two.".
 -/
 namespace DesktopState.NetLink
 
 set_option linter.unusedVariables false
 set_option linter.unusedSimpArgs false
+set_option maxRecDepth 8000
 
 /-! ## Part A: one process -/
 
@@ -196,57 +230,68 @@ def Core.isGba : Core → Bool
   | .gba _ => true
   | _ => false
 
-/-- `app.link_setup` (391-394). `handshake` is the fix's (round 3)
-    `lsHandshake`: connected, the peer's HELLO polled once per iteration. -/
+/-- `app.link.setup` (`LinkSetup`). `handshake` is `lsHandshake`: connected,
+    the peer's HELLO polled once per iteration (not in a2e038f82). -/
 inductive Setup where
   | none | listening | connecting | handshake
   deriving DecidableEq, Repr
 
-/-- Where `main` is: before the loop (`boot`, 2285-2311), the loop's phases,
-    after it (`exited`), or dead (`crashed`). -/
+/-- Where `main` is: before the loop (`boot`), the loop's phases, after it
+    (`exited`), or dead (`crashed`, the a2e038f82 code only). `draw` is the
+    start of `render_imgui`, before any click: the Link Cable window picks
+    its tab. -/
 inductive Phase where
-  | boot | emu | pend | input | svc | ui | exited | crashed
+  | boot | emu | pend | input | svc | draw | ui | exited | crashed
   deriving DecidableEq, Repr
 
-/-- `app.link_status` (453), by which sentence it holds. `ended` is new in
-    the fix ("Link ended: ..."). -/
+/-- `app.link.status`, by which sentence it holds. `ended` is "Link ended:
+    ..."; `cliBad` is "--connect wants HOST:PORT". -/
 inductive Status where
-  | empty | linked | hsFailed | reachFail | acceptFail | hostFail | ended
+  | empty | linked | hsFailed | reachFail | acceptFail | hostFail | ended | cliBad
   deriving DecidableEq, Repr
 
-/-- `app.link_host_buf` (452): the default "127.0.0.1" (2283) or anything typed. -/
+/-- `app.link.host_buf`: the default "127.0.0.1" or anything typed. -/
 inductive Host where
   | localhost | other
   deriving DecidableEq, Repr
 
+/-- `LinkTab`: Online, This computer (`ltLocal`), Over the network. -/
+inductive Tab where
+  | online | computer | network
+  deriving DecidableEq, Repr
+
 /-- Ghost: the last time the UI thread blocked on the network (no events, no
-    redraw, the OS "not responding" cursor). -/
+    redraw, the OS "not responding" cursor). All but `closeDrain` are the
+    a2e038f82 code's. -/
 inductive Freeze where
   | none
-  | cliWait      -- establish_netlink: selectRead up to 120 s / 40 connects, before the loop (1865-1892)
-  | helloWait    -- new_net_link's handshake loop, up to 30 s (netlink.nim 163-170)
-  | connectHang  -- a blocking connect() to a host that drops SYNs (2016): ~75 s on macOS
-  | stallWait    -- step_frame parked on the peer, up to 30 s (netlink.nim 138-146)
-  | closeDrain   -- NetLink.close waits up to 3 s for the peer's EOF (netlink.nim 177-197)
+  | cliWait      -- --listen / --connect waited before the loop, up to 120 s
+  | helloWait    -- the HELLO handshake waited, up to 30 s
+  | connectHang  -- a blocking connect() to a host that drops SYNs: ~75 s on macOS
+  | stallWait    -- a linked frame parked on the peer, up to 30 s
+  | closeDrain   -- `NetLink::close` waits up to 3 s for the peer's EOF
   deriving DecidableEq, Repr
 
 structure St where
   pc        : Phase := .boot
   core      : Core := .none        -- app.emu_kind + app.gba_emu / app.gb_emu
   gen       : Nat := 0             -- ghost: load_rom calls so far (names the next core)
-  nl        : Option Nat := none   -- app.netlink (440); some g = NetLink.gba is core g
-  setup     : Setup := .none       -- app.link_setup (445)
-  auto      : Bool := false        -- app.link_auto (448)
-  win       : Bool := false        -- app.link_window (443)
-  winPrev   : Bool := false        -- app.link_window_prev (444)
-  server    : Bool := false        -- app.link_server (449) is an open listening socket
-  host      : Host := .localhost   -- app.link_host_buf (452)
-  status    : Status := .empty     -- app.link_status (453)
+  nl        : Option Nat := none   -- app.netlink; some g = the link drives core g
+  setup     : Setup := .none       -- app.link.setup
+  auto      : Bool := false        -- app.link.auto
+  win       : Bool := false        -- app.link_window
+  winPrev   : Bool := false        -- app.link.window_prev (the window showed the Local tab
+                                   -- when update_auto last ran)
+  server    : Bool := false        -- app.link.server is an open listening socket
+  host      : Host := .localhost   -- app.link.host_buf
+  status    : Status := .empty     -- app.link.status
   paused    : Bool := false        -- app.paused
   pendLoad  : Bool := false        -- app.pending_load
   rewinding : Bool := false        -- app.rewinding
   running   : Bool := true         -- app.running
-  menu      : Bool := false        -- show_menu_bar() (1215): the mouse moved recently
+  menu      : Bool := false        -- show_menu_bar(): the mouse moved recently
+  tab       : Tab := .online       -- app.link_tab
+  tabShown  : Tab := .online       -- app.link_tab_shown
   -- ghosts
   desync    : Bool := false        -- the linked core's state was replaced outside the link protocol
   stuck     : Option Nat := none   -- core g's SIOCNT busy was left set by a teardown mid-exchange
@@ -254,83 +299,88 @@ structure St where
   freeze    : Freeze := .none
   deriving DecidableEq, Repr
 
-/-- The HELLO handshake's outcome (finish_link -> new_net_link). -/
+/-- The HELLO handshake's outcome. -/
 inductive Hs where
   | ok        -- the peer's HELLO arrived and was accepted
   | rejected  -- refused (version/system/unit), a BYE, or the peer hung up
-  | timeout   -- no HELLO within HELLO_TIMEOUT_MS
-  | romGone   -- readFile(current_rom_path()) raises IOError (1833): the ROM file moved
+  | timeout   -- no HELLO yet (a2e038f82: none within the 30 s it waited)
+  | romGone   -- the ROM file can't be read: it moved since it was loaded
   deriving DecidableEq, Repr
 
-/-- Outcome of `app.netlink.step_frame()` (2460), when a linked frame runs. -/
+/-- What phase 1 reads from a link. -/
 inductive LinkOut where
-  | frame                                   -- naFrame, no BYE read
-  | frameBye                                -- a BYE arrived during the frame: peer_done (2465)
-  | lost (parked : Bool) (stalled : Bool)   -- NetLinkError (2462): EOF/reset, or (stalled) the 30 s
-                                            -- stall timeout; parked = reply_wait when it raised
+  | frame                                   -- nothing new: a frame, or a pump with nothing in it
+  | frameBye                                -- a BYE arrived: `peer_done`
+  | lost (parked : Bool) (stalled : Bool)   -- NetLinkError: EOF/reset/bad data, or (stalled) the
+                                            -- 30 s stall timeout; parked = reply_wait when it raised
   deriving DecidableEq, Repr
 
-/-- Outcome of one `service_link_setup` poll (1986-2032). -/
+/-- Outcome of one poll of the pairing (`service_link_setup`). -/
 inductive SvcOut where
-  | idle                                             -- throttled, or nothing to accept
-  | accept (h : Hs)                                  -- select readable, accept ok, handshake h
-  | acceptErr                                        -- select readable, accept raised OSError
+  | idle                                             -- nothing to accept, or no attempt due
+  | accept (h : Hs)                                  -- accept ok, handshake h
+  | acceptErr                                        -- accept failed
   | connect (h : Hs)                                 -- connect ok, handshake h
   | refused (limit : Bool) (bindOk : Bool) (hung : Bool)
-      -- connect raised; limit = the retry threshold was reached (2026 / 2029);
-      -- bindOk = link_auto_listen's bind succeeded; hung = the connect blocked first
+      -- the connect failed; limit = the give-up point was reached (auto: the
+      -- third refused probe; Join: 5 s); bindOk = the auto listener's bind
+      -- succeeded; hung = the attempt went unanswered
   | hello (h : Hs)
-      -- the fix's lsHandshake poll (round 3): the peer's HELLO arrived (ok), a
-      -- refusal or hang-up (rejected), or its wall-clock deadline passed (timeout)
+      -- lsHandshake's poll: the peer's HELLO arrived (ok), a refusal or
+      -- hang-up (rejected), or its 30 s deadline passed (timeout)
   deriving DecidableEq, Repr
 
-/-- What `main` does before the loop (2285-2311). -/
+/-- What `main` does before the loop. -/
 inductive Boot where
   | none
   | rom (k : Kind)
   | link (k : Kind) (peer : Bool) (h : Hs)   -- --listen PORT / --connect HOST:PORT
   | auto (k : Kind)                          -- --link-auto
-  | badPort                                  -- --connect HOST:x (parseInt, 1881)
+  | badPort                                  -- --connect HOST:x
   | cli (k : Kind) (listen : Bool)           -- --listen PORT (listen) / --connect HOST:PORT, with
-                                             -- nobody there yet: the code as it is waits it out
+                                             -- nobody there yet
   deriving DecidableEq, Repr
 
 inductive Ev where
   | boot (b : Boot)
   -- phase 1
   | emu (o : LinkOut)
-  | emuSkip                     -- no frame due (pacing gate) or paused
+  | emuSkip                     -- no frame due, or paused, and nothing read
   -- phase 2
-  | pend (ok : Bool)            -- ok = load_state_slot(0) succeeds
+  | pend (ok : Bool)            -- ok = load_state_slot(0) would load
+  | pendHeld                    -- linked and parked mid-frame: states wait
+  -- phases 1-3: a core panic
+  | fault
   -- phase 3: SDL events (handle_input)
-  | keyPause                    -- Ctrl+P (1649)
-  | keyQuickLoad                -- Ctrl+L (1657)
-  | keyRewind (down : Bool)     -- ` (1674)
-  | keyReset (k : Kind)         -- Ctrl+R (1647)
-  | drop (k : Kind)             -- DropFile (1761)
-  | quit                        -- QuitEvent (1769), Ctrl+Q (1665)
-  | mouse (active : Bool)       -- MouseMotion / idle: the menu bar shows or hides
+  | keyPause                    -- Ctrl+P
+  | keyQuickLoad                -- Ctrl+L
+  | keyRewind (down : Bool)     -- the rewind key
+  | keyReset (k : Kind)         -- Ctrl+R
+  | drop (k : Kind)             -- a ROM dropped on the window
+  | quit                        -- window close, Ctrl+Q
+  | mouse (active : Bool)       -- mouse motion / idle: the menu bar shows or hides
   | endInput
   -- phase 4
   | svc (o : SvcOut)
-  -- phase 5: ImGui clicks (render_imgui)
-  | mOpen (k : Kind)            -- File > Open ROM / Recent (1295-1299, 1473)
-  | mReset (k : Kind)           -- Emulation > Reset (1328, 1370)
-  | mQuickLoad                  -- File > Quick Load (1311)
-  | mSlotLoad (ok : Bool)       -- Save States window > Load (on_load, 2274)
-  | mPause                      -- Emulation > Pause (1330)
-  | mLinkMenu                   -- Emulation > Link Cable... (1377)
-  | mQuit                       -- File > Exit (1322)
-  | wClose                      -- the Link Cable window's close box (2060)
-  | wDisconnect (slow : Bool)   -- Disconnect (2066); slow = the peer is not reading
-  | wCancel                     -- Cancel (2080, 2084)
-  | wHost (bindOk : Bool)       -- Advanced > Host game (2042)
-  | wJoin                       -- Advanced > Join game (2051)
-  | wEditHost (h : Host)        -- Advanced > the address box (2047)
+  -- phase 5: the tab drawn, then ImGui clicks (render_imgui)
+  | draw (t : Tab)
+  | mOpen (k : Kind)            -- File > Open ROM / Recent
+  | mReset (k : Kind)           -- Emulation > Reset
+  | mQuickLoad                  -- File > Quick Load
+  | mSlotLoad (ok : Bool)       -- Save States window > Load
+  | mPause                      -- Emulation > Pause
+  | mLinkMenu                   -- Emulation > Link Cable...
+  | mQuit                       -- File > Exit
+  | wClose                      -- the Link Cable window's close box
+  | wDisconnect (slow : Bool)   -- Disconnect; slow = the peer is not reading
+  | wCancel                     -- Cancel
+  | wHost (bindOk : Bool)       -- Host game
+  | wJoin                       -- Join game
+  | wEditHost (h : Host)        -- the address box
   | endUi
   deriving DecidableEq, Repr
 
-def ready (s : St) : Bool := s.core.isGba   -- link_ready (1909)
+def ready (s : St) : Bool := s.core.isGba   -- link_ready
 
 def menuOk (s : St) : Bool := s.menu || s.core == .none
 
@@ -338,49 +388,50 @@ def Kind.mk : Kind → Nat → Core
   | .gba, g => .gba g
   | .gb, g => .gb g
 
-/-- The GBA a `NetLink` built on this core would drive (`NetLink.gba`). -/
+/-- The GBA a `NetLink` built on this core would drive. -/
 def linkOf : Core → Option Nat
   | .gba g => some g
   | _ => none
 
 -- The helpers below are written field by field (each field an `if`), which is
--- the same function as the Nim's branch-by-branch shape and keeps the proofs
+-- the same function as the code's branch-by-branch shape and keeps the proofs
 -- about single fields small. The `decide` traces pin the behaviour.
 
-/-- `load_rom` (694-767): a fresh core; rewind, pause and pending states
-    reset. Nothing link-related. -/
+/-- `load_rom`'s core swap: a fresh core; rewind, pause and pending states
+    reset. In a2e038f82 nothing link-related. -/
 def loadRom (s : St) (k : Kind) : St :=
   { s with core := k.mk s.gen, gen := s.gen + 1, rewinding := false, paused := false,
            pendLoad := false }
 
-/-- `teardown_netlink` (1806-1818): BYE, close, nil; `link_status` untouched. -/
+/-- a2e038f82 `teardown_netlink`: BYE, close, nil; the status untouched. -/
 def teardown (s : St) : St := { s with nl := none }
 
-/-- `link_cancel_setup` (1912-1922): closes `link_server` only from lsListening. -/
+/-- `cancel_setup` (a2e038f82: closed the listener only from listening, the
+    same here as the listener exists only then). -/
 def cancelSetup (s : St) : St :=
   { s with server := (if s.setup = .listening then false else s.server), setup := .none }
 
-/-- `link_auto_stop` (1937-1940): `if link_auto: link_cancel_setup(); link_auto = false`. -/
+/-- `auto_stop`: under auto, `cancel_setup`; auto off. -/
 def autoStop (s : St) : St :=
   { s with server := (if s.auto = true ∧ s.setup = .listening then false else s.server),
            setup := (if s.auto = true then .none else s.setup), auto := false }
 
-/-- `link_auto_start`'s guard (1927). -/
+/-- `auto_start`'s guard. -/
 def startsAuto (s : St) : Prop :=
   s.core.isGba = true ∧ s.nl = none ∧ s.auto = false ∧ s.setup = .none
 
 instance (s : St) : Decidable (startsAuto s) := by unfold startsAuto; infer_instance
 
-/-- `link_auto_start` (1924-1935). `link_host_buf` is NOT reset: the probe in
-    service_link_setup (2013) connects to whatever it holds. -/
+/-- `auto_start`. In a2e038f82 `host_buf` was not reset and the probe
+    connected to whatever it held. -/
 def autoStart (s : St) : St :=
   { s with auto := (if startsAuto s then true else s.auto),
            setup := (if startsAuto s then .connecting else s.setup),
            status := (if startsAuto s then .empty else s.status) }
 
-/-- `update_link_auto` (2094-2103): edge-triggered on the window. The open
-    edge starts auto-pairing when nothing is in progress (2099); the close
-    edge runs `link_auto_stop` (2102), which only acts under auto. -/
+/-- a2e038f82 `update_link_auto`: edge-triggered on the window. The open
+    edge started auto-pairing when nothing was in progress; the close edge
+    stopped only auto. -/
 def opens (s : St) : Prop := s.win = true ∧ s.winPrev = false ∧ startsAuto s
 def closes (s : St) : Prop := s.win = false ∧ s.winPrev = true ∧ s.auto = true
 
@@ -399,13 +450,12 @@ def linkedHere (s : St) : Prop := s.nl.isSome = true ∧ linkOf s.core = s.nl
 
 instance (s : St) : Decidable (linkedHere s) := by unfold linkedHere; infer_instance
 
-/-- `load_state_slot` (844-853) succeeded on the loaded core. -/
+/-- A state load succeeded on the loaded core. -/
 def loadState (s : St) : St := { s with desync := (if linkedHere s then true else s.desync) }
 
-/-- `finish_link` (1826-1848). `readFile(current_rom_path())` (1833) runs
-    first: IOError if the file is gone. Then `new_net_link(app.gba_emu, ...)`:
-    with a GB core `app.gba_emu` is nil and `new_net_core` dereferences it
-    (`gba.set_sio_driver`, netcore.nim 910). Only `NetLinkError` is caught. -/
+/-- a2e038f82 `finish_link`: read the ROM file first (an IOError escaped if
+    it was gone), then a blocking handshake on `app.gba_emu`, which was nil
+    for a GB core (a nil dereference). Only `NetLinkError` was caught. -/
 def finishLink (s : St) (h : Hs) : St :=
   { s with pc := (if s.core.isGba = false ∨ h = .romGone then .crashed else s.pc),
            nl := (if s.core.isGba = true ∧ h = .ok then linkOf s.core else s.nl),
@@ -416,9 +466,8 @@ def finishLink (s : St) (h : Hs) : St :=
            auto := (if s.core.isGba = true ∧ h = .ok then false else s.auto),
            freeze := (if s.core.isGba = true ∧ h = .timeout then .helloWait else s.freeze) }
 
-/-- `service_link_setup`'s connect failure (2019-2031); under auto, after the
-    probe limit, `link_auto_listen` (1967-1984), whose bind fails while our
-    own listener holds the port. -/
+/-- A connect failure; under auto, at the limit, the auto listener's bind,
+    which (a2e038f82) failed while our own listener held the port. -/
 def refusedStep (s : St) (limit bindOk hung : Bool) : St :=
   { s with freeze := (if hung = true ∧ s.host = .other then .connectHang else s.freeze),
            server := (if s.auto = true ∧ limit = true ∧ bindOk = true ∧ s.server = false then true
@@ -427,22 +476,21 @@ def refusedStep (s : St) (limit bindOk hung : Bool) : St :=
                      else if s.auto = false ∧ limit = true then .none else s.setup),
            status := (if s.auto = false ∧ limit = true then .reachFail else s.status) }
 
-/-- `service_link_setup` (1986-2032). Nothing re-checks `link_ready()`. -/
+/-- a2e038f82 `service_link_setup`. Nothing re-checked `link_ready()`. -/
 def serviceSetup (s : St) (o : SvcOut) : St :=
   match s.setup, o with
-  | .listening, .accept h => finishLink { s with server := false, setup := .none } h   -- 1995-2007
-  | .listening, .acceptErr =>                                                          -- 1997-2005
-      -- link_server is not closed on either branch
+  | .listening, .accept h => finishLink { s with server := false, setup := .none } h
+  | .listening, .acceptErr =>
+      -- the listener was not closed on either branch
       { s with setup := (if s.auto = true then .connecting else .none),
                status := (if s.auto = true then s.status else .acceptFail) }
-  | .connecting, .connect h => finishLink { s with setup := .none } h                  -- 2015-2018
-  | .connecting, .refused limit bindOk hung => refusedStep s limit bindOk hung         -- 2019-2031
+  | .connecting, .connect h => finishLink { s with setup := .none } h
+  | .connecting, .refused limit bindOk hung => refusedStep s limit bindOk hung
   | _, _ => s
 
-/-- Phase 1 runs `app.netlink.step_frame()` (2455-2467): not paused, a GBA
-    loaded, and linked (the rewind branch, 2432, needs `netlink == nil`).
-    It drives `NetLink.gba`, whichever core that is. A GB core never steps
-    `app.netlink` (2474 is `run_until_frame`). -/
+/-- a2e038f82: phase 1 stepped the link only when not paused, a GBA loaded
+    and linked. It drove the link's core, whichever that was; a GB core never
+    stepped the link. -/
 def linkActive (s : St) : Prop := s.paused = false ∧ s.core.isGba = true ∧ s.nl.isSome = true
 
 instance (s : St) : Decidable (linkActive s) := by unfold linkActive; infer_instance
@@ -451,43 +499,43 @@ def emuStep (s : St) (o : LinkOut) : St :=
   if linkActive s then
     match o with
     | .frame => s
-    | .frameBye => teardown s                                     -- 2465-2467
-    | .lost parked stalled =>                                     -- 2462-2464
+    | .frameBye => teardown s
+    | .lost parked stalled =>
         { s with nl := none,
                  stuck := (if parked = true ∧ linkedHere s then s.nl else s.stuck),
                  freeze := (if stalled = true then .stallWait else s.freeze) }
   else s
 
-/-- Phase 2: `process_pending_state` (925-940). -/
+/-- a2e038f82 `process_pending_state`. -/
 def pendStep (s : St) (ok : Bool) : St :=
   { s with pendLoad := (if s.pendLoad = true ∧ s.core ≠ .none then false else s.pendLoad),
            desync := (if s.pendLoad = true ∧ s.core ≠ .none ∧ ok = true ∧ linkedHere s then true
                       else s.desync) }
 
-/-- `link_start_host` after the caller's cancel (1942-1957). -/
+/-- `start_host` after the caller's cancel. -/
 def hostStart (s : St) (ok : Bool) : St :=
   { s with server := (if ok = true then true else s.server),
            setup := (if ok = true then .listening else s.setup),
            status := (if ok = true then .empty else .hostFail) }
 
 def toEmu (t : St) : St := { t with pc := (if t.pc = .crashed then .crashed else .emu) }
-def toUi (t : St) : St := { t with pc := (if t.pc = .crashed then .crashed else .ui) }
+def toDraw (t : St) : St := { t with pc := (if t.pc = .crashed then .crashed else .draw) }
 
-/-- `main`'s start (2285-2311) and `establish_netlink` (1850-1907). -/
+/-- a2e038f82 `main`'s start and `establish_netlink`. -/
 def bootStep (s : St) : Boot → St
   | .none => { s with pc := .emu }
   | .rom k => { loadRom s k with pc := .emu }
-  | .link .gb _ _ => { loadRom s .gb with pc := .emu }             -- 1855: "needs a GBA ROM"
+  | .link .gb _ _ => { loadRom s .gb with pc := .emu }             -- "needs a GBA ROM"
   | .link .gba peer h =>
-      -- the window exists but no events are pumped (1865-1892)
+      -- the window exists but no events are pumped
       if peer = true then toEmu (finishLink { loadRom s .gba with freeze := .cliWait } h)
       else { loadRom s .gba with freeze := .cliWait, pc := .emu }  -- 120 s / 40 tries: single-player
-  | .auto k => { loadRom s k with win := (k.mk s.gen).isGba, pc := .emu }   -- 2301-2307
-  | .badPort => { s with pc := .crashed }               -- ValueError escapes `except OSError` (1898)
+  | .auto k => { loadRom s k with win := (k.mk s.gen).isGba, pc := .emu }
+  | .badPort => { s with pc := .crashed }               -- parseInt's ValueError escaped
   | .cli .gb _ => { loadRom s .gb with pc := .emu }
   | .cli .gba _ => { loadRom s .gba with freeze := .cliWait, pc := .emu }   -- 120 s / 40 tries
 
-/-- Phase 5 clicks. -/
+/-- a2e038f82 phase 5 clicks. -/
 def uiStep (s : St) : Ev → St
   | .mOpen k => if menuOk s = true then loadRom s k else s
   | .mReset k => if menuOk s = true then loadRom s k else s
@@ -495,7 +543,7 @@ def uiStep (s : St) : Ev → St
       if menuOk s = true ∧ s.core ≠ .none then { s with pendLoad := true } else s
   | .mSlotLoad ok => if s.core ≠ .none ∧ ok = true then loadState s else s          -- no link gate
   | .mPause => if menuOk s = true then { s with paused := !s.paused } else s
-  | .mLinkMenu =>                                                                  -- greyed out unless GBA (1378)
+  | .mLinkMenu =>                                                                  -- GBA only
       if menuOk s = true ∧ s.core.isGba = true then { s with win := !s.win } else s
   | .mQuit => if menuOk s = true then { s with running := false } else s
   | .wClose => if s.win = true then { s with win := false } else s
@@ -518,11 +566,13 @@ def uiStep (s : St) : Ev → St
   | .wEditHost h =>
       if s.win = true ∧ s.nl = none ∧ ready s = true then { s with host := h } else s
   | .endUi =>
-      -- `while app.running` (2426); after the loop only flush_gb_save/input_log_close (2606)
+      -- after the loop nothing touched the link
       if s.running = true then { s with pc := .emu }
       else { s with pc := .exited, byeOwed := s.nl.isSome }
   | _ => s
 
+/-- The a2e038f82 code. It had no tabs (`draw` only moves on) and no
+    `pendHeld`; a core panic (`fault`) is not modelled for it. -/
 def step (s : St) (e : Ev) : St :=
   match e with
   | .boot b => if s.pc = .boot then bootStep s b else s
@@ -530,9 +580,9 @@ def step (s : St) (e : Ev) : St :=
   | .emuSkip => if s.pc = .emu then { s with pc := .pend } else s
   | .pend ok => if s.pc = .pend then { pendStep s ok with pc := .input } else s
   | .keyPause => if s.pc = .input then { s with paused := !s.paused } else s
-  | .keyQuickLoad =>                                                  -- 1659: gated when pressed
+  | .keyQuickLoad =>                                                  -- gated when pressed
       if s.pc = .input ∧ s.core ≠ .none ∧ s.nl = none then { s with pendLoad := true } else s
-  | .keyRewind d =>                                                   -- 1676-1677
+  | .keyRewind d =>
       if s.pc = .input then
         { s with rewinding := (if d = true ∧ s.core ≠ .none ∧ s.nl = none then true else false) }
       else s
@@ -541,7 +591,8 @@ def step (s : St) (e : Ev) : St :=
   | .quit => if s.pc = .input then { s with running := false } else s
   | .mouse b => if s.pc = .input then { s with menu := b } else s
   | .endInput => if s.pc = .input then { s with pc := .svc } else s
-  | .svc o => if s.pc = .svc then toUi (serviceSetup (updateAuto s) o) else s
+  | .svc o => if s.pc = .svc then toDraw (serviceSetup (updateAuto s) o) else s
+  | .draw _ => if s.pc = .draw then { s with pc := .ui } else s
   | e => if s.pc = .ui then uiStep s e else s
 
 def run (s : St) (es : List Ev) : St := es.foldl step s
@@ -552,9 +603,11 @@ inductive Reachable : St → Prop where
   | init : Reachable init
   | step {s} (e : Ev) : Reachable s → Reachable (step s e)
 
-/-- One main-loop iteration: phase 1, phase 2, SDL events, phase 4, clicks. -/
-def it (emu : Ev) (pendOk : Bool) (inp : List Ev) (o : SvcOut) (ui : List Ev) : List Ev :=
-  [emu, .pend pendOk] ++ inp ++ [.endInput, .svc o] ++ ui ++ [.endUi]
+/-- One main-loop iteration: phase 1, phase 2, SDL events, phase 4, the tab
+    drawn, clicks. -/
+def it (emu : Ev) (pendOk : Bool) (inp : List Ev) (o : SvcOut) (ui : List Ev)
+    (t : Tab := .computer) : List Ev :=
+  [emu, .pend pendOk] ++ inp ++ [.endInput, .svc o, .draw t] ++ ui ++ [.endUi]
 
 /-- A GBA game; the user opens Emulation > Link Cable...; next iteration the
     auto-pair probe of 127.0.0.1:47810 finds the other instance hosting. -/
@@ -573,17 +626,17 @@ def hiddenLink (s : St) : Bool :=
   | some n => s.core != .gba n
   | none => false
 
-/-! ### Proved for the code as it is -/
+/-! ### Proved for the a2e038f82 code -/
 
 /-- Never rewinding while linked. -/
 def RG (s : St) : Prop := s.nl.isSome = true → s.rewinding = false
 
-/-- Rewind is gated correctly (1676, 2432, 2476, 1837): it never runs while linked. -/
+/-- Rewind is gated correctly: it never runs while linked. -/
 theorem rewind_gated_step {s : St} (h : RG s) (e : Ev) : RG (step s e) := by
   unfold RG at *
   cases e <;> simp only [step, uiStep, bootStep, serviceSetup, emuStep] <;> (repeat' split) <;>
     simp_all [loadRom, teardown, cancelSetup, autoStop, autoStart, updateAuto, loadState,
-      finishLink, refusedStep, pendStep, hostStart, toEmu, toUi] <;>
+      finishLink, refusedStep, pendStep, hostStart, toEmu, toDraw] <;>
     (repeat' split) <;> simp_all
 
 theorem rewind_gated {s : St} (h : Reachable s) : RG s := by
@@ -599,33 +652,32 @@ theorem ok_gba_switch_while_hosting_links_new_game :
       it .emuSkip false [.drop .gba] (.accept .ok) [])
     s.nl = some 1 ∧ s.core = .gba 1 := by decide
 
-/-! ### Counterexamples -/
+/-! ### Counterexamples (a2e038f82) -/
 
 /-- (a) Ctrl+R while linked: `load_rom` builds core 1, `app.netlink` still
-    drives core 0. Core 1 never runs (2455 takes the linked branch), so the
-    screen freezes on its first frame; keys go to core 1; core 0 keeps
-    playing, linked to the peer, and queues ITS audio on the shared SDL
-    device (apu.nim 134-139 reopens device 1), which also paces 2455. -/
+    drives core 0. Core 1 never runs (phase 1 takes the linked branch), so
+    the screen freezes on its first frame; keys go to core 1; core 0 keeps
+    playing, linked to the peer, and queues its audio on the shared audio
+    device, which also paces phase 1. -/
 theorem bug_reset_while_linked_drives_hidden_core :
     let s := run init (tLinked ++ it (.emu .frame) false [.keyReset .gba] .idle [] ++
                         it (.emu .frame) false [] .idle [])
     hiddenLink s = true ∧ s.nl = some 0 ∧ s.core = .gba 1 := by decide
 
 /-- (a) Dropping a GB game while linked: the GB core runs, `app.netlink`
-    stays set forever (never stepped: 2453 is the ekGBA branch), no BYE is
-    sent, the peer stalls 30 s. Ctrl+L and rewind stay disabled in the GB
-    game, and Emulation > Link Cable... is greyed out for GB (1378), so once
-    the window is closed there is no Disconnect. -/
+    stays set forever (never stepped), no BYE is sent, the peer stalls 30 s.
+    Ctrl+L and rewind stay disabled in the GB game, and Emulation > Link
+    Cable... was greyed out for GB, so once the window is closed there is no
+    Disconnect. -/
 theorem bug_gb_switch_keeps_dead_link :
     let s := run init (tLinked ++ it (.emu .frame) false [.drop .gb] .idle [.wClose] ++
                         it (.emu .frame) false [.keyQuickLoad] .idle [.mLinkMenu])
     s.nl = some 0 ∧ s.core = .gb 1 ∧ s.pendLoad = false ∧ s.win = false := by decide
 
 /-- (b) The Link Cable window is pairing (auto-pair fell back to hosting);
-    the user drops a .gb ROM and leaves the window open (it now says "Load a
-    GBA ROM, then reopen this window"). The listener is still polled; the
-    other instance opens its Link Cable window, its probe is accepted, and
-    `finish_link` hands a nil `app.gba_emu` to `new_net_core`: crash. -/
+    the user drops a .gb ROM and leaves the window open. The listener is
+    still polled; the other instance's probe is accepted, and the handshake
+    runs on a nil GBA core: crash. -/
 theorem bug_gb_switch_during_setup_crashes :
     let s := run init ([.boot (.rom .gba)] ++
       it .emuSkip false [.mouse true] .idle [.mLinkMenu] ++
@@ -633,7 +685,7 @@ theorem bug_gb_switch_during_setup_crashes :
       it .emuSkip false [.drop .gb] (.accept .ok) [])
     s.pc = .crashed := by decide
 
-/-- (b) The same with the window closed: a manual Host keeps listening. -/
+/-- (b) The same with the window closed: a manual Host kept listening. -/
 theorem bug_manual_host_gb_switch_crashes :
     let s := run init ([.boot (.rom .gba)] ++
       it .emuSkip false [.mouse true] .idle [.mLinkMenu] ++
@@ -642,18 +694,18 @@ theorem bug_manual_host_gb_switch_crashes :
       it .emuSkip false [] (.accept .ok) [])
     s.pc = .crashed := by decide
 
-/-- (c) File > Quick Load is not gated on the link (1311); only Ctrl+L is. -/
+/-- (c) File > Quick Load was not gated on the link; only Ctrl+L was. -/
 theorem bug_menu_quick_load_while_linked :
     let s := run init (tLinked ++ it (.emu .frame) false [] .idle [.mQuickLoad] ++
                         [.emu .frame, .pend true])
     s.desync = true := by decide
 
-/-- (c) The Save States window's Load (on_load, 2274) is not gated either. -/
+/-- (c) The Save States window's Load was not gated either. -/
 theorem bug_slot_load_while_linked :
     let s := run init (tLinked ++ it (.emu .frame) false [] .idle [.mSlotLoad true])
     s.desync = true := by decide
 
-/-- (c) Ctrl+L is gated when pressed (1659), not when serviced: pressed in the
+/-- (c) Ctrl+L was gated when pressed, not when serviced: pressed in the
     iteration the link completes, it loads into the linked core next
     iteration. Window: one loop iteration (about 1 ms). -/
 theorem bug_ctrl_l_races_link :
@@ -663,10 +715,10 @@ theorem bug_ctrl_l_races_link :
       [.emu .frame, .pend true])
     s.desync = true := by decide
 
-/-- (d) An accept that raises (1997) leaves `link_server` open on both
-    branches. Under auto-pair the next bind fails on our own listener, and
-    the next probe connects to it: nobody accepts, so the handshake blocks
-    the UI 30 s, fails, and auto-pair is stranded (see below). -/
+/-- (d) An accept that raised left the listener open on both branches.
+    Under auto-pair the next bind fails on our own listener, and the next
+    probe connects to it: nobody accepts, so the handshake blocks the UI
+    30 s, fails, and auto-pair is stranded (see below). -/
 theorem bug_accept_error_leaks_listener :
     let s := run init ([.boot (.rom .gba)] ++
       it .emuSkip false [.mouse true] .idle [.mLinkMenu] ++
@@ -677,9 +729,9 @@ theorem bug_accept_error_leaks_listener :
     s.server = true ∧ s.setup = .none ∧ s.auto = true ∧ s.nl = none ∧
       s.freeze = .helloWait := by decide
 
-/-- A failed handshake under auto-pair leaves `link_auto` set with nothing in
-    progress: the window shows "Waiting to pair..." forever (2072), and the
-    open edge never re-fires. E.g. two builds with different LINKPROTO_VERSION. -/
+/-- A failed handshake under auto-pair left auto set with nothing in
+    progress: the window showed "Waiting to pair..." forever, and the open
+    edge never re-fired. E.g. two builds with different protocol versions. -/
 theorem bug_handshake_fail_strands_auto :
     let s := run init ([.boot (.rom .gba)] ++
       it .emuSkip false [.mouse true] .idle [.mLinkMenu] ++
@@ -687,29 +739,29 @@ theorem bug_handshake_fail_strands_auto :
       it .emuSkip false [] .idle [])
     s.auto = true ∧ s.setup = .none ∧ s.nl = none ∧ s.win = true := by decide
 
-/-- (e) A NetLinkError while parked at S+D (`reply_wait`) tears the link down
-    with the exchange unfinished: the BYE path completes it as a yanked cable
-    (netcore.nim 696-704), the error path does not, and `NullSioDriver` never
-    sees the completion that already fired. SIOCNT stays busy. -/
+/-- (e) A NetLinkError while parked at S+D (`reply_wait`) tore the link down
+    with the exchange unfinished: the BYE path completed it as a yanked
+    cable, the error path did not, and the no-cable driver never saw the
+    completion that already fired. SIOCNT stays busy. -/
 theorem bug_lost_peer_leaves_transfer_busy :
     let s := run init (tLinked ++ it (.emu (.lost true false)) false [] .idle [])
     s.stuck = some 0 ∧ s.core = .gba 0 ∧ s.nl = none := by decide
 
-/-- After a lost link the window still says "Linked as guest (unit 1)" (2089-2091). -/
+/-- After a lost link the window still said "Linked as guest (unit 1)". -/
 theorem bug_link_lost_ui_says_linked :
     let s := run init (tLinked ++ it (.emu (.lost false false)) false [] .idle [])
     s.status = .linked ∧ s.nl = none := by decide
 
 /-- Quit (window close, Ctrl+Q, File > Exit) while linked: the loop ends and
-    nothing sends BYE; the OS closes the socket and the peer takes the error
+    nothing sent BYE; the OS closes the socket and the peer takes the error
     path (Part B). -/
 theorem bug_quit_while_linked_sends_no_bye :
     let s := run init (tLinked ++ it (.emu .frame) false [.quit] .idle [])
     s.pc = .exited ∧ s.byeOwed = true := by decide
 
-/-- Auto-pair probes `link_host_buf`, not 127.0.0.1: after a Join to another
-    address, reopening the window auto-pairs against that address, and a
-    host that drops SYNs blocks connect() (~75 s) with the UI frozen. -/
+/-- Auto-pair probed the Join box, not 127.0.0.1: after a Join to another
+    address, reopening the window auto-paired against that address, and a
+    host that drops SYNs blocked connect() (~75 s) with the UI frozen. -/
 theorem bug_auto_probes_typed_host :
     let s := run init ([.boot (.rom .gba)] ++
       it .emuSkip false [.mouse true] .idle [.mLinkMenu] ++
@@ -718,8 +770,8 @@ theorem bug_auto_probes_typed_host :
       it .emuSkip false [] (.refused false false true) [])
     s.auto = true ∧ s.setup = .connecting ∧ s.host = .other ∧ s.freeze = .connectHang := by decide
 
-/-- A manual Host survives closing the window (only auto stops on close,
-    2101), and a peer later links with the window closed. -/
+/-- A manual Host survived closing the window (only auto stopped on close),
+    and a peer later linked with the window closed. -/
 theorem bug_manual_host_survives_window_close :
     let s := run init ([.boot (.rom .gba)] ++
       it .emuSkip false [.mouse true] .idle [.mLinkMenu] ++
@@ -728,67 +780,73 @@ theorem bug_manual_host_survives_window_close :
       it .emuSkip false [] (.accept .ok) [])
     s.nl = some 0 ∧ s.win = false := by decide
 
-/-- The ROM file moved or deleted after loading: `readFile` in finish_link
-    raises IOError, which `except NetLinkError` does not catch. -/
+/-- The ROM file moved or deleted after loading: reading it for the
+    handshake raised IOError, which only a NetLinkError handler surrounded. -/
 theorem bug_rom_file_gone_crashes :
     let s := run init ([.boot (.rom .gba)] ++
       it .emuSkip false [.mouse true] .idle [.mLinkMenu] ++
       it .emuSkip false [] (.connect .romGone) [])
     s.pc = .crashed := by decide
 
-/-- `--connect host:x`: parseInt's ValueError escapes `except OSError`. -/
+/-- `--connect host:x`: the port's ValueError escaped. -/
 theorem bug_cli_bad_port_crashes : (run init [.boot .badPort]).pc = .crashed := by decide
 
-/-- `--listen` blocks before the loop with the window already open (up to
+/-- `--listen` blocked before the loop with the window already open (up to
     120 s + 30 s): no events, no redraw, Quit ignored. -/
 theorem cli_link_freezes_window :
     (run init [.boot (.link .gba false .ok)]).freeze = .cliWait := by decide
 
-/-! ### The fix, as shipped
+/-! ### The code as it is (Rust, 7d69f19a)
 
-The pairing code moved to `frontend/link_cable.nim` (`LinkCable`); the
-wrappers in `dingbat.nim` keep the old names.
+The fix rounds of 2026-09 and 2026-10, and the tabs that came after, as the
+Rust has them:
 
-1. `load_rom`: `teardown_netlink(); link_auto_stop(); link_cancel_setup()`.
-   A new game, GBA or GB, or a Reset, ends the link and any pairing in
-   progress (the GameLifecycle fix; `loadRomF`).
-2. `load_state_slot`: `if app.netlink != nil: return false`, and
-   `state_reject_sentence` says "can't be loaded while the link cable is
-   connected"; File > Quick Load greys out while linked. The check sits at
-   the consumer, so it also closes Ctrl+L's same-iteration race and covers
-   the Save States window's Load.
-3. `LinkCable.service_setup`: an accept error closes the listener before
-   branching.
-4. `LinkCable.finish_link`: refuses with no GBA core (`gba == nil`),
-   `except CatchableError` (IOError from readFile, OSError from
-   setSockOpt), and `auto = false` on every outcome, so the window shows
-   the error instead of "Waiting to pair...".
-5. `LinkCable.teardown`: `NetLink.shutdown` (BYE, close, the no-cable
-   driver) and "Link ended: <why>". netcore.nim: `RemoteSioDriver.
-   sio_detached` completes a `reply_wait` round as the BYE branch does.
-6. After the loop: `teardown_netlink(); link_auto_stop();
-   link_cancel_setup()`, so the peer gets its BYE (the GameLifecycle fix).
-7. `LinkCable.update_auto`: level-triggered; a closed window hosts and
-   joins nothing.
+1. `load_rom`: "Link ended: another game was loaded." over a pairing in
+   progress, then `link_auto_stop`, `link_cancel_setup`,
+   `teardown_netlink`. A new game, GBA or GB, or a Reset, ends the link and
+   any pairing (`loadRomF`).
+2. `load_state_slot` refuses while linked, so the pending Quick Load and the
+   Save States window's Load do nothing to a linked core; File > Quick Load
+   and Ctrl+L are off while linked. `process_pending_state` waits while the
+   linked core is parked mid-frame (`pendHeld`).
+3. `service_setup`: an accept error closes the listener first.
+4. `begin_handshake`: refuses with no GBA core, reads the ROM file with a
+   `Result`, and sets `auto` false on every outcome, so the window shows the
+   outcome rather than "Waiting to pair...". `service_setup` cancels a
+   pairing whose game is no longer a GBA one.
+5. `teardown`: `NetLink::shutdown` (BYE, close, the no-cable driver, whose
+   detach completes a `reply_wait` round as a BYE does) and "Link ended:
+   <why>"; `teardown_netlink` then finishes a torn frame.
+6. After the loop: `link_auto_stop`, `link_cancel_setup`, `teardown_netlink`,
+   so the peer gets its BYE.
+7. The window has three tabs. Auto-pairing runs while the window shows the
+   Local tab (`update_auto`, edge-triggered on showing it); leaving a tab
+   ends the pairing it started; closing the window ends every pairing.
+   Host, Join, Cancel and the address box are the Network tab's, drawn only
+   with nothing linked; Host, Join and the box only with nothing pairing.
 8. Auto-pair connects to `LINK_AUTO_HOST` = "127.0.0.1", not the Join box.
-9. `establish_netlink`: `parse_host_port` refuses `HOST:x`.
+9. `start_cli`: `parse_host_port` refuses `HOST:x` with a status line.
 10. `step_frame_for` hands back to the loop while parked on the peer
-   (Part B), so a stall timeout is a teardown but never a freeze.
-11. (round 3) Nothing waits on the network before or in the loop:
-   `--listen`/`--connect` are `start_cli`, the window's Host/Join begun
-   before the loop with the window open (`cliF`); a connect is non-blocking
-   and polled (a Join gives up at its 5 s deadline, answered or not); and
-   `begin_handshake` sends our HELLO and moves to `lsHandshake`, which
-   `poll_handshake` services per iteration until the HELLO, a refusal, or the
-   30 s wall-clock deadline (`helloF`). Cancel, closing the window and
-   `load_rom` end it (`cancelSetup`), with a BYE. The core keeps its own
-   cable, and runs single-player, until the HELLO is in.
+    (Part B), so a stall timeout is a teardown but never a freeze.
+11. Nothing waits on the network before or in the loop: `--listen` and
+    `--connect` are Host and Join begun before the loop with the window open
+    (`cliF`); a connect is non-blocking and polled; `begin_handshake` sends
+    our HELLO and moves to `lsHandshake`, which `poll_handshake` services
+    each iteration until the HELLO, a refusal, or the 30 s deadline
+    (`helloF`). Cancel, closing the window or the tab and `load_rom` end it
+    with a BYE. The core runs single-player until the HELLO is in.
+12. A core panic in a guarded phase is `core_fault` (`coreFaultF`).
 -/
 
+/-- `teardown`: "Link ended: ..." when there was a link. -/
 def teardownF (s : St) : St :=
   { s with nl := none, status := (if s.nl.isSome = true then .ended else s.status) }
 
-def loadRomF (s : St) (k : Kind) : St := loadRom (cancelSetup (autoStop (teardownF s))) k
+/-- `load_rom`, once the new core is built: the status line over a pairing,
+    `link_auto_stop`, `link_cancel_setup`, `teardown_netlink`, the swap. -/
+def loadRomF (s : St) (k : Kind) : St :=
+  loadRom (teardownF { cancelSetup (autoStop s) with
+    status := (if s.nl = none ∧ s.setup ≠ .none then .ended else s.status) }) k
 
 def loadStateF (s : St) : St := if s.nl = none then loadState s else s
 
@@ -796,7 +854,7 @@ def loadStateF (s : St) : St := if s.nl = none then loadState s else s
     `poll_handshake`. `h` is that poll: `ok` = the HELLO was already in,
     `rejected` = refused or hung up, `timeout` = not in yet, so the wait goes
     on in `.handshake` (its deadline is a later `hello .timeout`), `romGone` =
-    `readFile` raised, refused at once. Nothing here waits. -/
+    the ROM file can't be read, refused at once. Nothing here waits. -/
 def finishLinkF (s : St) (h : Hs) : St :=
   { s with nl := (if s.core.isGba = true ∧ h = .ok then linkOf s.core else s.nl),
            rewinding := (if s.core.isGba = true ∧ h = .ok then false else s.rewinding),
@@ -805,73 +863,110 @@ def finishLinkF (s : St) (h : Hs) : St :=
                       else if s.core.isGba = true ∧ h = .timeout then .empty else .hsFailed),
            auto := false }
 
-/-- `poll_handshake` in `.handshake` (round 3): the link, or `hsFailed` with
-    the socket closed. -/
+/-- `poll_handshake` in `.handshake`: the link (`linked_now` drops rewind),
+    or `hsFailed` with the socket closed. -/
 def helloF (s : St) (h : Hs) : St :=
   { s with nl := (if s.core.isGba = true ∧ h = .ok then linkOf s.core else s.nl),
            rewinding := (if s.core.isGba = true ∧ h = .ok then false else s.rewinding),
            setup := .none,
            status := (if s.core.isGba = true ∧ h = .ok then .linked else .hsFailed) }
 
-/-- `start_cli` (round 3): `--listen` is Advanced > Host, `--connect` Join,
-    begun before the loop with the Link Cable window open on the status; the
-    peer, its connect and its handshake are later phase-4 events. (A refused
-    bind leaves only a status line, as `wHost false` does.) -/
+/-- `establish_netlink` / `start_cli`: `--listen` is Host, `--connect` Join,
+    begun before the loop with the Link Cable window open and asked to show
+    the Network tab (`link_tab_pick`). The peer, its connect and its
+    handshake are later phase-4 events. (A refused bind leaves only a status
+    line, as `wHost false` does.) -/
 def cliF (s : St) (listen : Bool) : St :=
-  { loadRom s .gba with pc := .emu, win := true, status := .empty,
+  { loadRom s .gba with pc := .emu, win := true, tab := .network, status := .empty,
                         setup := (if listen = true then .listening else .connecting),
                         server := listen }
 
-def updateAutoF (s : St) : St :=
-  { s with auto := (if opens s then true else if s.win = false then false else s.auto),
-           setup := (if opens s then .connecting else if s.win = false then .none else s.setup),
-           server := (if s.win = false ∧ s.setup = .listening then false else s.server),
-           status := (if opens s then .empty else s.status),
-           winPrev := s.win }
+/-- `update_auto(window = w)`: the edge onto the Local tab starts
+    auto-pairing when nothing is in progress; off it, auto stops and any
+    pairing ends. -/
+def updAuto (s : St) (w : Bool) : St :=
+  if w = true then
+    (if s.winPrev = false then { autoStart s with winPrev := true } else s)
+  else { cancelSetup (autoStop s) with winPrev := false }
 
-/-- Round 3: a connect never blocks (`start_connect`/`connect_state`); an
-    unanswered one is abandoned at the Join's deadline like a refused one. -/
+/-- `update_link_auto`'s "leaving a tab": the Local tab stops auto-pairing,
+    the Network tab cancels its Host or Join. -/
+def leaveTab (s : St) : St :=
+  match s.tabShown with
+  | .computer => updAuto s false
+  | .network => cancelSetup s
+  | .online => s
+
+/-- The rest of `update_link_auto`, after leaving a tab: the tab seen; off
+    the Network tab, `update_auto`. -/
+def tabsAfter (s s1 : St) : St :=
+  if s.win = true ∧ s.tab = .network then { s1 with tabShown := s.tab }
+  else updAuto { s1 with tabShown := s.tab } (s.win && s.tab == .computer)
+
+/-- `update_link_auto`. -/
+def updateLinkAutoF (s : St) : St :=
+  tabsAfter s (if s.win = true ∧ s.nl = none ∧ s.tab ≠ s.tabShown then leaveTab s else s)
+
+/-- A connect never blocks (`start_connect`, `connect_state`); an unanswered
+    one is abandoned like a refused one. -/
 def refusedStepF (s : St) (limit bindOk hung : Bool) : St :=
   { refusedStep s limit bindOk hung with freeze := s.freeze }
 
+/-- `service_link_setup` / `service_setup`. -/
 def serviceSetupF (s : St) (o : SvcOut) : St :=
-  match s.setup, o with
-  | .listening, .accept h => finishLinkF { s with server := false, setup := .none } h
-  | .listening, .acceptErr =>
-      { s with server := false, setup := (if s.auto = true then .connecting else .none),
-               status := (if s.auto = true then s.status else .acceptFail) }
-  | .connecting, .connect h => finishLinkF { s with setup := .none } h
-  | .connecting, .refused limit bindOk hung => refusedStepF s limit bindOk hung
-  | .handshake, .hello h => helloF s h
-  | _, _ => s
+  if s.nl.isSome = true then s
+  else if s.core.isGba = false then
+    (if s.setup ≠ .none then cancelSetup (autoStop s) else s)   -- the pairing outlived its game
+  else
+    match s.setup, o with
+    | .listening, .accept h => finishLinkF { s with server := false, setup := .none } h
+    | .listening, .acceptErr =>
+        { s with server := false, setup := (if s.auto = true then .connecting else .none),
+                 status := (if s.auto = true then s.status else .acceptFail) }
+    | .connecting, .connect h => finishLinkF { s with setup := .none } h
+    | .connecting, .refused limit bindOk hung => refusedStepF s limit bindOk hung
+    | .handshake, .hello h => helloF s h
+    | _, _ => s
 
+/-- Phase 1 with a link: the frame (`step_frame_for`), then
+    `service_netlink`, which also reads the socket while paused. A loss or a
+    BYE ends the link through `teardown_netlink`. -/
 def emuStepF (s : St) (o : LinkOut) : St :=
-  if linkActive s then
+  if s.nl.isSome = true then
     match o with
     | .frame => s
     | .frameBye => teardownF s
-    | .lost _ _ => teardownF s     -- step_frame_for returned to the loop meanwhile
+    | .lost _ _ => teardownF s
   else s
 
-/-- `process_pending_state` with fix 2: `load_state_slot` refuses while
-    linked, so the pending load is consumed and, linked, does nothing. -/
+/-- `process_pending_state`: `load_state_slot` refuses while linked, so the
+    pending load is consumed and, linked, does nothing. -/
 def pendStepF (s : St) (ok : Bool) : St :=
   if s.pendLoad = true ∧ s.core ≠ .none then
     (if ok = true then loadStateF { s with pendLoad := false } else { s with pendLoad := false })
   else s
 
+/-- `core_fault`: `link_auto_stop`, `link_cancel_setup`, `teardown` ("Link
+    ended: the game stopped"), the core dropped, pause, pending states and
+    rewind cleared. The window stays as it was. -/
+def coreFaultF (s : St) : St :=
+  { teardownF (cancelSetup (autoStop s)) with
+      core := .none, paused := false, pendLoad := false, rewinding := false }
+
 def bootStepF (s : St) : Boot → St
   | .none => { s with pc := .emu }
   | .rom k => { loadRom s k with pc := .emu }
-  | .link .gb _ _ => { loadRom s .gb with pc := .emu }
-  -- Round 3: nothing happens before the loop but start_cli; a peer that
-  -- arrives, and its handshake, are the loop's phase-4 events.
+  | .link .gb _ _ => { loadRom s .gb with pc := .emu }            -- start_cli: "needs a GBA ROM"
   | .link .gba _ _ => cliF s true
-  | .auto k => { loadRom s k with win := (k.mk s.gen).isGba, pc := .emu }
-  | .badPort => { s with pc := .emu }
+  | .auto k =>
+      { loadRom s k with win := (k.mk s.gen).isGba,
+                         tab := (if (k.mk s.gen).isGba = true then .computer else s.tab),
+                         pc := .emu }
+  | .badPort => { loadRom s .gba with pc := .emu, win := true, tab := .network, status := .cliBad }
   | .cli .gb _ => { loadRom s .gb with pc := .emu }
   | .cli .gba listen => cliF s listen
 
+/-- Phase 5 clicks (`render_imgui`, `render_link_window`). -/
 def uiStepF (s : St) : Ev → St
   | .mOpen k => if menuOk s = true then loadRomF s k else s
   | .mReset k => if menuOk s = true then loadRomF s k else s
@@ -879,31 +974,34 @@ def uiStepF (s : St) : Ev → St
       if menuOk s = true ∧ s.core ≠ .none ∧ s.nl = none then { s with pendLoad := true } else s
   | .mSlotLoad ok => if s.core ≠ .none ∧ ok = true then loadStateF s else s
   | .mPause => if menuOk s = true then { s with paused := !s.paused } else s
-  | .mLinkMenu =>
-      if menuOk s = true ∧ s.core.isGba = true then { s with win := !s.win } else s
+  | .mLinkMenu =>                                                    -- GB or GBA (the Online tab)
+      if menuOk s = true ∧ s.core ≠ .none then { s with win := !s.win } else s
   | .mQuit => if menuOk s = true then { s with running := false } else s
   | .wClose => if s.win = true then { s with win := false } else s
-  | .wDisconnect slow =>
-      if s.win = true ∧ s.nl.isSome = true then
+  | .wDisconnect slow =>                                             -- render_netlink_linked
+      if s.win = true ∧ s.tab ≠ .online ∧ s.nl.isSome = true then
         { teardownF s with status := .empty,
                            freeze := (if slow = true then .closeDrain else s.freeze) }
       else s
   | .wCancel =>
-      if s.win = true ∧ s.nl = none ∧ ready s = true ∧ s.auto = false ∧ s.setup ≠ .none then
+      if s.win = true ∧ s.tab = .network ∧ s.nl = none ∧ ready s = true ∧ s.setup ≠ .none then
         cancelSetup s
       else s
   | .wHost ok =>
-      if s.win = true ∧ s.nl = none ∧ ready s = true then hostStart (cancelSetup (autoStop s)) ok
+      if s.win = true ∧ s.tab = .network ∧ s.nl = none ∧ ready s = true ∧ s.setup = .none then
+        hostStart (cancelSetup s) ok
       else s
   | .wJoin =>
-      if s.win = true ∧ s.nl = none ∧ ready s = true then
-        { cancelSetup (autoStop s) with setup := .connecting, status := .empty }
+      if s.win = true ∧ s.tab = .network ∧ s.nl = none ∧ ready s = true ∧ s.setup = .none then
+        { cancelSetup s with setup := .connecting, status := .empty }
       else s
   | .wEditHost h =>
-      if s.win = true ∧ s.nl = none ∧ ready s = true then { s with host := h } else s
+      if s.win = true ∧ s.tab = .network ∧ s.nl = none ∧ ready s = true ∧ s.setup = .none then
+        { s with host := h }
+      else s
   | .endUi =>
       if s.running = true then { s with pc := .emu }
-      else { cancelSetup (autoStop (teardownF s)) with pc := .exited }
+      else { teardownF (cancelSetup (autoStop s)) with pc := .exited }
   | _ => s
 
 def stepF (s : St) (e : Ev) : St :=
@@ -912,6 +1010,13 @@ def stepF (s : St) (e : Ev) : St :=
   | .emu o => if s.pc = .emu then { emuStepF s o with pc := .pend } else s
   | .emuSkip => if s.pc = .emu then { s with pc := .pend } else s
   | .pend ok => if s.pc = .pend then { pendStepF s ok with pc := .input } else s
+  | .pendHeld => if s.pc = .pend ∧ s.nl.isSome = true then { s with pc := .input } else s
+  | .fault =>
+      if s.core = .none then s
+      else if s.pc = .emu then { coreFaultF s with pc := .pend }
+      else if s.pc = .pend then { coreFaultF s with pc := .input }
+      else if s.pc = .input then { coreFaultF s with pc := .svc }
+      else s
   | .keyPause => if s.pc = .input then { s with paused := !s.paused } else s
   | .keyQuickLoad =>
       if s.pc = .input ∧ s.core ≠ .none ∧ s.nl = none then { s with pendLoad := true } else s
@@ -924,7 +1029,9 @@ def stepF (s : St) (e : Ev) : St :=
   | .quit => if s.pc = .input then { s with running := false } else s
   | .mouse b => if s.pc = .input then { s with menu := b } else s
   | .endInput => if s.pc = .input then { s with pc := .svc } else s
-  | .svc o => if s.pc = .svc then { serviceSetupF (updateAutoF s) o with pc := .ui } else s
+  | .svc o => if s.pc = .svc then { serviceSetupF (updateLinkAutoF s) o with pc := .draw } else s
+  | .draw t => if s.pc = .draw then { s with tab := (if s.win = true then t else s.tab), pc := .ui }
+               else s
   | e => if s.pc = .ui then uiStepF s e else s
 
 def runF (s : St) (es : List Ev) : St := es.foldl stepF s
@@ -941,16 +1048,23 @@ structure Inv (s : St) : Prop where
   serverOwn  : s.server = true ↔ s.setup = .listening               -- (d)
   noStuck    : s.stuck = none                                       -- (e)
   statusTrue : s.status = .linked → s.nl.isSome = true              -- "Linked as ..." is true
-  autoLive   : s.auto = true → s.setup ≠ .none                      -- "Waiting to pair" is true
+  -- "Waiting for another window..." is true: auto-pairing has something in
+  -- progress, except between a Network-tab Cancel in the first frame that tab
+  -- shows and the next update_link_auto, which ends auto (the Local tab is
+  -- not showing meanwhile; with `autoShown`, `tab ≠ tabShown` means that).
+  autoLive   : s.auto = true → s.setup ≠ .none ∨ s.tab ≠ s.tabShown
   byeSent    : s.byeOwed = false                                    -- the peer always gets a BYE
   noRewind   : s.nl.isSome = true → s.rewinding = false
-  hsNotAuto  : s.setup = .handshake → s.auto = false               -- round 3: the window shows the handshake
+  hsNotAuto  : s.setup = .handshake → s.auto = false               -- auto is over once a peer answers
+  autoShown  : s.auto = true → s.tabShown = .computer                 -- auto-pairing is the Local tab's
+  linkedNoAuto : s.nl.isSome = true → s.auto = false
 
 structure Safe (s : St) : Prop where
-  inv       : Inv s
-  noCrash   : s.pc ≠ .crashed
-  exitClean : s.pc = .exited → s.nl = none ∧ s.server = false      -- (d) at exit
-  bootClean : s.pc = .boot → s.nl = none ∧ s.setup = .none ∧ s.server = false ∧ s.auto = false
+  inv        : Inv s
+  noCrash    : s.pc ≠ .crashed
+  exitClean  : s.pc = .exited → s.nl = none ∧ s.server = false      -- (d) at exit
+  bootClean  : s.pc = .boot → s.nl = none ∧ s.setup = .none ∧ s.server = false ∧ s.auto = false
+  drawSynced : s.pc = .draw → s.tab = s.tabShown                    -- update_link_auto just ran
 
 @[simp] theorem linkOf_eq_some {c : Core} {n : Nat} : linkOf c = some n ↔ c = .gba n := by
   cases c <;> simp [linkOf]
@@ -964,8 +1078,9 @@ structure Safe (s : St) : Prop where
 theorem Inv.congr {s t : St} (h : Inv s) (h1 : t.nl = s.nl) (h2 : t.core = s.core)
     (h3 : t.setup = s.setup) (h4 : t.desync = s.desync) (h5 : t.server = s.server)
     (h6 : t.stuck = s.stuck) (h7 : t.status = s.status) (h8 : t.auto = s.auto)
-    (h9 : t.byeOwed = s.byeOwed) (h10 : t.rewinding = s.rewinding) : Inv t := by
-  obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10⟩ := h
+    (h9 : t.byeOwed = s.byeOwed) (h10 : t.rewinding = s.rewinding) (h11 : t.tab = s.tab)
+    (h12 : t.tabShown = s.tabShown) : Inv t := by
+  obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12⟩ := h
   constructor <;> simp_all
 
 /-- Fields the invariant does not read. -/
@@ -973,23 +1088,28 @@ theorem Inv.frame {s t : St} (h : Inv s)
     (e : t = { s with pc := t.pc, paused := t.paused, pendLoad := t.pendLoad, running := t.running,
                       menu := t.menu, win := t.win, winPrev := t.winPrev, host := t.host,
                       freeze := t.freeze, gen := t.gen }) : Inv t := by
-  rw [e]; exact h.congr rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+  rw [e]; exact h.congr rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
 
 theorem Inv.withStatus {s : St} (h : Inv s) (st : Status) (hst : st ≠ .linked) :
     Inv { s with status := st } := by
-  obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10⟩ := h
+  obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12⟩ := h
   constructor <;> simp_all
 
 theorem inv_teardownF {s : St} (h : Inv s) : Inv (teardownF s) := by
-  obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10⟩ := h
+  obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12⟩ := h
   constructor <;> simp only [teardownF] <;> (repeat' split) <;> simp_all
 
 theorem inv_autoStop {s : St} (h : Inv s) : Inv (autoStop s) := by
-  obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10⟩ := h
+  obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12⟩ := h
   constructor <;> simp only [autoStop] <;> (repeat' split) <;> simp_all
 
-theorem inv_cancel {s : St} (h : Inv s) (ha : s.auto = false) : Inv (cancelSetup s) := by
-  obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10⟩ := h
+theorem inv_cancel {s : St} (h : Inv s) (ha : s.auto = false ∨ s.tab ≠ s.tabShown) :
+    Inv (cancelSetup s) := by
+  have hb : s.auto = true → s.tab ≠ s.tabShown := fun hx => by
+    rcases ha with ha | ha
+    · simp_all
+    · exact ha
+  obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12⟩ := h
   constructor <;> simp only [cancelSetup] <;> (repeat' split) <;> simp_all
 
 theorem cancel_autoStop_clean (s : St) (h : Inv s) :
@@ -997,54 +1117,199 @@ theorem cancel_autoStop_clean (s : St) (h : Inv s) :
     (cancelSetup (autoStop s)).auto = false ∧ (cancelSetup (autoStop s)).nl = s.nl ∧
     (cancelSetup (autoStop s)).core = s.core ∧ (cancelSetup (autoStop s)).pc = s.pc := by
   have := h.serverOwn
-  simp only [cancelSetup, autoStop]
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;> (repeat' split) <;> simp_all
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;> simp only [cancelSetup, autoStop] <;> (repeat' split) <;>
+    simp_all
 
 theorem inv_cancel_autoStop {s : St} (h : Inv s) : Inv (cancelSetup (autoStop s)) :=
   inv_cancel (inv_autoStop h) (by simp [autoStop])
 
 theorem inv_loadRom {s : St} (h : Inv s) (hn : s.nl = none) (hs : s.setup = .none) (k : Kind) :
     Inv (loadRom s k) := by
-  obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10⟩ := h
+  obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12⟩ := h
   constructor <;> simp_all [loadRom]
 
+/-- Every pairing and link ended, the status not "Linked". -/
+theorem inv_ended {s : St} (h : Inv s) :
+    Inv (teardownF (cancelSetup (autoStop s))) ∧
+    (teardownF (cancelSetup (autoStop s))).nl = none ∧
+    (teardownF (cancelSetup (autoStop s))).setup = .none ∧
+    (teardownF (cancelSetup (autoStop s))).server = false := by
+  have hc := cancel_autoStop_clean s h
+  exact ⟨inv_teardownF (inv_cancel_autoStop h), rfl, hc.1, hc.2.1⟩
+
 theorem inv_loadRomF {s : St} (h : Inv s) (k : Kind) : Inv (loadRomF s k) := by
-  have ht := inv_teardownF h
-  have hc := cancel_autoStop_clean _ ht
-  apply inv_loadRom (inv_cancel_autoStop ht) _ hc.1
-  rw [hc.2.2.2.1]; simp [teardownF]
+  have hc := cancel_autoStop_clean s h
+  have hi := inv_cancel_autoStop h
+  have hw : Inv { cancelSetup (autoStop s) with
+      status := (if s.nl = none ∧ s.setup ≠ .none then .ended else s.status) } := by
+    split
+    · exact hi.withStatus .ended (by simp)
+    · exact hi.congr rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+  exact inv_loadRom (inv_teardownF hw) rfl hc.1 k
 
 theorem loadRomF_pc (s : St) (k : Kind) : (loadRomF s k).pc = s.pc := by
   simp [loadRomF, loadRom, cancelSetup, autoStop, teardownF]
 
-theorem inv_updateAutoF {s : St} (h : Inv s) : Inv (updateAutoF s) := by
-  obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10⟩ := h
-  constructor <;> simp only [updateAutoF] <;> (repeat' split) <;> simp_all [opens, startsAuto]
+theorem inv_retab {t : St} (h : Inv t) (ha : t.auto = false) (x : Tab) :
+    Inv { t with tabShown := x } := by
+  obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12⟩ := h
+  constructor <;> simp_all
+
+theorem inv_stop_retab {t : St} (h : Inv t) (x : Tab) :
+    Inv { cancelSetup (autoStop { t with tabShown := x }) with winPrev := false } := by
+  obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12⟩ := h
+  constructor <;> simp only [cancelSetup, autoStop] <;> (repeat' split) <;> simp_all
+
+/-- Leaving a tab ends auto-pairing: only the Local tab has it. -/
+theorem inv_leaveTab {s : St} (h : Inv s) :
+    Inv (leaveTab s) ∧ (leaveTab s).auto = false ∧ (leaveTab s).tab = s.tab := by
+  have hs := h.autoShown
+  unfold leaveTab
+  split
+  · exact ⟨(inv_cancel_autoStop h).frame rfl, by simp [updAuto, cancelSetup, autoStop],
+      by simp [updAuto, cancelSetup, autoStop]⟩
+  · have ha : s.auto = false := by
+      cases hx : s.auto
+      · rfl
+      · have := hs hx; simp_all
+    exact ⟨inv_cancel h (Or.inl ha), by simp [cancelSetup, ha], rfl⟩
+  · have ha : s.auto = false := by
+      cases hx : s.auto
+      · rfl
+      · have := hs hx; simp_all
+    exact ⟨h, ha, rfl⟩
+
+/-- `update_auto` on the edge onto the Local tab. -/
+theorem inv_updAuto_true {t : St} (h : Inv t) (hs : t.tabShown = .computer)
+    (hl : t.auto = true → t.setup ≠ .none) :
+    Inv (updAuto t true) ∧ ((updAuto t true).auto = true → (updAuto t true).setup ≠ .none) := by
+  unfold updAuto
+  simp only [ite_true]
+  split
+  · by_cases hst : startsAuto t
+    · have e : ({ autoStart t with winPrev := true } : St) =
+          { t with auto := true, setup := .connecting, status := .empty, winPrev := true } := by
+        simp [autoStart, hst]
+      rw [e]
+      obtain ⟨hg, hn, ha, hsu⟩ := hst
+      obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12⟩ := h
+      refine ⟨?_, by simp⟩
+      constructor <;> simp_all
+    · have e : ({ autoStart t with winPrev := true } : St) = { t with winPrev := true } := by
+        simp [autoStart, hst]
+      rw [e]
+      exact ⟨h.frame rfl, hl⟩
+  · exact ⟨h, hl⟩
+
+theorem inv_tabsAfter {s s1 : St} (i1 : Inv s1) (t1 : s1.tab = s.tab)
+    (a1 : s.win = true → s1.auto = true → s1.setup ≠ .none ∧ s.tab = .computer) :
+    Inv (tabsAfter s s1) ∧ ((tabsAfter s s1).auto = true → (tabsAfter s s1).setup ≠ .none) := by
+  unfold tabsAfter
+  split
+  · rename_i hc
+    have ha : s1.auto = false := by
+      cases hx : s1.auto
+      · rfl
+      · have := (a1 hc.1 hx).2; rw [hc.2] at this; cases this
+    exact ⟨inv_retab i1 ha s.tab, by simp [ha]⟩
+  · cases hw : (s.win && s.tab == .computer)
+    · exact ⟨inv_stop_retab i1 s.tab, by simp [updAuto, cancelSetup, autoStop]⟩
+    · have hw' : s.win = true ∧ s.tab = .computer := by simpa using hw
+      have i2 : Inv { s1 with tabShown := s.tab } := by
+        have l1 := a1 hw'.1
+        obtain ⟨b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12⟩ := i1
+        constructor <;> simp_all
+      exact inv_updAuto_true i2 (by simp [hw'.2]) (fun ha => (a1 hw'.1 ha).1)
+
+/-- `update_link_auto` keeps `Inv`, and afterwards auto-pairing always has
+    something in progress. -/
+theorem inv_updateLinkAutoF {s : St} (h : Inv s) :
+    Inv (updateLinkAutoF s) ∧
+      ((updateLinkAutoF s).auto = true → (updateLinkAutoF s).setup ≠ .none) := by
+  obtain ⟨hL, hLa, hLt⟩ := inv_leaveTab h
+  unfold updateLinkAutoF
+  split
+  · exact inv_tabsAfter hL hLt (fun _ ha => by simp_all)
+  · rename_i hc
+    refine inv_tabsAfter h rfl (fun hw ha => ?_)
+    have hn := h.linkedNoAuto
+    have hs := h.autoShown ha
+    have hv := h.autoLive ha
+    cases hnl : s.nl with
+    | some _ => simp_all
+    | none =>
+      have he : s.tab = s.tabShown := by
+        apply Classical.byContradiction
+        intro hne
+        exact hc ⟨hw, hnl, hne⟩
+      rw [← he] at hs hv
+      exact ⟨by simpa using hv, hs⟩
+
+theorem updAuto_tabs (t : St) (w : Bool) :
+    (updAuto t w).tab = t.tab ∧ (updAuto t w).tabShown = t.tabShown := by
+  unfold updAuto
+  split
+  · split <;> exact ⟨rfl, rfl⟩
+  · exact ⟨rfl, rfl⟩
+
+theorem updateLinkAutoF_tabs (s : St) :
+    (updateLinkAutoF s).tab = s.tab ∧ (updateLinkAutoF s).tabShown = s.tab := by
+  have h1 : (if s.win = true ∧ s.nl = none ∧ s.tab ≠ s.tabShown then leaveTab s else s).tab =
+      s.tab := by
+    split
+    · unfold leaveTab
+      split
+      · exact (updAuto_tabs s false).1
+      · rfl
+      · rfl
+    · rfl
+  unfold updateLinkAutoF tabsAfter
+  split
+  · exact ⟨h1, rfl⟩
+  · exact ⟨(updAuto_tabs _ _).1.trans h1, (updAuto_tabs _ _).2⟩
+
+theorem serviceSetupF_tabs (s : St) (o : SvcOut) :
+    (serviceSetupF s o).tab = s.tab ∧ (serviceSetupF s o).tabShown = s.tabShown := by
+  simp only [serviceSetupF, finishLinkF, helloF, refusedStepF, refusedStep, cancelSetup, autoStop] <;>
+    (repeat' split) <;> simp_all
 
 theorem inv_finishLinkF_accept {s : St} (h : Inv s) (hh : Hs) :
     Inv (finishLinkF { s with server := false, setup := .none } hh) := by
-  obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10⟩ := h
+  obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12⟩ := h
   constructor <;> simp only [finishLinkF] <;> (repeat' split) <;> simp_all
 
 theorem inv_helloF {s : St} (h : Inv s) (hs : s.setup = .handshake) (hh : Hs) :
     Inv (helloF s hh) := by
-  obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10⟩ := h
+  obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12⟩ := h
   constructor <;> simp only [helloF] <;> (repeat' split) <;> simp_all
 
-theorem inv_serviceSetupF {s : St} (h : Inv s) (o : SvcOut) : Inv (serviceSetupF s o) := by
+/-- One poll of the pairing keeps `Inv`, given (as after `update_link_auto`)
+    that auto-pairing has something in progress, and keeps that too. -/
+theorem inv_serviceSetupF {s : St} (h : Inv s) (hl : s.auto = true → s.setup ≠ .none)
+    (o : SvcOut) : Inv (serviceSetupF s o) ∧
+      ((serviceSetupF s o).auto = true → (serviceSetupF s o).setup ≠ .none) := by
   unfold serviceSetupF
   split
-  · exact inv_finishLinkF_accept h _
-  · obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10⟩ := h
-    constructor <;> (repeat' split) <;> simp_all
-  · rename_i hs
-    have e : ({ s with setup := .none } : St) = { s with server := false, setup := .none } := by
+  · exact ⟨h, hl⟩
+  split
+  · split
+    · exact ⟨inv_cancel_autoStop h, by simp [cancelSetup, autoStop]⟩
+    · exact ⟨h, hl⟩
+  split
+  · exact ⟨inv_finishLinkF_accept h _, by simp [finishLinkF]⟩
+  · refine ⟨?_, ?_⟩
+    · obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12⟩ := h
+      constructor <;> (repeat' split) <;> simp_all
+    · (repeat' split) <;> simp_all
+  · have e : ({ s with setup := .none } : St) = { s with server := false, setup := .none } := by
       have := h.serverOwn; cases s; simp_all
-    rw [e]; exact inv_finishLinkF_accept h _
-  · obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10⟩ := h
-    constructor <;> simp only [refusedStepF, refusedStep] <;> (repeat' split) <;> simp_all
-  · exact inv_helloF h (by assumption) _
-  · exact h
+    rw [e]; exact ⟨inv_finishLinkF_accept h _, by simp [finishLinkF]⟩
+  · refine ⟨?_, ?_⟩
+    · obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12⟩ := h
+      constructor <;> simp only [refusedStepF, refusedStep] <;> (repeat' split) <;> simp_all
+    · simp only [refusedStepF, refusedStep] <;> (repeat' split) <;> simp_all
+  · exact ⟨inv_helloF h (by assumption) _, by have := h.hsNotAuto; simp_all [helloF]⟩
+  · exact ⟨h, hl⟩
 
 theorem inv_emuStepF {s : St} (h : Inv s) (o : LinkOut) : Inv (emuStepF s o) := by
   unfold emuStepF
@@ -1056,7 +1321,7 @@ theorem inv_emuStepF {s : St} (h : Inv s) (o : LinkOut) : Inv (emuStepF s o) := 
   · exact h
 
 theorem inv_loadStateF {s : St} (h : Inv s) : Inv (loadStateF s) := by
-  obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10⟩ := h
+  obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12⟩ := h
   constructor <;> simp only [loadStateF, loadState] <;> (repeat' split) <;> simp_all [linkedHere]
 
 theorem inv_pendStepF {s : St} (h : Inv s) (ok : Bool) : Inv (pendStepF s ok) := by
@@ -1070,44 +1335,46 @@ theorem inv_pendStepF {s : St} (h : Inv s) (ok : Bool) : Inv (pendStepF s ok) :=
 theorem loadStateF_pc (s : St) : (loadStateF s).pc = s.pc := by
   unfold loadStateF; split <;> rfl
 
-theorem inv_host {s : St} (h : Inv s) (hg : s.core.isGba = true) (ok : Bool) :
-    Inv (hostStart (cancelSetup (autoStop s)) ok) := by
-  have hc := cancel_autoStop_clean s h
-  have hi := inv_cancel_autoStop h
-  obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10⟩ := hi
-  constructor <;> simp only [hostStart] <;> (repeat' split) <;> simp_all
+theorem inv_coreFaultF {s : St} (h : Inv s) : Inv (coreFaultF s) := by
+  have he := inv_ended h
+  obtain ⟨⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12⟩, hn, hs, hv⟩ := he
+  constructor <;> simp only [coreFaultF] <;> simp_all
 
-theorem inv_join {s : St} (h : Inv s) (hg : s.core.isGba = true) :
-    Inv { cancelSetup (autoStop s) with setup := .connecting, status := .empty } := by
-  have hc := cancel_autoStop_clean s h
-  have hi := inv_cancel_autoStop h
-  obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10⟩ := hi
-  constructor <;> simp_all
+theorem inv_host {s : St} (h : Inv s) (hg : s.core.isGba = true) (hs : s.setup = .none) (ok : Bool) :
+    Inv (hostStart (cancelSetup s) ok) := by
+  obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12⟩ := h
+  constructor <;> simp only [hostStart, cancelSetup] <;> (repeat' split) <;> simp_all
+
+theorem inv_join {s : St} (h : Inv s) (hg : s.core.isGba = true) (hs : s.setup = .none) :
+    Inv { cancelSetup s with setup := .connecting, status := .empty } := by
+  obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12⟩ := h
+  constructor <;> simp only [cancelSetup] <;> (repeat' split) <;> simp_all
 
 theorem inv_rewindKey {s : St} (h : Inv s) (d : Bool) :
     Inv { s with rewinding := (if d = true ∧ s.core ≠ .none ∧ s.nl = none then true else false) } := by
-  obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10⟩ := h
+  obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12⟩ := h
   constructor <;> (repeat' split) <;> simp_all
 
 /-- `cliF` keeps `Inv` on a freshly loaded GBA game with nothing pairing. -/
 theorem inv_cliF {s : St} (h : Inv (loadRom s .gba)) (ha : (loadRom s .gba).auto = false)
     (listen : Bool) : Inv (cliF s listen) := by
-  obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10⟩ := h
+  obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12⟩ := h
   constructor <;> simp only [cliF] <;> (repeat' split) <;>
     simp_all [loadRom, Kind.mk, Core.isGba]
 
 theorem safe_init : Safe init := by
-  refine ⟨?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · constructor <;> simp [init]
   all_goals simp [init]
 
-/-- Anything that keeps `Inv` and lands in a loop phase is safe. -/
+/-- Anything that keeps `Inv` and lands in a loop phase other than `draw`
+    is safe. -/
 theorem safe_of_inv {t : St} (hi : Inv t) (hp : t.pc = .emu ∨ t.pc = .pend ∨ t.pc = .input ∨
     t.pc = .svc ∨ t.pc = .ui) : Safe t := by
-  refine ⟨hi, ?_, ?_, ?_⟩ <;> rcases hp with hp | hp | hp | hp | hp <;> simp [hp]
+  refine ⟨hi, ?_, ?_, ?_, ?_⟩ <;> rcases hp with hp | hp | hp | hp | hp <;> simp [hp]
 
 theorem safe_bootStepF {s : St} (h : Safe s) (hb : s.pc = .boot) (b : Boot) : Safe (bootStepF s b) := by
-  obtain ⟨hi, _, _, hbc⟩ := h
+  obtain ⟨hi, _, _, hbc, _⟩ := h
   obtain ⟨n0, s0, v0, a0⟩ := hbc hb
   have hl : ∀ k, Inv (loadRom s k) := fun k => inv_loadRom hi n0 s0 k
   cases b with
@@ -1117,8 +1384,16 @@ theorem safe_bootStepF {s : St} (h : Safe s) (hb : s.pc = .boot) (b : Boot) : Sa
     cases k with
     | gb => exact safe_of_inv ((hl .gb).frame rfl) (by simp [bootStepF])
     | gba => exact safe_of_inv (inv_cliF (hl .gba) (by simp [loadRom, a0]) _) (by simp [bootStepF, cliF])
-  | auto k => exact safe_of_inv ((hl k).frame rfl) (by simp [bootStepF])
-  | badPort => exact safe_of_inv (hi.frame rfl) (by simp [bootStepF])
+  | auto k =>
+    have hk := hl k
+    refine safe_of_inv ?_ (by simp [bootStepF])
+    obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12⟩ := hk
+    constructor <;> simp only [bootStepF] <;> (repeat' split) <;> simp_all [loadRom]
+  | badPort =>
+    have hk := hl .gba
+    refine safe_of_inv ?_ (by simp [bootStepF])
+    obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12⟩ := hk
+    constructor <;> simp only [bootStepF] <;> simp_all [loadRom]
   | cli k listen =>
     cases k with
     | gb => exact safe_of_inv ((hl .gb).frame rfl) (by simp [bootStepF])
@@ -1142,34 +1417,45 @@ theorem safe_uiStepF {s : St} (h : Safe s) (hu : s.pc = .ui) (e : Ev) : Safe (ui
   -- wDisconnect
   · exact safe_of_inv (((inv_teardownF hi).withStatus .empty (by simp)).frame rfl)
       (by simp [teardownF, hu])
-  -- wCancel
+  -- wCancel: on the Network tab; auto-pairing, if any, is the Local tab's
   · rename_i hc
-    exact safe_of_inv (inv_cancel hi hc.2.2.2.1) (by simp [cancelSetup, hu])
+    refine safe_of_inv (inv_cancel hi ?_) (by simp [cancelSetup, hu])
+    cases ha : s.auto
+    · exact Or.inl rfl
+    · exact Or.inr (by rw [hi.autoShown ha, hc.2.1]; simp)
   -- wHost
   · rename_i hc
-    exact safe_of_inv (inv_host hi (by simpa [ready] using hc.2.2) _)
-      (by simp [hostStart, cancelSetup, autoStop, hu])
+    exact safe_of_inv (inv_host hi (by simpa [ready] using hc.2.2.2.1) hc.2.2.2.2 _)
+      (by simp [hostStart, cancelSetup, hu])
   -- wJoin
   · rename_i hc
-    exact safe_of_inv (inv_join hi (by simpa [ready] using hc.2.2))
-      (by simp [cancelSetup, autoStop, hu])
+    exact safe_of_inv (inv_join hi (by simpa [ready] using hc.2.2.2.1) hc.2.2.2.2)
+      (by simp [cancelSetup, hu])
   -- wEditHost
   · exact safe_of_inv (hi.frame rfl) (by simp [hu])
   -- endUi
   · exact safe_of_inv (hi.frame rfl) (by simp)
-  · have ht := inv_teardownF hi
-    have hc := cancel_autoStop_clean _ ht
-    refine ⟨(inv_cancel_autoStop ht).frame rfl, by simp, ?_, by simp⟩
+  · have he := inv_ended hi
+    refine ⟨he.1.frame rfl, by simp, ?_, by simp, by simp⟩
     intro _
-    exact ⟨by rw [hc.2.2.2.1]; simp [teardownF], hc.2.1⟩
+    exact ⟨he.2.1, he.2.2.2⟩
 
 theorem safe_stepF {s : St} (h : Safe s) (e : Ev) : Safe (stepF s e) := by
   have hi := h.inv
-  cases e <;> simp only [stepF] <;> split <;> (try exact h)
+  cases e <;> simp only [stepF] <;> (try split) <;> (try exact h)
   · exact safe_bootStepF h (by assumption) _
   · exact safe_of_inv ((inv_emuStepF hi _).frame rfl) (by simp)
   · exact safe_of_inv (hi.frame rfl) (by simp)
   · exact safe_of_inv ((inv_pendStepF hi _).frame rfl) (by simp)
+  · exact safe_of_inv (hi.frame rfl) (by simp)
+  -- fault
+  · split
+    · exact safe_of_inv ((inv_coreFaultF hi).frame rfl) (by simp)
+    split
+    · exact safe_of_inv ((inv_coreFaultF hi).frame rfl) (by simp)
+    split
+    · exact safe_of_inv ((inv_coreFaultF hi).frame rfl) (by simp)
+    · exact h
   · exact safe_of_inv (hi.frame rfl) (by simp_all)
   · exact safe_of_inv (hi.frame rfl) (by simp_all)
   · exact safe_of_inv (inv_rewindKey hi _) (by simp_all)
@@ -1178,7 +1464,21 @@ theorem safe_stepF {s : St} (h : Safe s) (e : Ev) : Safe (stepF s e) := by
   · exact safe_of_inv (hi.frame rfl) (by simp_all)
   · exact safe_of_inv (hi.frame rfl) (by simp_all)
   · exact safe_of_inv (hi.frame rfl) (by simp)
-  · exact safe_of_inv ((inv_serviceSetupF (inv_updateAutoF hi) _).frame rfl) (by simp)
+  -- svc: then the window draws, `tab = tabShown`
+  · have hu := inv_updateLinkAutoF hi
+    rename_i o _
+    have hs := inv_serviceSetupF hu.1 hu.2 o
+    have ht := updateLinkAutoF_tabs s
+    have ht2 := serviceSetupF_tabs (updateLinkAutoF s) o
+    refine ⟨hs.1.frame rfl, by simp, by simp, by simp, ?_⟩
+    intro _
+    exact ht2.1.trans (ht.1.trans (ht.2.symm.trans ht2.2.symm))
+  -- draw: the tab the window shows may change; auto-pairing has something in progress
+  · rename_i t hd
+    have hsy := h.drawSynced hd
+    refine safe_of_inv ?_ (by simp)
+    obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12⟩ := hi
+    constructor <;> (repeat' split) <;> simp_all
   all_goals exact safe_uiStepF h (by assumption) _
 
 theorem safeF_reachable {s : St} (h : ReachableF s) : Safe s := by
@@ -1186,161 +1486,283 @@ theorem safeF_reachable {s : St} (h : ReachableF s) : Safe s := by
   | init => exact safe_init
   | step e _ ih => exact safe_stepF ih e
 
-/-- Every Part A counterexample, replayed on the fixed step, ends safely. -/
+/-- The way into auto-pairing: Emulation > Link Cable... opens the window
+    (first iteration) and the user picks the Local tab (drawn in the
+    second; the very first time, an Online frame comes before it); the next
+    `update_link_auto` starts the probe. -/
+def openLocal : List Ev :=
+  [.boot (.rom .gba)] ++ it .emuSkip false [.mouse true] .idle [.mLinkMenu] ++
+  it .emuSkip false [] .idle []
+
+/-- The same onto the Network tab. -/
+def openNet : List Ev :=
+  [.boot (.rom .gba)] ++ it .emuSkip false [.mouse true] .idle [.mLinkMenu] ++
+  it .emuSkip false [] .idle [] .network
+
+def tLinkedF : List Ev := openLocal ++ it .emuSkip false [] (.connect .ok) []
+
+theorem linkedF_ok :
+    let s := runF init tLinkedF
+    s.nl = some 0 ∧ s.core = .gba 0 ∧ s.status = .linked ∧ s.pc = .emu := by decide
+
+/-- Every Part A counterexample, replayed on the Rust, ends safely. -/
 theorem regress_partA :
-    (runF init (tLinked ++ it (.emu .frame) false [.keyReset .gba] .idle [])).nl = none ∧
-    (runF init ([.boot (.rom .gba)] ++
-      it .emuSkip false [.mouse true] .idle [.mLinkMenu] ++
+    (runF init (tLinkedF ++ it (.emu .frame) false [.keyReset .gba] .idle [])).nl = none ∧
+    (runF init (openLocal ++
       it .emuSkip false [] (.refused true true false) [] ++
       it .emuSkip false [.drop .gb] (.accept .ok) [])).pc = .emu ∧
-    (runF init (tLinked ++ it (.emu .frame) false [] .idle [.mQuickLoad] ++
+    (runF init (tLinkedF ++ it (.emu .frame) false [] .idle [.mQuickLoad] ++
                 [.emu .frame, .pend true])).desync = false ∧
-    (runF init (tLinked ++ it (.emu (.lost true false)) false [] .idle [])).stuck = none ∧
-    (runF init (tLinked ++ it (.emu (.lost false false)) false [] .idle [])).status = .ended ∧
-    (runF init (tLinked ++ it (.emu .frame) false [.quit] .idle [])).byeOwed = false := by
+    (runF init (tLinkedF ++ it (.emu (.lost true false)) false [] .idle [])).stuck = none ∧
+    (runF init (tLinkedF ++ it (.emu (.lost false false)) false [] .idle [])).status = .ended ∧
+    (runF init (tLinkedF ++ it (.emu .frame) false [.quit] .idle [])).byeOwed = false := by
   decide
 
-/-- The rest of Part A's counterexamples on the fixed step: each ends with
-    the property the bug broke restored. -/
+/-- The rest of Part A's counterexamples on the Rust: each ends with the
+    property the bug broke restored. -/
 theorem regress_partA_rest :
     -- bug_gb_switch_keeps_dead_link: the GB game ends the link
-    (runF init (tLinked ++ it (.emu .frame) false [.drop .gb] .idle [.wClose] ++
+    (runF init (tLinkedF ++ it (.emu .frame) false [.drop .gb] .idle [.wClose] ++
                 it (.emu .frame) false [.keyQuickLoad] .idle [.mLinkMenu])).nl = none ∧
     -- bug_manual_host_gb_switch_crashes: no crash, nothing linked
-    (let s := runF init ([.boot (.rom .gba)] ++
-      it .emuSkip false [.mouse true] .idle [.mLinkMenu] ++
-      it .emuSkip false [] .idle [.wHost true, .wClose] ++
+    (let s := runF init (openNet ++
+      it .emuSkip false [] .idle [.wHost true, .wClose] .network ++
       it .emuSkip false [.drop .gb] .idle [] ++
       it .emuSkip false [] (.accept .ok) [])
      s.pc = .emu ∧ s.nl = none) ∧
     -- bug_slot_load_while_linked
-    (runF init (tLinked ++ it (.emu .frame) false [] .idle [.mSlotLoad true])).desync = false ∧
+    (runF init (tLinkedF ++ it (.emu .frame) false [] .idle [.mSlotLoad true])).desync = false ∧
     -- bug_ctrl_l_races_link
-    (runF init ([.boot (.rom .gba)] ++
-      it .emuSkip false [.mouse true] .idle [.mLinkMenu] ++
+    (runF init (openLocal ++
       it .emuSkip false [.keyQuickLoad] (.connect .ok) [] ++
       [.emu .frame, .pend true])).desync = false ∧
     -- bug_accept_error_leaks_listener: the port is held only by the listener
-    (let s := runF init ([.boot (.rom .gba)] ++
-      it .emuSkip false [.mouse true] .idle [.mLinkMenu] ++
+    (let s := runF init (openLocal ++
       it .emuSkip false [] (.refused true true false) [] ++
       it .emuSkip false [] .acceptErr [] ++
       it .emuSkip false [] (.refused true true false) [] ++
       it .emuSkip false [] (.connect .timeout) [])
      (s.server = true ↔ s.setup = .listening) ∧ s.freeze = .none) ∧
     -- bug_handshake_fail_strands_auto
-    (let s := runF init ([.boot (.rom .gba)] ++
-      it .emuSkip false [.mouse true] .idle [.mLinkMenu] ++
+    (let s := runF init (openLocal ++
       it .emuSkip false [] (.connect .rejected) [] ++
       it .emuSkip false [] .idle [])
      s.auto = false ∧ s.status = .hsFailed) ∧
     -- bug_auto_probes_typed_host: auto never connects to the typed host
-    (runF init ([.boot (.rom .gba)] ++
-      it .emuSkip false [.mouse true] .idle [.mLinkMenu] ++
-      it .emuSkip false [] .idle [.wEditHost .other, .wJoin, .wCancel, .wClose] ++
+    (let s := runF init (openNet ++
+      it .emuSkip false [] .idle [.wEditHost .other, .wJoin, .wCancel, .wClose] .network ++
       it .emuSkip false [] .idle [.mLinkMenu] ++
-      it .emuSkip false [] (.refused false false true) [])).freeze = .none ∧
+      it .emuSkip false [] .idle [] ++
+      it .emuSkip false [] (.refused false false true) [])
+     s.auto = true ∧ s.setup = .connecting ∧ s.host = .other ∧ s.freeze = .none) ∧
     -- bug_manual_host_survives_window_close
-    (runF init ([.boot (.rom .gba)] ++
-      it .emuSkip false [.mouse true] .idle [.mLinkMenu] ++
-      it .emuSkip false [] .idle [.wHost true, .wClose] ++
+    (runF init (openNet ++
+      it .emuSkip false [] .idle [.wHost true, .wClose] .network ++
       it .emuSkip false [] .idle [] ++
       it .emuSkip false [] (.accept .ok) [])).nl = none ∧
     -- bug_rom_file_gone_crashes
-    (let s := runF init ([.boot (.rom .gba)] ++
-      it .emuSkip false [.mouse true] .idle [.mLinkMenu] ++
-      it .emuSkip false [] (.connect .romGone) [])
+    (let s := runF init (openLocal ++ it .emuSkip false [] (.connect .romGone) [])
      s.pc = .emu ∧ s.status = .hsFailed) ∧
     -- bug_cli_bad_port_crashes
-    (runF init [.boot .badPort]).pc = .emu ∧
+    (let s := runF init [.boot .badPort]
+     s.pc = .emu ∧ s.status = .cliBad ∧ s.setup = .none) ∧
     -- a stall timeout ends the link without freezing the window first
-    (runF init (tLinked ++ it (.emu (.lost false true)) false [] .idle [])).freeze = .none := by
+    (runF init (tLinkedF ++ it (.emu (.lost false true)) false [] .idle [])).freeze = .none := by
   decide
 
-/-! ### Round 3: nothing waits on the network
+/-- A BYE read while paused (`service_netlink`'s idle pump) ends the link;
+    a core panic while linked ends it too, with the game. -/
+theorem ok_bye_while_paused_and_fault :
+    (let s := runF init (tLinkedF ++ it .emuSkip false [.keyPause] .idle [] ++
+                          it (.emu .frameBye) false [] .idle [])
+     s.paused = true ∧ s.nl = none ∧ s.status = .ended) ∧
+    (let s := runF init (tLinkedF ++ [.fault, .pend false, .endInput, .svc .idle, .draw .computer,
+                          .endUi])
+     s.core = .none ∧ s.nl = none ∧ s.status = .ended ∧ s.pc = .emu) := by
+  decide
 
-The only wait left in the fixed step is Disconnect's 3 s close drain: no
-CLI wait before the loop, no HELLO wait, no blocking connect, no stall. -/
+/-! ### Nothing waits on the network
+
+The only wait left is the 3 s close drain: no CLI wait before the loop, no
+HELLO wait, no blocking connect, no stall. -/
 
 def NoNetWait (s : St) : Prop := s.freeze = .none ∨ s.freeze = .closeDrain
 
+theorem freeze_updateLinkAutoF (s : St) : (updateLinkAutoF s).freeze = s.freeze := by
+  have hu : ∀ t w, (updAuto t w).freeze = t.freeze := by
+    intro t w
+    unfold updAuto
+    split
+    · split <;> rfl
+    · rfl
+  have h1 : (if s.win = true ∧ s.nl = none ∧ s.tab ≠ s.tabShown then leaveTab s else s).freeze =
+      s.freeze := by
+    split
+    · unfold leaveTab
+      split
+      · exact hu s false
+      · rfl
+      · rfl
+    · rfl
+  unfold updateLinkAutoF tabsAfter
+  split
+  · exact h1
+  · exact (hu _ _).trans h1
+
+theorem freeze_serviceSetupF (s : St) (o : SvcOut) : (serviceSetupF s o).freeze = s.freeze := by
+  unfold serviceSetupF
+  split
+  · rfl
+  split
+  · split <;> rfl
+  split <;> rfl
+
+theorem freeze_emuStepF (s : St) (o : LinkOut) : (emuStepF s o).freeze = s.freeze := by
+  unfold emuStepF
+  split
+  · split <;> rfl
+  · rfl
+
+theorem freeze_pendStepF (s : St) (ok : Bool) : (pendStepF s ok).freeze = s.freeze := by
+  unfold pendStepF loadStateF
+  split
+  · split
+    · split <;> rfl
+    · rfl
+  · rfl
+
+theorem freeze_bootStepF (s : St) (b : Boot) : (bootStepF s b).freeze = s.freeze := by
+  rcases b with _ | k | ⟨k, _, _⟩ | k | _ | ⟨k, _⟩ <;> (try cases k) <;> rfl
+
+theorem freeze_uiStepF (s : St) (e : Ev) :
+    (uiStepF s e).freeze = s.freeze ∨ (uiStepF s e).freeze = .closeDrain := by
+  cases e <;> simp only [uiStepF] <;> (repeat' split) <;>
+    first
+    | exact Or.inl rfl
+    | exact Or.inr rfl
+    | exact Or.inl trivial
+    | exact Or.inl (by unfold loadStateF; split <;> rfl)
+
+theorem freeze_stepF (s : St) (e : Ev) :
+    (stepF s e).freeze = s.freeze ∨ (stepF s e).freeze = .closeDrain := by
+  cases e <;> simp only [stepF] <;> (repeat' split) <;>
+    first
+    | exact Or.inl rfl
+    | exact Or.inl (freeze_bootStepF s _)
+    | exact Or.inl ((freeze_serviceSetupF (updateLinkAutoF s) _).trans (freeze_updateLinkAutoF s))
+    | exact Or.inl (freeze_emuStepF s _)
+    | exact Or.inl (freeze_pendStepF s _)
+    | exact freeze_uiStepF s _
+
 theorem noNetWait_stepF {s : St} (h : NoNetWait s) (e : Ev) : NoNetWait (stepF s e) := by
   unfold NoNetWait at *
-  cases e <;> simp only [stepF, uiStepF, bootStepF, serviceSetupF, emuStepF, pendStepF] <;>
-    (repeat' split) <;>
-    simp_all [loadRomF, loadRom, teardownF, cancelSetup, autoStop, updateAutoF, loadStateF,
-      loadState, finishLinkF, helloF, cliF, refusedStepF, refusedStep, hostStart] <;>
-    (repeat' split) <;> simp_all
+  rcases freeze_stepF s e with h' | h' <;> rw [h']
+  · exact h
+  · exact Or.inr rfl
 
 theorem noNetWaitF_reachable {s : St} (h : ReachableF s) : NoNetWait s := by
   induction h with
   | init => simp [NoNetWait, init]
   | step e _ ih => exact noNetWait_stepF ih e
 
-/-- The waits the code as it is has, on the fixed step: `--listen` and
+/-- The waits the a2e038f82 code had, on the Rust: `--listen` and
     `--connect` start the loop at once with the window up
     (`cli_link_freezes_window`); a peer that never says HELLO is waited for
-    in `.handshake`, the loop running, until its deadline or Cancel; a manual
-    Join to a host that drops SYNs (`bug_auto_probes_typed_host`'s address)
-    does not hang. -/
+    in `.handshake`, the loop running, until its deadline, the window
+    closes or (Network tab) Cancel; a manual Join to a host that drops SYNs
+    (`bug_auto_probes_typed_host`'s address) does not hang. -/
 theorem regress_net_waits :
     (let s := runF init [.boot (.link .gba false .ok)]
      s.freeze = .none ∧ s.pc = .emu ∧ s.setup = .listening ∧ s.win = true) ∧
     (let s := runF init [.boot (.cli .gba false)]
      s.freeze = .none ∧ s.pc = .emu ∧ s.setup = .connecting ∧ s.win = true) ∧
-    (let s := runF init ([.boot (.rom .gba)] ++
-       it .emuSkip false [.mouse true] .idle [.mLinkMenu] ++
-       it .emuSkip false [] (.connect .timeout) [])
+    (let s := runF init (openLocal ++ it .emuSkip false [] (.connect .timeout) [])
      s.freeze = .none ∧ s.setup = .handshake ∧ s.status = .empty ∧ s.nl = none) ∧
-    (let s := runF init ([.boot (.rom .gba)] ++
-       it .emuSkip false [.mouse true] .idle [.mLinkMenu] ++
+    (let s := runF init (openLocal ++
        it .emuSkip false [] (.connect .timeout) [] ++
        it (.emu .frame) false [] .idle [] ++
        it (.emu .frame) false [] (.hello .timeout) [])
      s.freeze = .none ∧ s.setup = .none ∧ s.status = .hsFailed ∧ s.auto = false) ∧
-    (let s := runF init ([.boot (.rom .gba)] ++
-       it .emuSkip false [.mouse true] .idle [.mLinkMenu] ++
-       it .emuSkip false [] (.connect .timeout) [.wCancel] ++
+    (let s := runF init (openLocal ++
+       it .emuSkip false [] (.connect .timeout) [.wClose] ++
        it .emuSkip false [] (.hello .ok) [])
      s.setup = .none ∧ s.nl = none) ∧
-    (let s := runF init ([.boot (.rom .gba)] ++
-       it .emuSkip false [.mouse true] .idle [.mLinkMenu] ++
+    (let s := runF init (openNet ++
+       it .emuSkip false [] .idle [.wJoin] .network ++
+       it .emuSkip false [] (.connect .timeout) [.wCancel] .network ++
+       it .emuSkip false [] (.hello .ok) [] .network)
+     s.setup = .none ∧ s.nl = none) ∧
+    (let s := runF init (openLocal ++
        it .emuSkip false [] (.connect .timeout) [] ++
        it .emuSkip false [] (.hello .ok) [])
      s.nl = some 0 ∧ s.status = .linked ∧ s.setup = .none) ∧
-    (runF init ([.boot (.rom .gba)] ++
-      it .emuSkip false [.mouse true] .idle [.mLinkMenu] ++
-      it .emuSkip false [] .idle [.wEditHost .other, .wJoin] ++
-      it .emuSkip false [] (.refused false false true) [])).freeze = .none := by
+    (runF init (openNet ++
+      it .emuSkip false [] .idle [.wEditHost .other, .wJoin] .network ++
+      it .emuSkip false [] (.refused false false true) [] .network)).freeze = .none := by
+  decide
+
+/-! ### Refuted for the Rust -/
+
+/-- `--listen PORT` opens the window asking for the Network tab
+    (`establish_netlink`: `link_tab = ltNetwork`, `link_tab_pick`). The new
+    tab bar draws Online first, which sets `link_tab` to Online before the
+    loop reaches the Network tab, so no SetSelected is passed (run headless
+    against the vendored ImGui). Even with the pick kept, ImGui draws
+    Online on the bar's first frame. So the second `update_link_auto` sees the Network tab
+    left for Online and cancels the Host: the window stays on the Online
+    tab, and the Network tab, once clicked, shows the Host/Join form and no
+    status. `--connect` loses its Join the same way, and a handshake already
+    begun is abandoned with a BYE. `--link-auto` (`main`: `link_tab =
+    ltLocal`, `link_tab_pick`) probes for one iteration, then stops. -/
+theorem bug_cli_link_cancelled_by_first_draw :
+    (let s := runF init ([.boot (.link .gba false .ok)] ++
+       it .emuSkip false [] .idle [] .online ++ it .emuSkip false [] .idle [] .online)
+     s.setup = .none ∧ s.server = false ∧ s.nl = none ∧ s.win = true ∧ s.tab = .online ∧
+       s.status = .empty) ∧
+    (let s := runF init ([.boot (.cli .gba false)] ++
+       it .emuSkip false [] .idle [] .online ++ it .emuSkip false [] .idle [] .online)
+     s.setup = .none ∧ s.nl = none ∧ s.win = true ∧ s.status = .empty) ∧
+    (let s := runF init ([.boot (.auto .gba)] ++ it .emuSkip false [] .idle [] .online)
+     s.auto = true ∧ s.setup = .connecting) ∧
+    (let s := runF init ([.boot (.auto .gba)] ++
+       it .emuSkip false [] .idle [] .online ++ it .emuSkip false [] .idle [] .online ++
+       it .emuSkip false [] .idle [] .online)
+     s.auto = false ∧ s.setup = .none ∧ s.nl = none ∧ s.win = true) := by
+  decide
+
+/-- Had the first frame drawn the Network tab, the Host would stay up. -/
+theorem ok_cli_link_kept_if_network_drawn :
+    let s := runF init ([.boot (.link .gba false .ok)] ++
+      it .emuSkip false [] .idle [] .network ++ it .emuSkip false [] .idle [] .network)
+    s.setup = .listening ∧ s.server = true := by
   decide
 
 /-! ## Part B: two processes over one socket
 
 Both processes have linked (Part A's `tLinked` on each side). What is left
-is the clock discipline (linkproto.nim 7-11, netcore.nim 12-27): each side
-free-runs but never more than `NETLINK_LEAD` (16384 cycles, ~1 ms) past the
-newest peer clock it has heard. That lead is far below one frame (280896
-cycles), so in frames: a side may start a frame only while its clock is not
-ahead of the peer's.
+is the clock discipline (netcore.rs): each side free-runs but never more
+than `NETLINK_LEAD` (16384 cycles, ~1 ms) past the newest peer clock it has
+heard. That lead is far below one frame (280896 cycles), so in frames: a
+side may start a frame only while its clock is not ahead of the peer's.
 
-`step_frame` (netlink.nim 123-150) does not return while the core is parked
-on the peer: it loops `pump(1)` until the peer's clock moves, a BYE arrives,
-EOF/reset raises, or 30 s pass. The whole main loop, input, ImGui and
-present included, waits with it: `blocked`.
+In a2e038f82 a linked frame did not return while the core was parked on
+the peer: it pumped the socket until the peer's clock moved, a BYE arrived,
+EOF/reset raised, or 30 s passed. The whole main loop, input, ImGui and
+present included, waited with it: `blocked`.
 
-Fast forward and 2x speed only make frames due more often (`gba_frame_due`,
-2369-2373); they are `ff` here and change nothing else. That is the point:
-the Tab key's suppression while linked (1681) is not needed for sync, and
-the menu (1353-1368) and the right trigger (1592-1602), which are not
-suppressed, cannot desync the pair either (`lead_bounded`). -/
+Fast forward and 2x speed only make frames due more often; they are `ff`
+here and change nothing else. The desktop now greys out all three ways in
+while linked (Tab, the menu, the right trigger), for the friend's sake: a
+side running ahead only stalls. `lead_bounded` shows sync never depended on
+that. -/
 
 structure Side where
-  linked  : Bool := true    -- app.netlink ≠ nil
-  paused  : Bool := false   -- app.paused: phase 1 does not run (2452), nothing pumps the socket
-  blocked : Bool := false   -- inside step_frame's stall loop: this process's main loop is stopped
-  clock   : Nat := 0        -- link frames emulated (NetCore.now() in frames)
-  ff      : Bool := false   -- apu.sync = false or turbo (menu 1353-1368, trigger 1592, not Tab)
-  bye     : Bool := false   -- our BYE is on the wire (teardown_netlink sends it, 1812)
+  linked  : Bool := true    -- app.netlink is Some
+  paused  : Bool := false   -- app.paused: phase 1 does not run the frame
+  blocked : Bool := false   -- parked on the peer inside a frame (a2e038f82: the main loop stopped)
+  clock   : Nat := 0        -- link frames emulated (NetCore::now in frames)
+  ff      : Bool := false   -- apu.sync = false or turbo
+  bye     : Bool := false   -- our BYE is on the wire (teardown sends it)
   gone    : Bool := false   -- the process has exited; the OS closed the socket
   deriving DecidableEq, Repr
 
@@ -1348,15 +1770,15 @@ structure Pair where
   a : Side := {}
   b : Side := {}
   pauseKill : Bool := false  -- ghost: a stall timeout ended the link while the peer was only paused
-  eofKill   : Bool := false  -- ghost: a link ended on EOF with no BYE (the error path, 2462)
+  eofKill   : Bool := false  -- ghost: a link ended on EOF with no BYE (the error path)
   deriving DecidableEq, Repr
 
 inductive PEv where
   | frame (i : Bool)               -- i's phase 1 with a linked frame due
-  | wake (i : Bool)                -- i's stall loop sees the peer's clock, BYE or EOF
-  | timeout (i : Bool)             -- i's STALL_TIMEOUT_MS expires (netlink.nim 144-146)
-  | pause (i : Bool)               -- Ctrl+P / Emulation > Pause (phase 3 / 5)
-  | setFF (i : Bool) (on : Bool)   -- Emulation > Fast Forward / 2x Speed, the right trigger
+  | wake (i : Bool)                -- i's parked frame sees the peer's clock, BYE or EOF
+  | timeout (i : Bool)             -- i's 30 s stall clock runs out
+  | pause (i : Bool)               -- Ctrl+P / Emulation > Pause
+  | setFF (i : Bool) (on : Bool)   -- fast forward / 2x speed
   | quit (i : Bool)                -- window close / Ctrl+Q / File > Exit
   | disconnect (i : Bool)          -- Link Cable > Disconnect
   deriving DecidableEq, Repr
@@ -1370,10 +1792,10 @@ structure Out where
   eof : Bool
   pk  : Bool
 
-/-- The link ends on this side: `teardown_netlink` sends BYE (1812) and drops it. -/
+/-- The link ends on this side: teardown sends BYE and drops it. -/
 def Side.down (me : Side) : Side := { me with linked := false, blocked := false, bye := true }
 
-/-- Phase 1 with a linked frame due (2452-2467): the frame, the peer's BYE
+/-- Phase 1 with a linked frame due: the frame, the peer's BYE
     (`peer_done`), EOF ("your friend disconnected"), or a park on the peer. -/
 def frameS (me o : Side) : Out :=
   if me.linked = false ∨ me.gone = true ∨ me.paused = true ∨ me.blocked = true then ⟨me, false, false⟩
@@ -1382,9 +1804,8 @@ def frameS (me o : Side) : Out :=
   else if me.clock ≤ o.clock then ⟨{ me with clock := me.clock + 1 }, false, false⟩
   else ⟨{ me with blocked := true }, false, false⟩
 
-/-- The stall loop's `pump(1)` (netlink.nim 143). A BYE sets
-    `peer_clock` to infinity (netcore.nim 698), so the frame completes and
-    the main loop tears down. -/
+/-- A parked frame's pump. A BYE sets the peer's clock to infinity
+    (`handle_msg`), so the frame completes and the link is torn down. -/
 def wakeS (me o : Side) : Out :=
   if me.blocked = false then ⟨me, false, false⟩
   else if o.bye = true then ⟨me.down, false, false⟩
@@ -1392,7 +1813,8 @@ def wakeS (me o : Side) : Out :=
   else if me.clock ≤ o.clock then ⟨{ me with blocked := false, clock := me.clock + 1 }, false, false⟩
   else ⟨me, false, false⟩
 
-/-- A blocked process takes no input: every user event needs `blocked = false`. -/
+/-- a2e038f82: a blocked process took no input: every user event needs
+    `blocked = false`. -/
 def evS (e : PEv) (me o : Side) : Out :=
   match e with
   | .frame _ => frameS me o
@@ -1404,7 +1826,7 @@ def evS (e : PEv) (me o : Side) : Out :=
   | .setFF _ on =>
       if me.blocked = true ∨ me.gone = true then ⟨me, false, false⟩
       else ⟨{ me with ff := on }, false, false⟩
-  | .quit _ =>                                                  -- no BYE (2606)
+  | .quit _ =>                                                  -- no BYE
       if me.blocked = true ∨ me.gone = true then ⟨me, false, false⟩
       else ⟨{ me with gone := true }, false, false⟩
   | .disconnect _ =>
@@ -1437,50 +1859,48 @@ theorem lead_step {p : Pair} (h : Lead p) (e : PEv) : Lead (pstep p e) := by
     simp only [pstep, PEv.side, upd, evS, frameS, wakeS, Side.down] <;>
     (repeat' split) <;> simp_all <;> omega
 
-/-- Frame advance and fast forward (menu, trigger, Tab) never let one side run
-    more than a frame ahead: they cannot desync the link. -/
+/-- Frame advance and fast forward never let one side run more than a frame
+    ahead: they cannot desync the link. -/
 theorem lead_bounded {p : Pair} (h : PReach p) : Lead p := by
   induction h with
   | init => simp [Lead]
   | step e _ ih => exact lead_step ih e
 
-/-- A pauses. B runs one frame ahead and parks in step_frame: B's whole
-    window stops (no input, no redraw, macOS's spinning cursor). Quit,
-    Pause and Disconnect on B do nothing until A unpauses. Anything else
-    that stops A's loop does the same: dragging A's window on macOS, A's own
-    blocking connect or handshake, A's 3 s `close` drain. -/
+/-- A pauses. B runs one frame ahead and parks: B's whole window stopped (no
+    input, no redraw, macOS's spinning cursor). Quit, Pause and Disconnect
+    on B did nothing until A unpaused. Anything else that stopped A's loop
+    did the same: dragging A's window on macOS, A's own blocking connect or
+    handshake, A's 3 s close drain. -/
 theorem bug_peer_pause_freezes_other_window :
     let p := prun {} [.pause false, .frame true, .frame true]
     p.a.paused = true ∧ p.b.blocked = true ∧
       pstep p (.quit true) = p ∧ pstep p (.disconnect true) = p ∧ pstep p (.pause true) = p := by
   decide
 
-/-- ...and after 30 s B drops the link ("stalled waiting for your friend"), though A
-    only paused. A reads the BYE when it unpauses. -/
+/-- ...and after 30 s B dropped the link ("stalled waiting for your
+    friend"), though A only paused. A reads the BYE when it unpauses. -/
 theorem bug_peer_pause_ends_link :
     let p := prun {} [.pause false, .frame true, .frame true, .timeout true]
     p.pauseKill = true ∧ p.b.linked = false ∧ p.a.linked = true := by decide
 
 /-- A quits while linked: no BYE (Part A `bug_quit_while_linked_sends_no_bye`),
-    so B's link ends on the error path, where a parked exchange is left busy
+    so B's link ended on the error path, where a parked exchange was left busy
     (Part A `bug_lost_peer_leaves_transfer_busy`). -/
 theorem bug_quit_ends_peer_link_without_bye :
     (prun {} [.quit false, .frame true]).eofKill = true := by decide
 
-/-! ### The fix, as shipped
+/-! ### The code as it is (Rust)
 
 * The desktop steps a linked frame with `step_frame_for(8 ms)`: parked on
   the peer, it returns to the main loop with the frame still in progress
-  (`try_advance` resumes it) and the stall deadline kept in the NetLink
+  (`try_advance` resumes it) and the stall deadline kept in the `NetLink`
   across calls. The loop keeps handling input and drawing; the Link Cable
-  window says "Waiting for your friend...". The harness keeps the
-  blocking `step_frame`. So a blocked side takes input: `evSF` lets Pause,
-  Quit and Disconnect act while `blocked`.
+  window says "Waiting for your friend...". So a blocked side takes input:
+  `evSF` lets Pause, Quit and Disconnect act while `blocked`.
 * While paused the loop still pumps the socket (`service_netlink`:
-  `NetLink.idle`), and CLOCK carries bit 2 "paused" (`LINK_CLOCK_PAUSED`,
-  docs/dev/multiplayer.md) from `NetLink.set_paused`; the peer's stall deadline
-  is re-armed while that bit is set. Builds without the bit ignore it
-  (only SO is read from CLOCK's flags), so they time out as before.
+  `idle_net_link`), and CLOCK carries a "paused" bit (`set_paused`); `advance`
+  re-arms the stall deadline while the peer's bit is set. Builds without the
+  bit ignore it, so they time out as before.
 * Part A fix 6: a quit sends BYE. -/
 
 def evSF (e : PEv) (me o : Side) : Out :=
@@ -1519,14 +1939,14 @@ theorem psafeF_step {p : Pair} (h : PSafe p) (e : PEv) : PSafe (pstepF p e) := b
     (repeat' split) <;> simp_all <;> (try omega) <;>
     (by_cases hx : p.a.linked = true <;> by_cases hy : p.b.linked = true <;> simp_all)
 
-/-- With the fix: the clocks stay in lead, a pause never ends the link, and
+/-- On the Rust: the clocks stay in lead, a pause never ends the link, and
     every end reaches the peer as a BYE. -/
 theorem pairF_reachable {p : Pair} (h : PReachF p) : PSafe p := by
   induction h with
   | init => simp [PSafe, Lead]
   | step e _ ih => exact psafeF_step ih e
 
-/-- With the fix, Quit and Pause always act on B, blocked or not. -/
+/-- On the Rust, Quit and Pause always act on B, blocked or not. -/
 theorem pairF_responsive (p : Pair) (h : p.b.gone = false) :
     (pstepF p (.quit true)).b.gone = true ∧ (pstepF p (.pause true)).b.paused = !p.b.paused := by
   simp [pstepF, PEv.side, upd, evSF, h]
@@ -1538,11 +1958,11 @@ theorem regress_peer_pause :
 
 /-! ## Part C: the zero-config auto-pair race
 
-Two instances on one machine, both auto-pairing (Link Cable window open, or
-`--link-auto`). Each probes 127.0.0.1:47810 (`service_link_setup`
-lsConnecting, 2008-2031); after `LINK_AUTO_CONNECT_TRIES` = 3 refused probes
-it binds 47810 WITHOUT SO_REUSEADDR and listens (`link_auto_listen`,
-1967-1984); if the bind fails it goes back to probing.
+Two instances on one machine, both auto-pairing (the Link Cable window on
+the Local tab, or `--link-auto`). Each probes 127.0.0.1:47810
+(`service_setup`, lsConnecting); after `LINK_AUTO_CONNECT_TRIES` = 3
+refused probes it binds 47810 and listens (`auto_listen`); if the bind fails
+it goes back to probing. In a2e038f82 the bind had no SO_REUSEADDR.
 
 Kernel facts, measured on this Mac (macOS, 2026-09-23, Python sockets):
 * a bind without SO_REUSEADDR fails (EADDRINUSE) while the port has a
@@ -1550,10 +1970,8 @@ Kernel facts, measured on this Mac (macOS, 2026-09-23, Python sockets):
 * TIME_WAIT on 47810 lasts 30.9 s when the host side closes first;
 * with SO_REUSEADDR the bind succeeds during TIME_WAIT or an established
   connection, and STILL fails while another socket listens on the port
-  (with or without SO_REUSEADDR). So the comment at 1969-1972 ("On macOS
-  SO_REUSEADDR lets a second bind to the same port silently succeed") is
-  not what this Mac does; it describes Windows, where SO_REUSEADDR allows a
-  second bind and SO_EXCLUSIVEADDRUSE prevents it.
+  (with or without SO_REUSEADDR). Windows differs: there SO_REUSEADDR allows
+  a second bind and SO_EXCLUSIVEADDRUSE prevents it.
 
 A connect succeeds whenever some socket listens on the port, whether or not
 anything will ever `accept` it: the kernel completes the handshake into the
@@ -1561,11 +1979,11 @@ backlog. -/
 
 inductive AP where
   | off              -- not pairing
-  | probe (n : Nat)  -- lsConnecting under link_auto; n refused probes since the last reset
-  | listen           -- lsListening under link_auto
+  | probe (n : Nat)  -- lsConnecting under auto; n refused probes since the last reset
+  | listen           -- lsListening under auto
   | linked (unit : Nat)
-  | frozen           -- in finish_link's handshake with nobody on the other end (UI frozen, 30 s)
-  | stuck            -- finish_link failed: link_auto, lsNone, "Waiting to pair..." forever
+  | frozen           -- a2e038f82: in the handshake with nobody on the other end (UI frozen, 30 s)
+  | stuck            -- a2e038f82: the handshake failed: auto, lsNone, "Waiting to pair..." forever
   deriving DecidableEq, Repr
 
 structure Race where
@@ -1577,19 +1995,19 @@ structure Race where
   deriving DecidableEq, Repr
 
 inductive REv where
-  | open (i : Bool)               -- the Link Cable window opens: link_auto_start
-  | probe (i : Bool)              -- one probe (2014-2018)
-  | bind (i : Bool)               -- link_auto_listen after 3 refusals (2026-2028)
-  | acceptErr (i : Bool)          -- accept raised (1997-2001)
-  | helloTimeout (i : Bool)       -- HELLO_TIMEOUT_MS in finish_link
-  | close (i : Bool)              -- the window closes: link_auto_stop
+  | open (i : Bool)               -- auto-pairing starts: auto_start
+  | probe (i : Bool)              -- one probe
+  | bind (i : Bool)               -- auto_listen after 3 refusals
+  | acceptErr (i : Bool)          -- accept failed
+  | helloTimeout (i : Bool)       -- the HELLO deadline
+  | close (i : Bool)              -- the window closes (or leaves the tab): auto_stop
   | endSession (hostFirst : Bool) -- the pair unlinks; the side that closes first keeps TIME_WAIT
   | twExpire
   deriving DecidableEq, Repr
 
-/-- `rprobe me other mine theirs`: one probe by `me`. `theirs` = the other
-    process holds the listener, `mine` = we do (a leaked one). Returns the
-    new (me, other, port cleared and held). -/
+/-- `rprobe me other theirs portFree`: one probe by `me`. `theirs` = the
+    other process holds the listener. Returns the new (me, other, port
+    cleared and held). -/
 def rprobe (me o : AP) (theirs : Bool) (portFree : Bool) : AP × AP × Bool :=
   match me with
   | .probe n =>
@@ -1598,6 +2016,7 @@ def rprobe (me o : AP) (theirs : Bool) (portFree : Bool) : AP × AP × Bool :=
       else (.frozen, o, false)                                         -- into a backlog nobody accepts
   | _ => (me, o, false)
 
+/-- The a2e038f82 code. -/
 def rstep (r : Race) : REv → Race
   | .open false => if r.a = .off then { r with a := .probe 0 } else r
   | .open true => if r.b = .off then { r with b := .probe 0 } else r
@@ -1625,7 +2044,7 @@ def rstep (r : Race) : REv → Race
             else { r with b := .probe 0 }
           else r
       | _ => r
-  | .acceptErr false => if r.a = .listen then { r with a := .probe 0 } else r   -- link_server stays open
+  | .acceptErr false => if r.a = .listen then { r with a := .probe 0 } else r   -- the listener stays open
   | .acceptErr true => if r.b = .listen then { r with b := .probe 0 } else r
   | .helloTimeout false => if r.a = .frozen then { r with a := .stuck } else r
   | .helloTimeout true => if r.b = .frozen then { r with b := .stuck } else r
@@ -1672,7 +2091,7 @@ theorem rinv_step {r : Race} (h : RInv r) (e : REv) : RInv (rstep r e) := by
     (repeat' split) <;> simp_all [AP.isLinked, AP.unit] <;>
     (repeat' split) <;> simp_all [AP.isLinked, AP.unit]
 
-/-- The code as it is: two instances never both host and never pair as the same unit. -/
+/-- a2e038f82: two instances never both host and never pair as the same unit. -/
 theorem race_inv {r : Race} (h : RReach r) : RInv r := by
   induction h with
   | init => simp [RInv, AP.isLinked]
@@ -1685,9 +2104,9 @@ theorem ok_symmetric_start_pairs :
                       .probe false, .probe true, .bind false, .bind true, .probe true]
     r.a = .linked 0 ∧ r.b = .linked 1 := by decide
 
-/-- After a session the host's end of 47810 sits in TIME_WAIT (30.9 s
-    measured), so neither instance can auto-host: both show "Waiting to
-    pair..." until it expires. A delay, not a deadlock
+/-- After a session the host's end of 47810 sat in TIME_WAIT (30.9 s
+    measured), so neither instance could auto-host: both showed "Waiting to
+    pair..." until it expired. A delay, not a deadlock
     (`ok_repair_after_time_wait`). -/
 theorem bug_repair_waits_for_time_wait :
     let r := rrun {} [.open false, .open true, .probe false, .probe false, .probe false, .bind false,
@@ -1703,10 +2122,10 @@ theorem ok_repair_after_time_wait :
                       .bind false, .probe true]
     r.a = .linked 0 ∧ r.b = .linked 1 := by decide
 
-/-- An accept error leaves A's listener open while A probes again (Part A
+/-- An accept error left A's listener open while A probed again (Part A
     `bug_accept_error_leaks_listener`). A's own probe and B's both connect
-    into that backlog, nobody accepts, both windows freeze 30 s, and both
-    are then stranded on "Waiting to pair...". -/
+    into that backlog, nobody accepts, both windows froze 30 s, and both
+    were then stranded on "Waiting to pair...". -/
 theorem bug_leaked_listener_freezes_both :
     let r := rrun {} [.open false, .probe false, .probe false, .probe false, .bind false,
                       .acceptErr false, .open true, .probe true, .probe false]
@@ -1714,13 +2133,13 @@ theorem bug_leaked_listener_freezes_both :
       (rrun r [.helloTimeout false, .helloTimeout true]).a = .stuck ∧
       (rrun r [.helloTimeout false, .helloTimeout true]).b = .stuck := by decide
 
-/-! ### The fix, designed
+/-! ### The code as it is (Rust)
 
-* Close `link_server` on an accept error (Part A fix 3).
-* Bind the auto listener WITH SO_REUSEADDR on POSIX (a second listener is
-  still refused, measured above, so the race is still broken, but TIME_WAIT
-  and a live session's endpoint no longer block it), and with
-  SO_EXCLUSIVEADDRUSE on Windows. -/
+* An accept error closes the listener (`service_setup`).
+* `auto_listen` binds with SO_REUSEADDR on POSIX (a second listener is still
+  refused, measured above, so the race is still broken, but TIME_WAIT and a
+  live session's endpoint no longer block it), and with SO_EXCLUSIVEADDRUSE
+  on Windows. -/
 
 def rstepF (r : Race) : REv → Race
   | .bind false =>
