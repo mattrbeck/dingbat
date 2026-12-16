@@ -48,18 +48,17 @@ use dingbat_core::common::linksync::{CORE_ID, bios_identity};
 use dingbat_core::common::rewind::{
     REWIND_CAP_BYTES, REWIND_INTERVAL, REWIND_KEY_EVERY, Rewind, new_rewind,
 };
-use dingbat_core::common::rom_exts::{GB_ROM_EXTS, ROM_EXTS};
+use dingbat_core::common::rom_exts::GB_ROM_EXTS;
 use dingbat_core::common::serialize::{
     STATE_HEADER_SIZE, StateError, StateRejectKind, last_state_error, last_state_reject_kind, pack_state,
     seal_state, set_last_state_error, set_last_state_reject_kind,
 };
-use dingbat_core::common::timestretch::TimeStretch;
 use dingbat_core::gb::{self, Gb, GbLink, GbPrinter, GbRollbackSession};
 use dingbat_core::gba::{self, Gba, Link, RollbackSession};
+use dingbat_core::nds::host::{self, is_nds_file, looks_like_nds_rom};
 use dingbat_core::nds::{self, Nds, NdsButton, NdsButton::*};
 use dingbat_core::solo::Solo;
 use std::cell::RefCell;
-use std::io::Read;
 use std::sync::{Mutex, MutexGuard};
 
 pub const GBA_W: isize = 240;
@@ -283,12 +282,7 @@ pub struct State {
     pub nds_save_path: String,
     pub nds_lid_closed: bool,
 
-    pub nds_out: Vec<f32>,
-    pub nds_stretch: Option<TimeStretch>,
-    pub nds_stretch_on: bool,
-    pub nds_stretch_in: isize, // frames pushed / pulled since it engaged
-    pub nds_stretch_out: isize,
-    pub nds_turbo_parity: bool,
+    pub nds_sound: host::SoundOut,
 
     // --- Core faults ---
     pub core_fault: String,                 // "" while the core is sound, else what stopped it
@@ -382,12 +376,7 @@ impl State {
             nds_fw_base: Vec::new(),
             nds_save_path: String::new(),
             nds_lid_closed: false,
-            nds_out: Vec::new(),
-            nds_stretch: None,
-            nds_stretch_on: false,
-            nds_stretch_in: 0,
-            nds_stretch_out: 0,
-            nds_turbo_parity: false,
+            nds_sound: host::SoundOut::default(),
             core_fault: String::new(),
             core_fault_frame: -1,
             core_fault_count: 0,
@@ -745,126 +734,6 @@ fn read_bytes(path: &str) -> Vec<u8> {
     std::fs::read(path).unwrap_or_default()
 }
 
-fn looks_like_nds_rom(head: &[u8]) -> bool {
-    // GBATEK's header checks, as the web's NdsUtil.looksLikeNdsRom: the logo's
-    // CRC CF56h at 15Ch, or the header CRC16 at 15Eh over 000h..15Dh.
-    if head.len() < 0x200 {
-        return false;
-    }
-    let logo = (head[0x15C] as u16) | ((head[0x15D] as u16) << 8);
-    if logo == 0xCF56u16 {
-        return true;
-    }
-    let crc = (head[0x15E] as u16) | ((head[0x15F] as u16) << 8);
-    crc == nds::boot::crc16(&head[0..=0x15D], 0xFFFFu16)
-}
-
-fn is_nds_file(path: &str) -> bool {
-    // A DS game: `.nds`, or a file of another name (not a GB/GBA one) whose
-    // header passes the DS checks.
-    let ext = ext_lower(path);
-    if ext == ".nds" {
-        return true;
-    }
-    if ROM_EXTS.contains(&ext.as_str()) || !file_exists(path) {
-        return false;
-    }
-    let Ok(f) = std::fs::File::open(path) else { return false };
-    let mut head: Vec<u8> = Vec::with_capacity(0x200);
-    if f.take(0x200).read_to_end(&mut head).is_err() || head.len() != 0x200 {
-        return false;
-    }
-    looks_like_nds_rom(&head)
-}
-
-// The firmware flash (docs/nds/web.md "Firmware settings"): one per console,
-// shared by every DS game, kept with the base it was written on.
-
-const NDS_FW_BUILTIN: &[u8] = b"built-in";
-/// The flash file's trailer: base bytes, base length (u32 LE), this magic.
-const NDS_FLASH_MAGIC: &[u8] = b"DGBNDSFW";
-
-fn fw_base_of(dump: &[u8]) -> Vec<u8> {
-    if dump.is_empty() {
-        return NDS_FW_BUILTIN.to_vec();
-    }
-    let mut h = 0x811c9dc5u32;
-    for &b in dump {
-        h = (h ^ (b as u32)) * 0x01000193u32;
-    }
-    format!("{}:{}", h, dump.len()).into_bytes()
-}
-
-fn fw_user_area(img: &[u8]) -> (isize, isize) {
-    // [020h]*8 - 400h to + 200h: the three access points and both user
-    // settings copies (3FE00h when the header says nothing usable).
-    let mut u: isize = if img.len() >= 0x22 { ((img[0x20] as isize) | ((img[0x21] as isize) << 8)) * 8 } else { 0 };
-    if u <= 0 || u + 0x200 > img.len() as isize {
-        u = 0x3FE00;
-    }
-    (isize::max(0, u - 0x400), u + 0x200)
-}
-
-fn fw_overlay_user(base: &[u8], written: &[u8]) -> Vec<u8> {
-    // `base` with `written`'s user area; empty when the two place it apart.
-    let (s, e) = fw_user_area(base);
-    let (ws, we) = fw_user_area(written);
-    if s != ws || e != we || (written.len() as isize) < e || (base.len() as isize) < e {
-        return Vec::new();
-    }
-    let mut result = base.to_vec();
-    result[s as usize..e as usize].copy_from_slice(&written[s as usize..e as usize]);
-    result
-}
-
-fn read_flash_record(path: &str) -> (Vec<u8>, Vec<u8>) {
-    let raw = read_bytes(path);
-    let m = NDS_FLASH_MAGIC.len();
-    if raw.len() < m + 4 {
-        return (Vec::new(), Vec::new());
-    }
-    if &raw[raw.len() - m..] != NDS_FLASH_MAGIC {
-        return (Vec::new(), Vec::new());
-    }
-    let lp = raw.len() - m - 4;
-    let blen = (raw[lp] as isize)
-        | ((raw[lp + 1] as isize) << 8)
-        | ((raw[lp + 2] as isize) << 16)
-        | ((raw[lp + 3] as isize) << 24);
-    if blen < 0 || blen > lp as isize {
-        return (Vec::new(), Vec::new());
-    }
-    let blen = blen as usize;
-    let base = raw[lp - blen..lp].to_vec();
-    let data = raw[..lp - blen].to_vec();
-    (data, base)
-}
-
-fn write_flash_record(path: &str, data: &[u8], base: &[u8]) -> std::io::Result<()> {
-    let mut s = data.to_vec();
-    s.extend_from_slice(base);
-    let n = base.len() as u32;
-    for i in 0..4 {
-        s.push(((n >> (8 * i)) & 0xFF) as u8);
-    }
-    s.extend_from_slice(NDS_FLASH_MAGIC);
-    write_save_file(path, &s, true)
-}
-
-fn nds_firmware_for(st: &State, dump: Vec<u8>, base: &[u8]) -> Vec<u8> {
-    // The firmware the next boot gets: the written record on this base, else
-    // the dump, else empty (the core synthesizes one).
-    let (rec_data, rec_base) = read_flash_record(&st.nds_flash_path);
-    if rec_base != base || rec_data.is_empty() {
-        return dump;
-    }
-    if !dump.is_empty() {
-        return rec_data;
-    }
-    let laid = fw_overlay_user(&nds::boot::synth_firmware(), &rec_data);
-    if !laid.is_empty() { laid } else { rec_data }
-}
-
 fn nds_flush(st: &mut State) {
     // The battery file when the game wrote the chip, and the flash when a
     // game wrote it (and there is somewhere to keep it). A write that fails
@@ -878,7 +747,7 @@ fn nds_flush(st: &mut State) {
         }
     }
     if n.spi.firmware_dirty && !nds_flash_path.is_empty() {
-        if write_flash_record(nds_flash_path, &n.spi.firmware, nds_fw_base).is_ok() {
+        if write_save_file(nds_flash_path, &host::flash_record(&n.spi.firmware, nds_fw_base), true).is_ok() {
             n.spi.firmware_dirty = false;
         }
     }
@@ -889,109 +758,30 @@ fn nds_flush(st: &mut State) {
 // Pacing thresholds are the GB APU's, in frames: ahead past 512 queued,
 // blocking backstop past 4096.
 
-pub const NDS_AUDIO_RATE: isize = (nds::spu::SAMPLE_RATE + 0.5) as isize; // 32728 (32728.498)
-pub const NDS_FRAME_SAMPLES: isize = (nds::sched::FRAME_CYCLES / nds::spu::SPU_TICK_CYCLES) as isize; // 547 a frame
-const NDS_SYNC_AHEAD_BYTES: u32 = 512u32 * 8;
-const NDS_SYNC_BACKSTOP_BYTES: u32 = 4096u32 * 8;
+pub const NDS_AUDIO_RATE: isize = host::AUDIO_RATE;
 
 fn nds_audio_open() {
     let _ = audio_open(SampleFormat::F32, NDS_AUDIO_RATE, true);
 }
 
 fn nds_queue_audio(st: &mut State) {
-    // This frame's samples into the ring, after volume and 2x. Asleep or
-    // switched off the SPU stands still, but time does not: a frame's worth
-    // of silence keeps the ring's clock pacing the frames at real speed.
-    let State {
-        cores,
-        nds_out,
-        nds_stretch,
-        nds_stretch_on,
-        nds_stretch_in,
-        nds_stretch_out,
-        nds_turbo_parity,
-        opt_mute,
-        opt_volume,
-        opt_turbo,
-        opt_pitch_correct,
-        opt_fast_forward,
-        ..
-    } = &mut *st;
-    let n_ = cores.nds_();
-    let made = n_.spu.sample_count() as isize;
-    let n = if n_.asleep() { isize::max(made, NDS_FRAME_SAMPLES) } else { made };
-    if n == 0 {
-        return;
-    }
-    let silent = *opt_mute || *opt_volume <= 0;
-    let vf = *opt_volume as f32 / 100f32;
-    nds_out.resize((2 * n) as usize, 0.0);
-    for i in 0..(2 * n) as usize {
-        nds_out[i] = if silent || i as isize >= 2 * made {
-            0f32
-        } else if vf != 1f32 {
-            n_.spu.samples[i] * vf
-        } else {
-            n_.spu.samples[i]
-        };
-    }
-    n_.spu.clear_samples();
-    let mut frames = n;
-    if *opt_turbo {
-        if *opt_pitch_correct && !silent {
-            // WSOLA: every frame in, exactly half as many out over time.
-            if !*nds_stretch_on {
-                match nds_stretch {
-                    None => *nds_stretch = Some(TimeStretch::new()),
-                    Some(s) => s.reset(),
-                }
-                *nds_stretch_on = true;
-                *nds_stretch_in = 0;
-                *nds_stretch_out = 0;
-            }
-            let ts = nds_stretch.as_mut().unwrap();
-            for i in 0..n as usize {
-                ts.push(nds_out[2 * i], nds_out[2 * i + 1]);
-            }
-            *nds_stretch_in += n;
-            frames = *nds_stretch_in / 2 - *nds_stretch_out;
-            for o in 0..frames as usize {
-                let (l, r) = ts.pull();
-                nds_out[2 * o] = l;
-                nds_out[2 * o + 1] = r;
-            }
-            *nds_stretch_out += frames;
-        } else {
-            // Every other frame: the octave-up 2x.
-            *nds_stretch_on = false;
-            frames = 0;
-            for i in 0..n as usize {
-                *nds_turbo_parity = !*nds_turbo_parity;
-                if *nds_turbo_parity {
-                    nds_out[2 * frames as usize] = nds_out[2 * i];
-                    nds_out[2 * frames as usize + 1] = nds_out[2 * i + 1];
-                    frames += 1;
-                }
-            }
-        }
-    } else {
-        *nds_stretch_on = false;
-    }
-    if frames == 0 {
+    let State { cores, nds_sound, opt_mute, opt_volume, opt_turbo, opt_pitch_correct, opt_fast_forward, .. } = &mut *st;
+    let out = nds_sound.frame(cores.nds_(), *opt_volume as isize, *opt_mute, *opt_turbo, *opt_pitch_correct);
+    if out.is_empty() {
         return;
     }
     if *opt_fast_forward {
         audio_clear(); // keep only the freshest, as the APUs do unsynced
     } else {
-        while audio_queued() > NDS_SYNC_BACKSTOP_BYTES {
+        while audio_queued() > host::SYNC_BACKSTOP_BYTES {
             audio_wait(1);
         }
     }
-    audio_put_f32(&nds_out[..(frames * 2) as usize]);
+    audio_put_f32(out);
 }
 
 fn nds_audio_ahead(st: &State) -> bool {
-    !st.opt_fast_forward && audio_queued() > NDS_SYNC_AHEAD_BYTES
+    !st.opt_fast_forward && audio_queued() > host::SYNC_AHEAD_BYTES
 }
 
 fn nds_build(st: &mut State, rom: Vec<u8>, save: Vec<u8>, firmware: Vec<u8>) {
@@ -1020,7 +810,7 @@ fn nds_build(st: &mut State, rom: Vec<u8>, save: Vec<u8>, firmware: Vec<u8>) {
     nds_apply_raster(st);
     st.nds_lid_closed = false;
     st.cores.nds_().set_lid(false);
-    st.nds_stretch_on = false;
+    st.nds_sound.restart();
     nds_audio_open();
 }
 
@@ -1337,11 +1127,10 @@ fn load_rom_try(st: &mut State, path: &str, bios: &str, ext: &str) -> Res<i32> {
         st.nds_bios9 = read_bytes(&st.nds_bios9_path);
         st.nds_bios7 = read_bytes(&st.nds_bios7_path);
         let dump = read_bytes(&st.nds_firmware_path);
-        st.nds_fw_base = fw_base_of(&dump);
+        st.nds_fw_base = host::fw_base_of(&dump);
         st.nds_save_path = change_file_ext(path, "sav");
         let save = read_bytes(&st.nds_save_path);
-        let base = st.nds_fw_base.clone();
-        let fw = nds_firmware_for(st, dump, &base);
+        let fw = host::firmware_for(&read_bytes(&st.nds_flash_path), dump, &st.nds_fw_base);
         nds_build(st, rom, save, fw);
         st.state_kind = ekNDS;
     } else if GB_ROM_EXTS.contains(&ext) {

@@ -81,6 +81,7 @@ pub mod ipc;
 pub mod irq;
 #[path = "io/mic.rs"]
 pub mod mic;
+pub mod host;
 #[path = "nds.rs"]
 pub mod nds;
 #[path = "gpu3d/render.rs"]
