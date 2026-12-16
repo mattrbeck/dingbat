@@ -239,7 +239,6 @@ pub struct State {
     pub opt_fifo_interp: bool,
     pub opt_sgb: bool,
     pub opt_sgb_border: bool,
-    pub opt_gb_model: i32, // 0 = from the cart header, 1 = DMG, 2 = CGB
     pub opt_silent: bool,
     pub opt_volume: i32,
     pub opt_mute: bool,
@@ -343,7 +342,6 @@ impl State {
             opt_fifo_interp: true,
             opt_sgb: false,
             opt_sgb_border: true,
-            opt_gb_model: 0,
             opt_silent: false,
             opt_volume: 100,
             opt_mute: false,
@@ -1136,7 +1134,7 @@ fn load_rom_try(st: &mut State, path: &str, bios: &str, ext: &str) -> Res<i32> {
     } else if GB_ROM_EXTS.contains(&ext) {
         st.state_kind = ekGB;
         let bootrom = if !bios.is_empty() && file_exists(bios) { bios } else { "" };
-        let g = gb::new_gb(bootrom, path, false, !bootrom.is_empty(), st.opt_gb_model == 2, st.opt_gb_model == 1)
+        let g = gb::new_gb(bootrom, path, false, !bootrom.is_empty(), false, false)
             .map_err(io)?;
         st.cores.state_gb = Some(g);
         let opt_sgb = st.opt_sgb;
@@ -1181,24 +1179,6 @@ fn load_rom_try(st: &mut State, path: &str, bios: &str, ext: &str) -> Res<i32> {
 pub fn dingbat_load_rom(st: &mut State, rom_path: &str, bios_path: Option<&str>) -> i32 {
     let bios = bios_path.unwrap_or("");
     load_rom_impl(st, rom_path, bios)
-}
-
-/// Write the image to persist_path (battery saves go alongside it) and load
-/// it. dingbat_load_rom's codes, or -3 if the bytes could not be written.
-pub fn dingbat_load_rom_bytes(
-    st: &mut State,
-    data: Option<&[u8]>,
-    persist_path: Option<&str>,
-    bios_path: Option<&str>,
-) -> i32 {
-    let (Some(image), Some(persist_path)) = (data, persist_path) else { return -3 };
-    if image.is_empty() {
-        return -3;
-    }
-    if std::fs::write(persist_path, image).is_err() {
-        return -3;
-    }
-    dingbat_load_rom(st, persist_path, bios_path)
 }
 
 /// Drop the core (closing a game), flushing its battery save first unless
@@ -1490,11 +1470,6 @@ fn nds_apply_raster(st: &mut State) {
 pub fn dingbat_nds_set_raster_threads(st: &mut State, n: i32) {
     st.nds_raster_threads = (n as isize).clamp(0, 8);
     nds_apply_raster(st);
-}
-
-/// The threads the running DS game's 3D is drawn on (1 with none running).
-pub fn dingbat_nds_raster_threads(st: &mut State) -> i32 {
-    if st.state_kind == ekNDS { st.cores.nds_().gpu3d.raster.threads as i32 } else { 1 }
 }
 
 /// The HD scale the running DS game draws at (1 = none); with no DS game,
@@ -1926,10 +1901,6 @@ pub fn dingbat_set_gba_bios_mode(st: &mut State, mode: i32) {
 
 pub fn dingbat_set_gba_run_bios(st: &mut State, on: i32) {
     st.opt_gba_run_bios = on != 0;
-}
-
-pub fn dingbat_set_gb_model(st: &mut State, model: i32) {
-    st.opt_gb_model = model.clamp(0, 2);
 }
 
 /// Remembered for later cores and applied to the live one.
@@ -2530,12 +2501,6 @@ fn clip_note_frame(st: &mut State) {
     seg_note(st, if st.ahead_frame { b | SEG_AHEAD } else { b });
 }
 
-pub fn dingbat_set_clip_cap(st: &mut State, bytes: i32) {
-    if bytes > 0 {
-        st.clip.cap_bytes = bytes as isize;
-    }
-}
-
 /// How far back a clip may start, in frames.
 pub fn dingbat_clip_history_frames(st: &mut State) -> i32 {
     if st.state_kind == ekNone {
@@ -3103,17 +3068,6 @@ pub fn dingbat_rollback_feed(st: &mut State, frame: i32, bits: i32) {
 
 pub fn dingbat_rollback_active(st: &mut State) -> i32 {
     if rb_active(st) { 1 } else { 0 }
-}
-
-/// Monotonic count of transfers on the emulated cable.
-pub fn dingbat_rollback_transfers(st: &mut State) -> i32 {
-    if let Some(rb) = st.cores.rb_gb.as_deref() {
-        return (rb.link.transfers & 0x7fffffff) as i32;
-    }
-    if let Some(rb) = st.cores.rb_gba.as_deref() {
-        return (rb.link.transfers & 0x7fffffff) as i32;
-    }
-    0
 }
 
 /// End the session with nothing kept running (both battery saves written).

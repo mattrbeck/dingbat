@@ -208,7 +208,6 @@ export! {
     dingbat_is_nds() -> i32;
     dingbat_set_gba_bios_mode(mode: i32);
     dingbat_set_gba_run_bios(on: i32);
-    dingbat_set_gb_model(model: i32);
     dingbat_set_sgb(on: i32);
     dingbat_run_frame();
     dingbat_run_frame_ahead(n: i32);
@@ -219,7 +218,6 @@ export! {
     dingbat_nds_top_rgba() -> *const u32;
     dingbat_nds_set_hd(k: i32);
     dingbat_nds_set_raster_threads(n: i32);
-    dingbat_nds_raster_threads() -> i32 = 1;
     dingbat_nds_hd_scale() -> i32;
     dingbat_nds_hd_fb() -> *const u16;
     dingbat_nds_hd_fb_width() -> i32;
@@ -298,7 +296,6 @@ export! {
     dingbat_rewind_scrub_save_differs(sample: i32) -> i32;
     dingbat_rewind_scrub_state_size(sample: i32) -> i32;
     dingbat_rewind_commit(sample: i32) -> i32;
-    dingbat_set_clip_cap(bytes: i32);
     dingbat_clip_history_frames() -> i32;
     dingbat_clip_scrub_generate(max_samples: i32) -> i32;
     dingbat_clip_scrub_thumb_w() -> i32;
@@ -323,7 +320,6 @@ export! {
     dingbat_rollback_tick(local_bits: i32) -> i32 = -1;
     dingbat_rollback_feed(frame: i32, bits: i32);
     dingbat_rollback_active() -> i32;
-    dingbat_rollback_transfers() -> i32;
     dingbat_rollback_exit();
     dingbat_rollback_exit_to_single() -> i32;
     dingbat_rollback_head() -> i32;
@@ -437,23 +433,6 @@ pub unsafe extern "C" fn dingbat_load_rom(rom_path: *const c_char, bios_path: *c
         // SAFETY: the caller's contract above.
         let (rom, bios) = unsafe { (str_in(rom_path), str_in(bios_path)) };
         with_state(|st| api::dingbat_load_rom(st, &rom.unwrap_or_default(), bios.as_deref()))
-    })
-}
-
-/// # Safety
-/// `data` is NULL or `len` readable bytes; each path NULL or a C string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn dingbat_load_rom_bytes(
-    data: *const c_void,
-    len: i32,
-    persist_path: *const c_char,
-    bios_path: *const c_char,
-) -> i32 {
-    exported(-2, || {
-        // SAFETY: the caller's contract above.
-        let (data, persist, bios) =
-            unsafe { (slice_in(data.cast::<u8>(), len), str_in(persist_path), str_in(bios_path)) };
-        with_state(|st| api::dingbat_load_rom_bytes(st, data, persist.as_deref(), bios.as_deref()))
     })
 }
 

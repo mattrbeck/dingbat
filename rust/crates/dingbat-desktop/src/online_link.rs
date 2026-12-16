@@ -445,7 +445,6 @@ pub struct OnlineLink {
     session: Option<SessionRef>,
     timers: Vec<TimerRef>,
     away_card: Option<TimerRef>,
-    went_away_at: i64,
     // The rollback session, once built
     pub rb_gba: Option<RollbackSession>,
     pub rb_gb: Option<GbRollbackSession>,
@@ -535,7 +534,6 @@ pub fn new_online_link(cache_dir: &str, live_path: &str, signal_url: &str) -> On
         session: None,
         timers: Vec::new(),
         away_card: None,
-        went_away_at: 0,
         rb_gba: None,
         rb_gb: None,
         rb_local: 0,
@@ -2973,47 +2971,6 @@ pub fn debug_load_remote(ol: &mut OnlineLink, image: &[u8]) -> bool {
 
 // ───────────────────────── away ─────────────────────────
 
-pub fn peer_is_away(ol: &OnlineLink) -> bool {
-    ol.peer_away_at >= 0
-}
-
-/// This window stopped running the game (minimized): the friend waits at
-/// the prediction limit; say so.
-pub fn went_away(h: &mut dyn OnlineHost) {
-    let s = match h.ol().session.clone() {
-        Some(s) => s,
-        None => return,
-    };
-    if !s.borrow().started || h.ol().went_away_at > 0 {
-        return;
-    }
-    let t = now(h);
-    h.ol().went_away_at = 1i64.max(t);
-    log(h, "away");
-    send(&s, &msg(K_AWAY, &[1u8]));
-    if let Some(rb) = rb_of(&s) {
-        mark_live(h.ol(), &rb);
-    }
-}
-
-pub fn came_back(h: &mut dyn OnlineHost) {
-    let s = h.ol().session.clone();
-    if h.ol().went_away_at <= 0 {
-        return;
-    }
-    let away = now(h) - h.ol().went_away_at;
-    h.ol().went_away_at = 0;
-    let s = match s {
-        Some(s) if s.borrow().started => s,
-        _ => return,
-    };
-    send(&s, &msg(K_AWAY, &[0u8]));
-    log(h, &format!("back after {}", fmt_away(away)));
-    if away >= AWAY_TOAST_AFTER {
-        toast(h.ol(), &format!("Your game was paused for {} - your friend waited", fmt_away(away)));
-    }
-}
-
 fn peer_away(h: &mut dyn OnlineHost, on: bool) {
     if on {
         if h.ol().peer_away_at >= 0 {
@@ -3598,7 +3555,6 @@ pub fn shutdown(h: &mut dyn OnlineHost, why: &str) {
     let ol = h.ol();
     ol.linked = false;
     ol.connecting = false;
-    ol.went_away_at = 0;
     if had_cores {
         if s.borrow().started {
             h.ended();

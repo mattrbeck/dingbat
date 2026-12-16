@@ -398,7 +398,7 @@ fn raster(rom: &Path, frames: usize) {
                 let cfg = Cfg { worker: true, raster: threads, hd, gpu: false };
                 with_state(|st| {
                     let path = boot(st, rom, cfg, "raster");
-                    assert_eq!(dingbat_nds_raster_threads(st), threads, "the threads asked for");
+                    assert_eq!(st.cores.nds().unwrap().gpu3d.raster.threads as i32, threads, "the threads asked for");
                     play(st, &mut out, 0, frames, &mut scratch, false);
                     dingbat_unload(st, 0);
                     let _ = std::fs::remove_dir_all(path.parent().unwrap());

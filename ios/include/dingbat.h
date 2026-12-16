@@ -52,11 +52,6 @@ void dingbat_init(void);
  * and the flash of dingbat_set_nds_flash_path. */
 int dingbat_load_rom(const char *rom_path, const char *bios_path);
 
-/* Persist ROM bytes to persist_path, then load from there. Adds -3 = write
- * failure to dingbat_load_rom's return codes. */
-int dingbat_load_rom_bytes(const void *data, int len, const char *persist_path,
-                           const char *bios_path);
-
 /* Drop the core, flushing its battery save first unless flush is 0 (DS:
  * the .sav and the firmware flash, as dingbat_flush_save). */
 void dingbat_unload(int flush);
@@ -78,7 +73,6 @@ int dingbat_is_nds(void);  /* 1 for the Nintendo DS core */
 /* --- Options read at the next load/reset --- */
 void dingbat_set_gba_bios_mode(int mode); /* 0 HLE, 1 real, 2 real boot + HLE SWIs */
 void dingbat_set_gba_run_bios(int on);    /* show the boot intro (real BIOS) */
-void dingbat_set_gb_model(int model);     /* 0 from header, 1 DMG, 2 CGB */
 void dingbat_set_sgb(int on);             /* Super Game Boy for SGB carts */
 
 /* Nintendo DS dumps: paths of bios9.bin (4 KB), bios7.bin (16 KB) and
@@ -158,10 +152,8 @@ int dingbat_nds_hd_scale(void);
 /* The threads the DS's software 3D is drawn on: 0 (the default) picks by
  * the HD scale and the device's performance cores, n > 0 that many (at
  * most 8). The picture is the same either way. Kept for every DS boot and
- * applied to a running DS game at once. dingbat_nds_raster_threads: the
- * running game's (1 with no DS game). */
+ * applied to a running DS game at once. */
 void dingbat_nds_set_raster_threads(int n);
-int dingbat_nds_raster_threads(void);
 /* Battery saves the cores write mid-frame go to a writer thread (temp file,
  * fsync, rename: up to ~100 ms on a phone); the calls that read or replace
  * a save (dingbat_flush_save, load, reset, unload, the link and rollback
@@ -388,7 +380,6 @@ const char *dingbat_load_cheats(const char *text);
  * DS game keeps no history (dingbat_clip_history_frames 0, the strip
  * empty, begin 0, tick -1). Run-ahead is GB/GBA only too:
  * dingbat_run_frame_ahead runs one plain frame for a DS game. */
-void dingbat_set_clip_cap(int bytes);
 int dingbat_clip_history_frames(void);
 int dingbat_clip_scrub_generate(int max_samples);   /* newest first */
 int dingbat_clip_scrub_thumb_w(void);
@@ -449,7 +440,6 @@ int dingbat_rollback_load_state(int player, const void *data, int len);
 int dingbat_rollback_tick(int local_bits);    /* frame to send, -1 = stalled */
 void dingbat_rollback_feed(int frame, int bits);
 int dingbat_rollback_active(void);
-int dingbat_rollback_transfers(void);         /* cable activity counter */
 void dingbat_rollback_exit(void);
 int dingbat_rollback_exit_to_single(void);    /* keep playing, cable unplugged */
 int dingbat_rollback_head(void);

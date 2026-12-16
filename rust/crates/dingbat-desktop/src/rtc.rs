@@ -164,10 +164,6 @@ pub fn dc_send(dc: isize, data: &[u8]) -> bool {
     rtcSendMessage(dc as i32, data, data.len() as i32) >= 0
 }
 
-pub fn dc_is_open(dc: isize) -> bool {
-    dc >= 0 && rtcIsOpen(dc as i32)
-}
-
 pub fn dc_buffered(dc: isize) -> isize {
     if dc < 0 { 0 } else { 0.max(rtcGetBufferedAmount(dc as i32) as isize) }
 }
