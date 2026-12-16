@@ -1,5 +1,12 @@
 -- What this models, for tools/formal/anchors.mjs (which lists stale models):
 -- @models web/index.js: addCheckpoint applyImportedSave applyStateBytes autoStateMatchesSave dbPutRoomy deleteGameAction deleteGameEverywhere deleteKeys deleteSaveData detachLoadedGame evictCheckpoints evictOldestRom flushSoloSave installSave isRomLoaded launchRom liveSaveSig loadFromSlot loadRom markDelete markUpload maybeCheckpoint offerAutoResume persistAutoState persistSave queueSaveDataDeletes resetCurrentSaveFile resetGameAction resetGameSaves resumeGame resumeMoment resumeSessionFor retireSavePuts saveToSlot showMainMenu sigOfSave storeCheckpoint storeLastFrame takeCheckpoint unloadGame writeSyncBytes on:visibilitychange
+-- @models rust/crates/dingbat-em/src/dingbat_wasm.rs: init_from_emscripten wasm_flush_save wasm_load_state
+-- @models rust/crates/dingbat-core/src/gb/gb.rs: handle_saves mbc_save mbc_load
+-- @models rust/crates/dingbat-core/src/gb/mbc/mbc.rs: load_cartridge
+-- @models rust/crates/dingbat-core/src/gb/savestate.rs: load_mbc_state
+-- @models rust/crates/dingbat-core/src/gba/gba.rs: handle_saves new_storage
+-- @models rust/crates/dingbat-core/src/gba/storage.rs: write_save
+-- @models rust/crates/dingbat-core/src/gba/savestate.rs: load_storage_state
 
 /-
 # Battery-save and save-state persistence (web/index.js)
@@ -20,13 +27,31 @@ Saves panel's Reset as its own path, and the Drive pull's re-check of the
 delete queue; it found three new counterexamples, fixed in 87eea59f and
 replayed below as `regress_*` theorems.
 
-* The core keeps the cart's battery RAM in memory and marks it dirty when the
-  game writes it (`ram_dirty`, gb.nim; `storage.dirty`, gba storage.nim). Once
-  per emulated frame the dirty RAM is written to the emscripten MEMFS file
-  next to the ROM (`handle_saves`: gb.nim 3443 `mbc_save`, gba.nim 2206
-  `write_save`); a paused core runs no frames, so a state loaded while paused
-  leaves its RAM in the core only. `wasm_flush_save` (dingbat_wasm.nim 461)
-  writes it on demand: `flushSoloSave` (7440) calls it for the loaded solo
+Checked again 2026-12-15, against the Rust core and every modelled function
+that changed since 87eea59f. One change breaks a property:
+`applyImportedSave` now awaits its dialog before it detaches the loaded game,
+and a game loaded behind the dialog takes the import
+(`bug_import_lands_on_other_game`; `provenance` holds only for an import
+whose dialog's game is still loaded, `importSave`). The rest model nothing
+new: the DS core's path through `persistSave`, `installSave`, `loadRom`,
+`unloadGame`, `liveSaveSig`, `takeCheckpoint`, the state functions and the
+slots (DS games are not modelled; a DS game's battery is the DS core's, a
+DS boot neither writes nor reads `rom.sav`, and no reader of `rom.sav` takes
+it under a DS game's name); a
+faulted core skipping persists and snapshots, an update refusing a launch,
+DS games kept off Drive (`markUpload`, `markDelete`): each only removes
+writes. `dbPutRoomy` frees a friend's ROM held from a link before
+checkpoints: one more await, then the same `superseded()` check and put as
+after the checkpoint eviction, so `evictCk` stands for both.
+
+* The core (Rust, dingbat-core) keeps the cart's battery RAM in memory and
+  marks it dirty when the game writes it (gb `ram_dirty`, gba
+  `storage.dirty`). Once per emulated frame (a scheduler event) the dirty RAM
+  is written to the emscripten MEMFS file next to the ROM (`handle_saves`:
+  gb.rs -> `mbc_save`, gba.rs -> storage.rs `write_save`; each clears the
+  flag only once the write succeeds); a paused core runs no frames, so a
+  state loaded while paused leaves its RAM in the core only.
+  `wasm_flush_save` (dingbat-em dingbat_wasm.rs) writes it on demand: `flushSoloSave` (7440) calls it for the loaded solo
   game, and every reader of that game's file calls `flushSoloSave` first.
   Every solo ROM is the FS file `rom.<ext>` (written at the boot, loadRom
   11700), so there is ONE battery file, `rom.sav`, shared by every game.
@@ -56,8 +81,8 @@ replayed below as `regress_*` theorems.
   segment (11700-11738) writes the ROM, `installSave` (7484: writes the FS
   `.sav`, or unlinks it when there is no stored save, and sets `lastSaveSig`
   to what it wrote), `initFromEmscripten` (builds the new core, which reads
-  `rom.sav` if it exists, gba.nim 1847 `new_storage`, gb `mbc_load`; no flush
-  of the outgoing core), clears `loadingName`, names the game, puts back the
+  `rom.sav` if it exists: gba `new_storage`, gb `load_cartridge` ->
+  `mbc_load`; `init_from_emscripten` flushes no outgoing core), clears `loadingName`, names the game, puts back the
   session the launch chose (`opts.resume`, 11714-11722: unless `force`, only
   when its `saveSig` is the battery just installed, `liveSaveSig`), and sets
   `paused = false`. Then `offerAutoResume` (11776, 8803) unless the launch
@@ -68,8 +93,8 @@ replayed below as `regress_*` theorems.
   (8156); `offerAutoResume` and the toast's tap re-check it against
   `save:<game>` (`autoStateMatchesSave` 8764), and the tap also against the
   live battery (8818-8819) before `applyStateBytes` (7930), which marks the
-  cart RAM dirty when it changed (gb savestate.nim 975, gba savestate.nim
-  774). The hero's Resume (`launchRom(name, {resume: true})` 6463 ->
+  cart RAM dirty when it changed (`wasm_load_state` -> gb savestate.rs
+  `load_mbc_state`, gba savestate.rs `load_storage_state`). The hero's Resume (`launchRom(name, {resume: true})` 6463 ->
   `resumeSessionFor` 8772, the same check) hands the session to `loadRom`.
 * Checkpoints: every minute of play `maybeCheckpoint` (8309) runs
   `takeCheckpoint` (8319): flush, capture, stamp `sessionSnapTs` and note the
@@ -208,7 +233,8 @@ inductive Pending where
   /-- persistSave 7457: `dbPutRoomy` put issued and accepted; awaiting it. -/
   | persist (g : Nat) (b : Bytes) (k : After)
   /-- dbPutRoomy 6185-6190: the put failed with QuotaExceededError
-      (`retried` 6186); awaiting `evictCheckpoints`. Resumed `ok`: a
+      (`retried` 6186); awaiting `evictCheckpoints` (or, first,
+      `expireHeldRoms`: the same check and put follow). Resumed `ok`: a
       checkpoint was freed (`continue`), and unless something has taken a
       number for this save past `t` (6177) the put, issued again, is
       accepted. Otherwise (nothing freed, or the put failed again) on to a
@@ -319,7 +345,7 @@ inductive Ev where
   | tapResume               -- tap "Resume" on the toast
   | slotSave                -- saveToSlot(0)
   | slotLoad                -- loadFromSlot(0)
-  | importSave              -- applyImportedSave, after the confirms (7597)
+  | importSave              -- applyImportedSave after "Replace Save", the game it named loaded
   | pullStart (g : Nat)     -- Drive pull reaches save:g (4417)
   | ckpt                    -- maybeCheckpoint (8309) -> takeCheckpoint (8319), from a running tick
   | hero (g : Nat) (gb : Bool)   -- the hero's Resume: launchRom(g, {resume: true}) (6451)
@@ -1505,7 +1531,9 @@ theorem reachable_inv {s : St} (h : Reachable s) : FInv s := by
   | step e _ ih => exact step_inv e ih
 
 /-- `save:<g>` never receives another game's bytes, under every interleaving
-    of timers, page events, taps and awaits. -/
+    of timers, page events, taps and awaits. The import here is one whose
+    dialog's game is still loaded; the code does not check that
+    (`bug_import_lands_on_other_game`). -/
 theorem provenance {s : St} (h : Reachable s) : Prov s :=
   (reachable_inv h).idb
 
@@ -2459,6 +2487,58 @@ theorem regress_import_survives_reboot :
       s.toast = none ∧ s.pend = [] ∧ Prov s :=
   ⟨run_reachable _ _ .init, by decide, by decide, by decide, by decide, by decide,
    provenance (run_reachable _ _ .init)⟩
+
+/-! ## Import over a game loaded behind its dialog (found 2026-12-15)
+
+Since 36e6c123 (the app's own dialog in place of `confirm()`),
+`applyImportedSave` asks "Replace this game's save?" with `await askConfirm`
+and then detaches whatever game is loaded (`detachLoadedGame`), with no check
+that it is still the game the dialog named. The dialog does not stop a file
+drop, and `loadRom` does not close it: a ROM dropped behind it boots, and
+"Replace Save" then puts the file under that game's name. `importSave` above
+is the import with the named game still loaded (`importAs_named`), which is
+all `provenance` covers; `importAs` is the code's tail on whatever is
+loaded. -/
+
+/-- applyImportedSave's tail after "Replace Save", on the game loaded then;
+    `g0` is the game the dialog named, whose save the file is. -/
+def importAs (s : St) (g0 : Nat) : St :=
+  match s.cur, s.core with
+  | some g, some c =>
+    let b : Bytes := ⟨g0, s.clock⟩
+    push (raise (retire { s with fs := none, cur := none, loading := none,
+                                 idb := upd s.idb g (some b), clock := s.clock + 1 } g) b)
+      (.importPut g c.gb)
+  | _, _ => s
+
+theorem importAs_named (s : St) (g : Nat) (h : s.cur = some g) :
+    importAs s g = step s .importSave := by
+  simp only [importAs, step, h]
+  cases s.core <;> rfl
+
+open Ev in
+/-- Game 1 has a save. Game 0 runs, and the player picks a save file for it:
+    the dialog names game 0. Behind it they drop game 1's ROM, which boots on
+    its save; then they press "Replace Save". -/
+def trImportBehind : List Ev :=
+  [launch 1 false, resume 0 true, resume 0 true,      -- game 1 boots
+   play, frame, tick true, resume 0 true,              -- and saves: save:1
+   launch 0 false, resume 0 true, resume 0 true,       -- game 0 boots;
+   resume 0 true,                                      -- the dialog asks
+   launch 1 false, resume 0 true, resume 0 true,       -- game 1 dropped,
+   resume 0 true]                                      -- boots behind it
+
+/-- Game 0's file lands in `save:1`, over game 1's own save (and is queued
+    for Drive, which carries it to the other devices; the reboot then runs
+    game 1 on it). Each `resume` is the boot's next await. -/
+theorem bug_import_lands_on_other_game :
+    let s := run init (trImportBehind.take 11)
+    let t := run init trImportBehind
+    Reachable s ∧ s.cur = some 0 ∧ Reachable t ∧ t.cur = some 1 ∧
+      t.idb 1 = some ⟨1, 1⟩ ∧ (importAs t 0).idb 1 = some ⟨0, t.clock⟩ ∧
+      ¬ Prov (importAs t 0) :=
+  ⟨run_reachable _ _ .init, by decide, run_reachable _ _ .init, by decide, by decide,
+    by decide, fun h => absurd (h 1 ⟨0, (run init trImportBehind).clock⟩ (by decide)) (by decide)⟩
 
 /-! ## Reset, Delete and Import against a waiting quota retry
 

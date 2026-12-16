@@ -1084,3 +1084,32 @@ and the flap itself (no property reads them); a key or pad press under the
 shield reaching anything but launchRom; a slow worker outliving the silence
 timer and committing after the page's full reset (`rStop` ends the run, as
 before); the manifest's `sizes` (only the bar reads them).
+
+## Nim to Rust (2026-12-15, 7d69f19a)
+
+The models that cited deleted Nim now cite the Rust that replaced it, and
+their `@models` lines name it. `LinkPairing` and `LinkRedial`: the Rust
+server (`dingbat-signaling` `hub.rs`, `conn.rs`, `http.rs`) and server.js
+agree on every modelled transition, and match the models. Twin differences
+outside the models: a socket with no rendezvous after 30 s is dropped
+silently (Rust) or told "no rendezvous" (server.js); the reaper drops a
+silent socket at 90 s (Rust) or 90 to 120 s (server.js); a server close is
+a TCP shutdown (Rust) or a close frame (server.js). `GameLifecycle`,
+`SavePersistence`, `Netplay`, `LinkSync`, `LinkResume`: the Rust core keeps
+the behaviour the Nim had for each one cited (the per-frame battery flush,
+the flush on demand, no flush of the outgoing core, dirty RAM after a state
+load, the rollback window and fingerprints, the session's own core promoted
+with its save).
+
+**New (Medium): an import lands on another game.** `applyImportedSave` awaits
+its dialog (web/index.js:9577, since 36e6c123) and then detaches whatever
+game is loaded (9588). The dialog does not stop a file drop (15276), and
+`loadRom` does not close it. Load A; Saves, Load save…, pick A's file; with
+"Replace this game's save?" up, drop B's ROM on the page (B boots behind
+it); press Replace Save. A's file replaces `save:B` and is queued for Drive,
+and B reboots on it: B's own save is gone here and, after the next upload,
+on the other devices. `SavePersistence.bug_import_lands_on_other_game`;
+`provenance` now covers only an import whose dialog's game is still loaded.
+The same pattern, found by reading and not modelled: the Save States
+window's Delete (`statesDeleteBtn`, 11358-11363) deletes the slot of
+whatever game is loaded when Delete is pressed.
