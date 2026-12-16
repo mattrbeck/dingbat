@@ -28,11 +28,18 @@ delete queue; it found three new counterexamples, fixed in 87eea59f and
 replayed below as `regress_*` theorems.
 
 Checked again 2026-12-15, against the Rust core and every modelled function
-that changed since 87eea59f. One change breaks a property:
-`applyImportedSave` now awaits its dialog before it detaches the loaded game,
-and a game loaded behind the dialog takes the import
-(`bug_import_lands_on_other_game`; `provenance` holds only for an import
-whose dialog's game is still loaded, `importSave`). The rest model nothing
+that changed since 87eea59f. One change broke a property:
+`applyImportedSave` awaits its dialog (`askConfirm`, 36e6c123) before it
+detaches the loaded game, and at 7d69f19a a game loaded behind the dialog
+took the import (`bug_import_lands_on_other_game`). Caught up to fe41c8ab,
+which fixed it: the import takes `asked`, the game loaded when it asks, and
+refuses unless that game is still loaded after the answer (`importSave` is
+the ask, the pending `importAsk` its answer, `importTail` the rest). The
+trace is now `regress_import_lands_on_other_game`, and `provenance` covers
+every import again, its dialog included. The same commit makes the Save
+States window's Delete take its keys before its own dialog; modelled as
+`slotDelete` / `slotDel` (`slotDel_deletes_asked`,
+`regress_slot_delete_behind_dialog`). The rest model nothing
 new: the DS core's path through `persistSave`, `installSave`, `loadRom`,
 `unloadGame`, `liveSaveSig`, `takeCheckpoint`, the state functions and the
 slots (DS games are not modelled; a DS game's battery is the DS core's, a
@@ -108,9 +115,12 @@ after the checkpoint eviction, so `evictCk` stands for both.
   the moment). The moments sheet's `resumeMoment` (9104) launches with an
   earlier moment, `force`: its battery goes back with it (the newer save
   kept aside).
-* Slots: `saveToSlot` (7992), `loadFromSlot` (8032). Import:
-  `applyImportedSave` (7579) detaches the game (as Reset), retires waiting
-  puts, puts the imported bytes, `markUpload`s them and reboots. Delete:
+* Slots: `saveToSlot` (7992), `loadFromSlot` (8032); the Save States
+  window's Delete (`statesDeleteBtn`) takes the slot's keys, asks, and
+  deletes them. Import: `applyImportedSave` takes the game loaded (`asked`),
+  asks, refuses if another game is loaded by the answer, else detaches the
+  game (as Reset), retires waiting puts, puts the imported bytes,
+  `markUpload`s them and reboots. Delete:
   `deleteGameAction` (2154) -> `unloadGame({flushSave:false})` (14185) ->
   `deleteGameEverywhere` (4671: queues every key's Drive delete first, 4678).
   Close: `unloadGame` (14185): after its awaits, if no later load or close
@@ -143,7 +153,10 @@ promise resolutions runs in one microtask checkpoint).
 ## Abstractions (and why they do not affect the properties)
 
 * One slot (slot 0) stands for all nine, and one moment (`ckpt`) for the
-  nine checkpoint slots and their index; `-p2` link saves, 2P link mode,
+  nine checkpoint slots and their index; a state's Delete removes the slot
+  (its `markDelete`s, Drive's business, are not modelled; its handler is a
+  click listener on `statesDeleteBtn`, which the anchors cannot name apart
+  from every other top-level click listener, so no `@models` line covers it); `-p2` link saves, 2P link mode,
   rollback/netplay (all refuse or bypass `persistSave` and the snapshots),
   rename (which detaches the name before any await) and the thumbnail batch
   (scratch FS names) are not modelled. Neither is a page's restart (the last
@@ -266,8 +279,16 @@ inductive Pending where
   | resetRest (g : Nat) (loaded : Bool) (gb : Bool) (file : Bool)
   /-- loadFromSlot: awaiting `dbGet(state:g)` (= v). -/
   | slotGet (g : Nat) (v : Option Core)
-  /-- applyImportedSave 7600: awaiting `dbPut(save:g)` of the imported bytes. -/
+  /-- applyImportedSave: awaiting `dbPut(save:g)` of the imported bytes. -/
   | importPut (g : Nat) (gb : Bool)
+  /-- applyImportedSave: awaiting its question ("Replace this game's save?",
+      `askConfirm`), having taken `asked`, the game loaded then (g). Resumed
+      `ok`: "Replace Save". -/
+  | importAsk (g : Nat)
+  /-- The Save States window's Delete: awaiting its question ("Delete the
+      state in ...?"), having taken the keys of game g's slot (fe41c8ab).
+      Resumed `ok`: "Delete". -/
+  | slotDel (g : Nat)
   /-- Drive pull 4417-4441: passed the guard, awaiting the download. -/
   | pull (g : Nat) (b : Bytes)
   /-- takeCheckpoint 8334: the worker packing; then storeCheckpoint's first
@@ -345,7 +366,10 @@ inductive Ev where
   | tapResume               -- tap "Resume" on the toast
   | slotSave                -- saveToSlot(0)
   | slotLoad                -- loadFromSlot(0)
-  | importSave              -- applyImportedSave after "Replace Save", the game it named loaded
+  | importSave              -- a save file picked (Load save) or dropped for the loaded game:
+                            --   applyImportedSave up to its question (importAsk)
+  | slotDelete              -- the Save States window's Delete on a slot holding a state:
+                            --   up to its question (slotDel)
   | pullStart (g : Nat)     -- Drive pull reaches save:g (4417)
   | ckpt                    -- maybeCheckpoint (8309) -> takeCheckpoint (8319), from a running tick
   | hero (g : Nat) (gb : Bool)   -- the hero's Resume: launchRom(g, {resume: true}) (6451)
@@ -472,6 +496,21 @@ def ckSession (s : St) (g : Nat) (a : Snap) (n e : Nat) : St :=
   push { s with auto := upd s.auto g (some a), sessAt := upd s.sessAt g (n, e),
                 sessMax := upd s.sessMax g (max (s.sessMax g) n) } (.ckAdd g a e)
 
+/-- applyImportedSave after "Replace Save": refused (a toast) unless the game
+    loaded is still `asked`, the game the question named (fe41c8ab); then
+    detached (as Reset), the persistSeq number, the put issued. The bytes are
+    `asked`'s save. -/
+def importTail (s : St) (asked : Nat) : St :=
+  match s.cur, s.core with
+  | some g, some c =>
+    if g = asked then
+      let b : Bytes := ⟨asked, s.clock⟩
+      push (raise (retire { s with fs := none, cur := none, loading := none,
+                                   idb := upd s.idb g (some b), clock := s.clock + 1 } g) b)
+        (.importPut g c.gb)
+    else s
+  | _, _ => s
+
 def resumeP (s : St) (p : Pending) (ok : Bool) : St :=
   match p with
   | .persist g b k =>                                       -- 7467-7470
@@ -539,8 +578,11 @@ def resumeP (s : St) (p : Pending) (ok : Bool) : St :=
       match v with
       | some sc => applyState { s with clock := s.clock + 1 } (restamp s.clock sc)
       | none => s
-  | .importPut g gb =>                                      -- 7601-7605: markUpload, reboot
+  | .importPut g gb =>                                      -- markUpload, reboot
       launchCall s g gb none
+  | .importAsk g => if ok then importTail s g else s
+  | .slotDel g =>                                           -- the keys taken before the question
+      if ok then { s with slot := upd s.slot g none } else s
   | .pull g b =>                                            -- 4445, 4452-4454: re-checked, written
       if s.cur = some g ∨ s.loading = some g ∨ s.queued g = true then s
       else raise { s with idb := upd s.idb g (some b) } b
@@ -626,14 +668,16 @@ def step (s : St) : Ev → St
       | some g => push s (.slotGet g (s.slot g))
       | none => s
   | .importSave =>
-      -- 7597-7600: detached (as Reset), the persistSeq number, the put issued
-      match s.cur, s.core with
-      | some g, some c =>
-        let b : Bytes := ⟨g, s.clock⟩
-        push (raise (retire { s with fs := none, cur := none, loading := none,
-                                     idb := upd s.idb g (some b), clock := s.clock + 1 } g) b)
-          (.importPut g c.gb)
-      | _, _ => s
+      -- `asked = currentOriginalName`, then `await askConfirm(...)`
+      match s.cur with
+      | some g => push s (.importAsk g)
+      | none => s
+  | .slotDelete =>
+      -- statesDeleteBtn: `if (!currentOriginalName || !slotHasState[...]) return;`, the keys,
+      -- then `await askConfirm(...)`
+      match s.cur with
+      | some g => if s.slot g = none then s else push s (.slotDel g)
+      | none => s
   | .pullStart g =>
       if s.cur = some g ∨ s.loading = some g then s         -- 4417
       else push { s with clock := s.clock + 1 } (.pull g ⟨g, s.clock⟩)
@@ -1097,9 +1141,52 @@ theorem ckSession_inv {s : St} (g : Nat) (a : Snap) (n e : Nat) (h : FInv s) (ha
     FInv (ckSession s g a n e) :=
   push_inv (p := .ckAdd g a e) (finv_congr (finv_auto h g a ha) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl) ha
 
+theorem importTail_inv {s : St} (asked : Nat) (h : FInv s) : FInv (importTail s asked) := by
+  unfold importTail
+  split
+  · rename_i g c hg hc
+    split
+    · rename_i hga
+      subst hga
+      refine push_inv (p := .importPut g c.gb) ?_ trivial
+      apply raise_inv
+      simp only [retire]
+      constructor
+      · intro g' b' hb'
+        simp only [upd_apply] at hb'
+        split at hb'
+        · rename_i hgg; cases hb'; exact hgg.symm
+        · exact h.idb g' b' hb'
+      · intro b hb; simp at hb
+      · intro g' hg'; simp at hg'
+      · exact h.core
+      · exact h.auto
+      · exact h.slot
+      · exact h.toast
+      · exact h.pend
+      · exact h.ckpt
+      · exact h.boot
+    · exact h
+  · exact h
+
 theorem resumeP_inv {s : St} (p : Pending) (ok : Bool) (h : FInv s) (hp : POK p) :
     FInv (resumeP s p ok) := by
   cases p with
+  | importAsk g =>
+    simp only [resumeP]
+    split
+    · exact importTail_inv g h
+    · exact h
+  | slotDel g =>
+    simp only [resumeP]
+    split
+    · refine ⟨h.idb, h.fs, h.cur, h.core, h.auto, ?_, h.toast, h.pend, h.ckpt, h.boot⟩
+      intro g' c hc
+      simp only [upd_apply] at hc
+      split at hc
+      · cases hc
+      · exact h.slot g' c hc
+    · exact h
   | persist g b k => exact finish_inv k (finv_congr h rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl)
   | evictCk g b k t =>
     simp only [resumeP]
@@ -1482,25 +1569,14 @@ theorem step_inv {s : St} (e : Ev) (h : FInv s) : FInv (step s e) := by
   | importSave =>
     simp only [step]
     split
-    · rename_i g c hg hc
-      refine push_inv (p := .importPut g c.gb) ?_ trivial
-      apply raise_inv
-      simp only [retire]
-      constructor
-      · intro g' b' hb'
-        simp only [upd_apply] at hb'
-        split at hb'
-        · rename_i hgg; cases hb'; exact hgg.symm
-        · exact h.idb g' b' hb'
-      · intro b hb; simp at hb
-      · intro g' hg'; simp at hg'
-      · exact h.core
-      · exact h.auto
-      · exact h.slot
-      · exact h.toast
-      · exact h.pend
-      · exact h.ckpt
-      · exact h.boot
+    · exact push_inv h trivial
+    · exact h
+  | slotDelete =>
+    simp only [step]
+    split
+    · split
+      · exact h
+      · exact push_inv h trivial
     · exact h
   | pullStart g =>
     simp only [step]
@@ -1531,9 +1607,9 @@ theorem reachable_inv {s : St} (h : Reachable s) : FInv s := by
   | step e _ ih => exact step_inv e ih
 
 /-- `save:<g>` never receives another game's bytes, under every interleaving
-    of timers, page events, taps and awaits. The import here is one whose
-    dialog's game is still loaded; the code does not check that
-    (`bug_import_lands_on_other_game`). -/
+    of timers, page events, taps and awaits, the import's dialog included
+    (fe41c8ab; at 7d69f19a this held only for an import whose dialog's game
+    was still loaded: `regress_import_lands_on_other_game`). -/
 theorem provenance {s : St} (h : Reachable s) : Prov s :=
   (reachable_inv h).idb
 
@@ -1766,6 +1842,7 @@ theorem ginv_resumeP {s : St} (p : Pending) (ok : Bool) (s0 : St) (i : Nat)
       | exact ginv_launchCall _ _ _ (ginv_congr h rfl rfl rfl (fun _ hq => hq))
       | exact ginv_congr (ginv_persistCall _ ok _ (ginv_congr h rfl rfl rfl (fun _ hq => hq)))
           rfl rfl rfl (fun _ hq => hq)
+      | simp only [importTail]
       | split
 
 theorem ginv_init : GInv init := by
@@ -1795,11 +1872,6 @@ theorem ginv_step {s : St} (e : Ev) (h : GInv s) : GInv (step s e) := by
     · split
       · exact ginv_push _ (ginv_congr (ginv_flushCore h) rfl rfl rfl (fun _ hq => hq))
       · exact h
-  | importSave =>
-    simp only [step]
-    split
-    · exact ginv_push _ (ginv_congr h rfl rfl rfl (fun _ hq => hq))
-    · exact h
   | _ =>
     simp only [step]
     repeat' first
@@ -2023,6 +2095,17 @@ theorem sinv_resumeP {s : St} (p : Pending) (ok : Bool) (h : SessInv s) :
     · exact sinv_of_sp h (by rw [applyState_sp]; rfl)
     · exact h
   | importPut g gb => exact sinv_launchCall g gb none h
+  | importAsk g =>
+    simp only [resumeP, importTail]
+    repeat' first
+      | exact h
+      | exact sinv_of_sp h rfl
+      | split
+  | slotDel g =>
+    simp only [resumeP]
+    split
+    · exact sinv_of_sp h rfl
+    · exact h
   | pull g b =>
     simp only [resumeP]
     split
@@ -2134,6 +2217,12 @@ theorem sinv_step {s : St} (e : Ev) (h : SessInv s) : SessInv (step s e) := by
     split
     · exact sinv_of_sp h rfl
     · exact h
+  | slotDelete =>
+    simp only [step]
+    repeat' first
+      | exact h
+      | exact sinv_of_sp h rfl
+      | split
   | pullStart g =>
     simp only [step]
     split
@@ -2230,8 +2319,8 @@ theorem delete_takes_number (s : St) (i g : Nat) (ok : Bool) (hi : s.pend[i]? = 
 
 theorem import_takes_number (s : St) (g : Nat) (c : Core) (hc : s.cur = some g)
     (hcore : s.core = some c) :
-    (step s .importSave).seq g = s.seq g + 1 := by
-  simp [step, hc, hcore, push, raise, retire]
+    (resumeP s (.importAsk g) true).seq g = s.seq g + 1 := by
+  simp [resumeP, importTail, hc, hcore, push, raise, retire]
 
 theorem pull_respects_queue (s : St) (i g : Nat) (b : Bytes) (ok : Bool)
     (hi : s.pend[i]? = some (.pull g b)) (hq : s.queued g = true) :
@@ -2477,7 +2566,8 @@ def trImport : List Ev :=
    play, frame, tick true, resume 0 true,             -- v1 persisted
    hide,                                              -- a snapshot (v1)
    play, pause,                                       -- v2 in the core only
-   importSave,                                        -- the import (v3): detached, put
+   importSave, resume 0 true,                         -- the import (v3): asked, Replace Save:
+                                                      --   detached, put
    resume 0 true, resume 0 true,                      -- the reboot: dbGet, boot on v3
    resume 0 true, resume 0 true]                      -- the offer: v1's snapshot is not v3
 
@@ -2488,33 +2578,18 @@ theorem regress_import_survives_reboot :
   ⟨run_reachable _ _ .init, by decide, by decide, by decide, by decide, by decide,
    provenance (run_reachable _ _ .init)⟩
 
-/-! ## Import over a game loaded behind its dialog (found 2026-12-15)
+/-! ## Import over a game loaded behind its dialog (found 2026-12-15, fixed in fe41c8ab)
 
 Since 36e6c123 (the app's own dialog in place of `confirm()`),
-`applyImportedSave` asks "Replace this game's save?" with `await askConfirm`
-and then detaches whatever game is loaded (`detachLoadedGame`), with no check
-that it is still the game the dialog named. The dialog does not stop a file
-drop, and `loadRom` does not close it: a ROM dropped behind it boots, and
-"Replace Save" then puts the file under that game's name. `importSave` above
-is the import with the named game still loaded (`importAs_named`), which is
-all `provenance` covers; `importAs` is the code's tail on whatever is
-loaded. -/
-
-/-- applyImportedSave's tail after "Replace Save", on the game loaded then;
-    `g0` is the game the dialog named, whose save the file is. -/
-def importAs (s : St) (g0 : Nat) : St :=
-  match s.cur, s.core with
-  | some g, some c =>
-    let b : Bytes := ⟨g0, s.clock⟩
-    push (raise (retire { s with fs := none, cur := none, loading := none,
-                                 idb := upd s.idb g (some b), clock := s.clock + 1 } g) b)
-      (.importPut g c.gb)
-  | _, _ => s
-
-theorem importAs_named (s : St) (g : Nat) (h : s.cur = some g) :
-    importAs s g = step s .importSave := by
-  simp only [importAs, step, h]
-  cases s.core <;> rfl
+`applyImportedSave` asks "Replace this game's save?" with `await askConfirm`.
+The dialog does not stop a file drop, and `loadRom` does not close it: a ROM
+dropped behind it boots. At 7d69f19a "Replace Save" then detached whatever
+game was loaded and put the file under its name
+(`bug_import_lands_on_other_game`). fe41c8ab takes `asked`, the game loaded
+when it asks, and refuses the import unless that game is still the one
+loaded (`importTail`); the same trace now ends with game 1's save untouched,
+and `provenance` covers every import, its dialog included.
+Test: web/tests/game-switch.test.mjs. -/
 
 open Ev in
 /-- Game 1 has a save. Game 0 runs, and the player picks a save file for it:
@@ -2523,22 +2598,59 @@ open Ev in
 def trImportBehind : List Ev :=
   [launch 1 false, resume 0 true, resume 0 true,      -- game 1 boots
    play, frame, tick true, resume 0 true,              -- and saves: save:1
-   launch 0 false, resume 0 true, resume 0 true,       -- game 0 boots;
-   resume 0 true,                                      -- the dialog asks
-   launch 1 false, resume 0 true, resume 0 true,       -- game 1 dropped,
-   resume 0 true]                                      -- boots behind it
+   launch 0 false, resume 0 true, resume 0 true,       -- game 0 boots
+   resume 0 true,
+   importSave,                                         -- the dialog asks (pend 0)
+   launch 1 false, resume 1 true, resume 1 true,       -- game 1 dropped,
+   resume 1 true,                                      -- boots behind it
+   resume 0 true]                                      -- "Replace Save"
 
-/-- Game 0's file lands in `save:1`, over game 1's own save (and is queued
-    for Drive, which carries it to the other devices; the reboot then runs
-    game 1 on it). Each `resume` is the boot's next await. -/
-theorem bug_import_lands_on_other_game :
-    let s := run init (trImportBehind.take 11)
+/-- Was `bug_import_lands_on_other_game`: game 0's file went into `save:1`,
+    over game 1's own save (queued for Drive, and game 1 rebooted on it). Now
+    the answer finds game 1 loaded, not game 0, and changes nothing (what
+    is left waiting is game 1's own save-offer check). -/
+theorem regress_import_lands_on_other_game :
+    let s := run init (trImportBehind.take 12)
     let t := run init trImportBehind
-    Reachable s ∧ s.cur = some 0 ∧ Reachable t ∧ t.cur = some 1 ∧
-      t.idb 1 = some ⟨1, 1⟩ ∧ (importAs t 0).idb 1 = some ⟨0, t.clock⟩ ∧
-      ¬ Prov (importAs t 0) :=
-  ⟨run_reachable _ _ .init, by decide, run_reachable _ _ .init, by decide, by decide,
-    by decide, fun h => absurd (h 1 ⟨0, (run init trImportBehind).clock⟩ (by decide)) (by decide)⟩
+    Reachable s ∧ s.cur = some 0 ∧ s.pend = [.importAsk 0] ∧
+      Reachable t ∧ t.cur = some 1 ∧ t.idb 1 = some ⟨1, 1⟩ ∧ t.idb 0 = none ∧
+      t.pend.length = 1 ∧ Prov t :=
+  ⟨run_reachable _ _ .init, by decide, by decide, run_reachable _ _ .init, by decide, by decide,
+    by decide, by decide, provenance (run_reachable _ _ .init)⟩
+
+/-- The same answer with the game it named still loaded imports, as before. -/
+theorem importAsk_named (s : St) (g : Nat) (c : Core) (h : s.cur = some g) (hc : s.core = some c) :
+    (resumeP s (.importAsk g) true).idb g = some ⟨g, s.clock⟩ := by
+  simp [resumeP, importTail, h, hc, push, raise, retire]
+
+/-! ## A state's Delete behind its dialog (found by reading 2026-12-15, fixed in fe41c8ab)
+
+The Save States window's Delete asks too, and at 7d69f19a deleted the slot of
+whatever game was loaded by the answer. fe41c8ab takes the keys before it
+asks (`slotDel`): the answer deletes the state it asked about. The model has
+one slot per game (slot 0 stands for all nine). -/
+
+/-- The answer deletes the asked game's state, and no other, whatever is loaded. -/
+theorem slotDel_deletes_asked (s : St) (g g' : Nat) (hg : g' ≠ g) :
+    (resumeP s (.slotDel g) true).slot g = none ∧
+    (resumeP s (.slotDel g) true).slot g' = s.slot g' := by
+  simp [resumeP, upd_apply, hg]
+
+open Ev in
+/-- Game 1 has a state in its slot; game 0 runs and has one too. Delete on
+    game 0's slot asks; behind the question game 1 is dropped and boots; then
+    "Delete". Game 1's state stays; game 0's goes. -/
+def trSlotDelBehind : List Ev :=
+  [launch 1 false, resume 0 true, resume 0 true, slotSave,   -- state:1
+   launch 0 false, resume 0 true, resume 0 true, resume 0 true, slotSave,  -- state:0
+   slotDelete,                                               -- asks about game 0 (pend 0)
+   launch 1 false, resume 1 true, resume 1 true, resume 1 true,  -- game 1 boots behind it
+   resume 0 true]                                            -- "Delete"
+
+theorem regress_slot_delete_behind_dialog :
+    let t := run init trSlotDelBehind
+    Reachable t ∧ t.cur = some 1 ∧ t.slot 1 ≠ none ∧ t.slot 0 = none :=
+  ⟨run_reachable _ _ .init, by decide, by decide, by decide⟩
 
 /-! ## Reset, Delete and Import against a waiting quota retry
 
@@ -2583,7 +2695,7 @@ open Ev in
 /-- ...and with an import: the import stands. -/
 theorem regress_quota_retry_over_import :
     let s := run init [launch 0 false, resume 0 true, resume 0 true, play, frame, tick false,
-                       importSave, resume 0 false, resume 1 true]
+                       importSave, resume 1 true, resume 0 false, resume 1 true]
     Reachable s ∧ s.idb 0 = some ⟨0, 2⟩ :=
   ⟨run_reachable _ _ .init, by decide⟩
 
@@ -2646,7 +2758,7 @@ open Ev in
     over the imported one, and the import's reboot booted on it. -/
 theorem regress_ckpt_evict_retry_over_import :
     let s := run init [launch 0 false, resume 0 true, resume 0 true, play, frame, tick false,
-                       importSave, resume 0 true, resume 0 true, resume 0 true]
+                       importSave, resume 1 true, resume 0 true, resume 0 true, resume 0 true]
     Reachable s ∧ s.idb 0 = some ⟨0, 2⟩ ∧ s.core = some ⟨0, false, some ⟨0, 2⟩, false⟩ :=
   ⟨run_reachable _ _ .init, by decide, by decide⟩
 
