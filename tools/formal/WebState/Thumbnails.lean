@@ -1,5 +1,5 @@
 -- What this models, for tools/formal/anchors.mjs (which lists stale models):
--- @models web/index.js: addRecentRom applyLibFilter buildTileMenuHead closeThumbsModal closeTileMenu deleteGameEverywhere deleteGameLocalData deleteKeys frameBlobFromFb getRomArt getRomFrame launchRom loadRom openThumbsOffer openTileMenu persistAutoState refreshHomeRecent removeGameFromDevice renameGame runThumbnailBatch setRomsSort showMainMenu storeLastFrame thumbsPictureOne togglePause unloadGame drawPausedHero copyFramebuffer pullSyncInner writeSyncBytes on:visibilitychange on:contextmenu
+-- @models web/index.js: addRecentRom applyLibFilter buildTileMenuHead closeThumbsModal closeTileMenu emptyTileMenu framePictured thumbsCandidates thumbsAdvance deleteGameEverywhere deleteGameLocalData deleteKeys frameBlobFromFb getRomArt getRomFrame launchRom loadRom openThumbsOffer openTileMenu persistAutoState refreshHomeRecent removeGameFromDevice renameGame runThumbnailBatch setRomsSort showMainMenu storeLastFrame thumbsPictureOne togglePause unloadGame drawPausedHero copyFramebuffer pullSyncInner writeSyncBytes on:visibilitychange on:contextmenu
 
 /-
 # Thumbnails and library pictures (web/index.js)
@@ -53,6 +53,69 @@ follows:
   `persistAutoState` / the checkpoints write the session's picture
   ("sessionpic:"), which the grid and the menu never read.
 
+Caught up to fe41c8ab (2026-12-15) from its last stamp (be44ad4c); the
+line numbers elsewhere in this file are still be44ad4c's, and what follows
+cites function names. What moved, and how the model follows:
+* the batch (`runThumbnailBatch`, `thumbsPictureOne`, `thumbsAdvance`;
+  c7f81957, e1212c91):
+  the run starts at a second `coreTaken()` check, after its awaits (a
+  Drive sign-in among them), refusing a game named or loading
+  (`loadingName`); a DS load sets `loadingName` only after awaiting its
+  core, BIOS and ROM, so `thumbStart` is allowed under a `.loadRestore`
+  with nothing named (a superset). It sets `paused := true` (the frame loop
+  keeps off the core the run steps). Candidates (`thumbsCandidates`) leave
+  out DS games, games a run came up blank on and games with no ROM here or
+  on Drive: `thumbStart skip`. A screen still blank after the boot and as
+  long again gives no picture (`markThumbsBlank`): `thumbBlank`. The check
+  before the framebuffer copy is now the last segment of `thumbsAdvance`,
+  and the copy (`grab`) runs after `thumbsPictureOne` resumes from awaiting
+  it: one microtask hop, in the same checkpoint (the segment ran from a
+  MessageChannel message, an IndexedDB request's event or a download's
+  resolution, none of which queues another chain's job), so no task, and no
+  load's boot segment, runs between them;
+  `thumbCapture` keeps them one event. The put still re-checks nothing, so
+  `bug_thumbs_resurrects_frame` and `bug_thumbs_overwrites_frame` stand.
+* the tile menu (f70bb721, caf1213f): `closeTileMenu` hides the menu and
+  nulls `tileMenuFor` at once, but keeps the head and `tileMenuPicUrl` for
+  its exit; `emptyTileMenu` revokes and clears them, from a timer
+  (`menuArmed`, `menuEmpty`) or from `openTileMenu` once its reads are in
+  (`openDone`). Every open now builds the head, the paused card's too (f70bb721). So
+  `GInv.menuUrlOpen` is now "an unrevoked menu URL belongs to an open menu
+  or to one whose emptying is armed": the property changed with the code
+  (no URL outlives the exit, `no_url_leak` unchanged), it was not weakened
+  to build. `bug_menu_revokes_displayed_url` stands (the menu trace's second
+  open empties the first head before building its own).
+* `loadRom` boots a DS game on the DS core (`ndsStart`) in the same segment
+  that names it; `copyFramebuffer` (and `drawPausedHero`, which now uses it)
+  reads the DS top screen while a DS game is named. `core` is the screen
+  `copyFramebuffer` returns: a DS game's at its boot, the GB/GBA core's
+  otherwise; with nothing named `core` is read only by the batch, which
+  steps the GB/GBA core after its own `thumbInit`. A DS load that fails
+  (the core, `ndsStart`, a ROM no longer stored) returns with nothing
+  booted: `loadFail`.
+* `refreshHomeRecent` leaves DS games out while DS beta is off
+  (`renderStart hide`), and awaits `loadThumbsBlank` with one more gen
+  check after `loadRomSizes`: no picture is read or painted between, so
+  `.sizes g` stands for both waits and `renderCommit`'s check is the last.
+* removing a write only: `storeLastFrame` bails on a blank screen, a DS
+  switched off (`framePictured`'s `ndsOffFor`) and a faulted core
+  (`faultStopped`), and awaits `clearThumbsBlank` after `markUpload`
+  before its link settles (nothing between reads the chain but the
+  `ready` waits and the head's `encodeDone`, both of which only wait);
+  `persistAutoState` likewise; the pull skips games held back by a ROM
+  name clash (`romClashHeld`) and DS games (never on Drive), and may mark
+  Drive's picture of the loaded game seen so the flush sends this
+  device's (Drive's side, DriveLibrary/Handoff: the frame here does not
+  change); the flush holds back a never-synced picture (Drive's side).
+* behaviour-neutral here: `togglePause` and `showMainMenu` add the link
+  redial's pause relay (no link session is modelled), `launchRom` returns
+  during an update's reload, `addRecentRom` takes a `replace` flag (the
+  same name, the same records: `importGame` already keeps the frame) and
+  clears the blank mark, `applyLibFilter` animates, `openThumbsOffer` reads
+  the Drive switch, `writeSyncBytes` cleans a state's metadata.
+Not modelled: the blank marks themselves ("thumbsblank"), which only
+decide candidates.
+
 ## Writers of "frame:<name>"
 * `storeLastFrame` (6383–6405): copies the wasm framebuffer
   (`copyFramebuffer`, 6376–6382) and the name `currentOriginalName`
@@ -75,9 +138,10 @@ follows:
   one `replaceChildren` commit then revoke the old array (7449–7457). Sort
   (`setRomsSort`, 1829) re-renders; the filter (`applyLibFilter`, 1925) only
   toggles `hidden` and never touches a picture, so it is not an event here.
-* The menu head `buildTileMenuHead` (6879–6922): `tileMenuPicUrl` (6632),
-  guarded by `tileMenuFor !== name`; `closeTileMenu` (6643) revokes it;
-  `openTileMenu` (6952) closes, awaits, then sets `tileMenuFor`.
+* The menu head `buildTileMenuHead`: `tileMenuPicUrl`, guarded by
+  `tileMenuFor !== name`; `emptyTileMenu` revokes it (its timer after
+  `closeTileMenu`, or `openTileMenu`); `openTileMenu` closes, awaits,
+  empties, then sets `tileMenuFor`.
 * The paused hero `drawPausedHero` (14003–14025) paints the framebuffer
   synchronously under `currentOriginalName`'s label (no URL).
 
@@ -165,8 +229,8 @@ the menu paints only into a still-connected `pic`.
   loop is modelled with the local library standing in for `lib.recents`.
 * The batch's per-chunk checks (14528) are merged into the one in the capture
   segment (14535): one check instead of many allows more interleavings.
-* Every menu open builds a head here, the paused hero's session open too
-  (it builds none, 6963–6971): more fetches, more URL traffic, a superset.
+* Every menu open builds a head, the paused card's too (since f70bb721 the
+  code does the same).
 * The closed hero (`renderClosedHero`) draws a `createImageBitmap` of the
   session's picture, the frame or the art onto a canvas (no object URL),
   read by its own name under its own generation (`heroGen`); what it shows
@@ -264,6 +328,12 @@ inductive Sess where
   | renaming (x y : Nat) (loaded : Bool) -- renameGame, awaiting dbMoveKeys (4955)
   deriving DecidableEq, Repr
 
+/-- loadRom awaiting `dbGet(save:b)` (or, for a DS game, its core, BIOS
+and ROM before that). -/
+def Sess.restoring : Sess → Bool
+  | .loadRestore _ => true
+  | _ => false
+
 /-- The batch's game in flight: booting/stepping (`enc = none`) or encoded. -/
 structure TJob where
   name : Nat
@@ -315,6 +385,7 @@ structure State where
   menuFor : Option Nat                 -- tileMenuFor
   menuHead : Option Nat                -- the .tile-menu-pic attached in #tile-menu-head
   menuUrl : Option Nat                 -- tileMenuPicUrl
+  menuArmed : Bool                     -- tileMenuEmptyTimer armed (closeTileMenu → emptyTileMenu)
   opens : Nat → Option Nat             -- openTileMenu awaiting Promise.all (6954)
   nOpens : Nat
   mpics : Nat → Option MPic
@@ -357,6 +428,7 @@ def init : State where
   menuFor := none
   menuHead := none
   menuUrl := none
+  menuArmed := false
   opens := fun _ => none
   nOpens := 0
   mpics := fun _ => none
@@ -369,6 +441,7 @@ inductive Ev where
   | loadBegin (b : Nat)   -- loadRom 11732–11756 (to the outgoing store's await)
   | loadOutDone           -- loadRom 11757–11765: outgoing store and save awaited; dbGet(save:b) issued
   | loadInit              -- loadRom 11766–11834: dbGet resolved, initFromEmscripten, names
+  | loadFail              -- loadRom: a DS game whose core, BIOS read or ROM fails (or ndsStart refuses): returns
   | unloadBegin           -- unloadGame 14336–14347 (Close, and Delete/Remove of the loaded game)
   | unloadFinish          -- unloadGame 14348–14381
   | tick                  -- setInterval 6408
@@ -389,14 +462,15 @@ inductive Ev where
   | pullList (n : Nat)    -- pull 4421–4428, 4455–4463: frame listed, download issued
   | pullWrite (i : Nat)   -- pull 4488–4510: download resolved, checks, writeSyncBytes
   -- the batch
-  | thumbStart            -- runThumbnailBatch 14548–14564
+  | thumbStart (skip : List Nat) -- runThumbnailBatch, its second coreTaken check: thumbsRun, paused := true
   | thumbInit             -- thumbsPictureOne 14499–14519 (check, initFromEmscripten)
   | thumbCapture          -- thumbsPictureOne 14520–14540 (last check, framebuffer copy, toBlob issued)
   | thumbPut              -- thumbsPictureOne 14541–14545 (dbPut, markUpload)
+  | thumbBlank            -- thumbsPictureOne: still blank after the boot and as long again (markThumbsBlank)
   | thumbCancel           -- closeThumbsModal 14429 / Stop 14594
   | thumbEnd              -- runThumbnailBatch finally 14580–14584
   -- the grid
-  | renderStart           -- refreshHomeRecent 7260–7262 (getRecentMeta issued)
+  | renderStart (hide : List Nat) -- refreshHomeRecent (getRecentMeta issued; `hide`: DS games, DS beta off)
   | renderMeta (i : Nat)  -- 7263–7298 (++homeRenderGen; empty-library branch; dbKeys issued)
   | renderKeys (i : Nat)  -- 7300–7308 (gen check; refreshHero; loadRomSizes)
   | renderCommit (i : Nat) -- 7309–7466 (gen check; tiles + fetches; commit; revoke old array)
@@ -405,7 +479,8 @@ inductive Ev where
   -- the menu
   | openStart (n : Nat)   -- openTileMenu 6952–6955 (closeTileMenu, Promise.all issued)
   | openDone (i : Nat)    -- openTileMenu 6956–6982 (tileMenuFor, buildTileMenuHead issues getRomFrame)
-  | menuClose             -- closeTileMenu 6643–6658
+  | menuClose             -- closeTileMenu: hidden, tileMenuFor := null, emptyTileMenu's timer armed
+  | menuEmpty             -- emptyTileMenu from its timer (MOTION.base after the close)
   | mFetchFrame (e : Nat) -- 6888: getRomFrame resolved → frame || getRomArt
   | mFetchArt (e : Nat)   -- 6889–6898: blob → revoke old, create, paint
   deriving DecidableEq, Repr
@@ -455,12 +530,20 @@ def revokeArr (a : Arr) (urls : Nat → Option Url) : Nat → Option Url :=
 def revokeOne (o : Option Nat) (urls : Nat → Option Url) : Nat → Option Url :=
   fun u => if o = some u then (urls u).map (fun r => { r with revoked := r.revoked + 1 }) else urls u
 
-/-- `closeTileMenu` (6643–6658). -/
+/-- `closeTileMenu`: since caf1213f the menu hides at once and keeps its
+rows (the head included) and `tileMenuPicUrl` for its exit; the timer
+`tileMenuEmptyTimer` empties it `MOTION.base` later. -/
 def closeMenu (s : State) : State :=
   if s.menuOpen then
-    { s with menuOpen := false, menuHead := none, menuFor := none, menuUrl := none,
-             urls := revokeOne s.menuUrl s.urls }
+    { s with menuOpen := false, menuFor := none, menuArmed := true }
   else s
+
+/-- `emptyTileMenu`: the timer cleared, the head emptied, `tileMenuPicUrl`
+revoked (if any) and cleared. Run by the timer and by `openTileMenu` once
+its reads are in. -/
+def emptyMenu (s : State) : State :=
+  { s with menuHead := none, menuUrl := none, menuArmed := false,
+           urls := revokeOne s.menuUrl s.urls }
 
 def relabel (x y : Nat) (m : Nat) : Nat := if m = x then y else m
 
@@ -511,6 +594,13 @@ def step (fix : Bool) (s : State) : Ev → State
   | .loadInit =>
     match s.sess with
     | .loadRestore b => { s with core := some b, cur := some b, paused := false, sess := .idle }
+    | _ => s
+  -- loadRom, a DS game: `loadNdsCore` throws, `ndsStart` refuses, or the ROM
+  -- is no longer stored; it returns with nothing booted or named (the
+  -- outgoing game, if any, stays named on its own core).
+  | .loadFail =>
+    match s.sess with
+    | .loadRestore _ => { s with sess := .idle }
     | _ => s
   -- unloadGame 14336–14347: await storeLastFrame({force:true}).
   | .unloadBegin =>
@@ -627,11 +717,20 @@ def step (fix : Bool) (s : State) : Ev → State
       if (fix && s.gone n) || s.delQ n || s.cur == some n || s.ren n then s1
       else { s1 with frame := upd s.frame n (some p), wsc := true }
     | none => s
-  -- runThumbnailBatch 14548–14564: candidates = library games with no frame.
-  | .thumbStart =>
-    if s.tRun = false ∧ s.cur = none ∧ s.sess = .idle then
-      { s with tRun := true, tCancel := false,
-               tCands := s.lib.filter (fun n => (s.frame n).isNone), tJob := none }
+  -- runThumbnailBatch: the run starts at its second `coreTaken()` check
+  -- (after `thumbsCandidates` and a Drive sign-in were awaited), refusing
+  -- while a game is named (currentRomName) or loading (loadingName). A DS
+  -- load sets loadingName only after awaiting its core, BIOS and ROM, so a
+  -- run may start under a load still in those awaits: `.loadRestore` (with
+  -- nothing named) is allowed here, a superset. Candidates: library games
+  -- with no frame, less `skip` (thumbsCandidates: DS games, games marked
+  -- blank, games with no ROM here or on Drive). `paused := true`: the frame
+  -- loop keeps off the core the run steps.
+  | .thumbStart skip =>
+    if s.tRun = false ∧ s.cur = none ∧ (s.sess = .idle ∨ s.sess.restoring = true) then
+      { s with tRun := true, tCancel := false, paused := true,
+               tCands := s.lib.filter (fun n => (s.frame n).isNone && !(skip.contains n)),
+               tJob := none }
     else s
   -- thumbsPictureOne 14513–14519: `if (run.cancelled || currentRomName ..)
   -- return false`, then initFromEmscripten(thumb.<ext>).
@@ -662,12 +761,20 @@ def step (fix : Bool) (s : State) : Ev → State
       else { s1 with frame := upd s.frame n (some p), clobbered := s.clobbered || (s.frame n).isSome,
                      upQ := upd s.upQ n true, wsc := true }
     | _ => s
+  -- thumbsPictureOne: the screen still blank after the boot and as long
+  -- again; no picture, markThumbsBlank, return false.
+  | .thumbBlank =>
+    match s.tJob with
+    | some ⟨_, none⟩ => { s with tJob := none, tCands := s.tCands.tail }
+    | _ => s
   | .thumbCancel => if s.tRun then { s with tCancel := true } else s
   | .thumbEnd =>
     if s.tRun ∧ s.tJob = none ∧ (s.tCands = [] ∨ s.tCancel) then { s with tRun := false } else s
-  -- refreshHomeRecent 7260–7262: getRecentMeta issued (gen NOT yet taken).
-  | .renderStart =>
-    { s with renders := upd s.renders s.nRenders (some ⟨s.lib, .pending⟩), nRenders := s.nRenders + 1 }
+  -- refreshHomeRecent: getRecentMeta issued (gen NOT yet taken); DS games
+  -- are left out while DS beta is off (`hide`).
+  | .renderStart hide =>
+    { s with renders := upd s.renders s.nRenders (some ⟨s.lib.filter (fun n => !(hide.contains n)), .pending⟩),
+             nRenders := s.nRenders + 1 }
   -- 7263–7298: gen = ++homeRenderGen. Empty library: commit nothing,
   -- revoke homeArtUrls, homeArtUrls = artUrls (7266–7284).
   | .renderMeta i =>
@@ -727,17 +834,21 @@ def step (fix : Bool) (s : State) : Ev → State
       let s1 := closeMenu s
       { s1 with opens := upd s1.opens s1.nOpens (some n), nOpens := s1.nOpens + 1 }
     else s
-  -- 6956–6971: tileMenuFor := name; buildTileMenuHead: a new pic span,
-  -- getRomFrame issued, tileMenuHead.replaceChildren(pic, text).
+  -- openTileMenu after its Promise.all: emptyTileMenu (the last menu's
+  -- rows and URL, if its exit is still running); tileMenuFor := name;
+  -- buildTileMenuHead (every open, the paused card's too since caf1213f): a
+  -- new pic span, getRomFrame issued, tileMenuHead.replaceChildren(pic, text).
   | .openDone i =>
     match s.opens i with
     | some n =>
-      { s with opens := upd s.opens i none, menuOpen := true, menuFor := some n,
-               menuHead := some s.nPics,
-               mpics := upd s.mpics s.nPics (some ⟨n, none, .frameWait (s.frame n)⟩),
-               nPics := s.nPics + 1 }
+      let s0 := emptyMenu s
+      { s0 with opens := upd s0.opens i none, menuOpen := true, menuFor := some n,
+                menuHead := some s0.nPics,
+                mpics := upd s0.mpics s0.nPics (some ⟨n, none, .frameWait (s0.frame n)⟩),
+                nPics := s0.nPics + 1 }
     | none => s
   | .menuClose => closeMenu s
+  | .menuEmpty => if s.menuArmed then emptyMenu s else s
   | .mFetchFrame e =>
     match s.mpics e with
     | some mp =>
@@ -798,7 +909,7 @@ def switchTrace : List Ev :=
    .hide,                         -- visibilitychange: files game 0's screen as 0's
    .loadInit,                     -- initFromEmscripten(game 1), names := 1
    .encodeDone, .putDone,
-   .renderStart, .renderMeta 0, .renderKeys 0, .renderCommit 0,
+   .renderStart [], .renderMeta 0, .renderKeys 0, .renderCommit 0,
    .fetchFrame 0, .fetchFrame 1]
 
 theorem regress_switch_files_old_pixels_under_new_name :
@@ -885,7 +996,7 @@ theorem regress_pull_after_rename_orphans_frame :
 behind the modal) removes while it is being stepped; its dbPut has no
 re-check. -/
 theorem bug_thumbs_resurrects_frame :
-    let s := run false init [.importGame 0, .thumbStart, .thumbInit,
+    let s := run false init [.importGame 0, .thumbStart [], .thumbInit,
                              .delKeys 0, .delRecent 0, .thumbCapture, .thumbPut]
     orphan s 0 = true ∧ s.upQ 0 = true := by decide
 
@@ -893,7 +1004,7 @@ theorem bug_thumbs_resurrects_frame :
 arrives for a candidate before its turn (a Drive pull) is overwritten by the
 batch's boot/title picture, and that is queued to overwrite Drive's. -/
 theorem bug_thumbs_overwrites_frame :
-    let s := run false init [.importGame 0, .thumbStart, .pullList 0, .pullWrite 0,
+    let s := run false init [.importGame 0, .thumbStart [], .pullList 0, .pullWrite 0,
                              .thumbInit, .thumbCapture, .thumbPut]
     s.clobbered = true ∧ s.upQ 0 = true := by decide
 
@@ -966,7 +1077,7 @@ structure GInv (s : State) : Prop where
   urlGrid : ∀ u url g, s.urls u = some url → url.arr = .grid g →
     g ≤ s.shown ∧ (g = s.shown → url.revoked = 0) ∧ (g < s.shown → url.revoked = 1)
   menuUrlOk : ∀ u, s.menuUrl = some u → ∃ url, s.urls u = some url ∧ url.arr = .menu ∧ url.revoked = 0
-  menuUrlOpen : s.menuUrl.isSome → s.menuOpen = true
+  menuUrlOpen : s.menuUrl.isSome → s.menuOpen = true ∨ s.menuArmed = true
   menuForOpen : s.menuFor.isSome → s.menuOpen = true
   urlMenu : ∀ u url, s.urls u = some url → url.arr = .menu →
     url.revoked ≤ 1 ∧ (url.revoked = 0 → s.menuUrl = some u)
@@ -984,12 +1095,12 @@ theorem ginv_init : GInv init := by
 /-- Everything `GInv` reads except the records and `wsc`. -/
 def gview (s : State) :=
   (s.gen, s.shown, s.homeGen, s.renders, s.nRenders, s.tiles, s.nTiles, s.urls, s.nUrls,
-   s.menuOpen, s.menuFor, s.menuUrl, s.mpics, s.nPics)
+   s.menuOpen, s.menuFor, s.menuUrl, s.mpics, s.nPics, s.menuArmed)
 
 theorem ginv_same {s s' : State} (h : GInv s) (hv : gview s' = gview s)
     (hw : s'.wsc = true ∨ (s'.wsc = s.wsc ∧ s'.frame = s.frame ∧ s'.art = s.art)) : GInv s' := by
   simp only [gview, Prod.mk.injEq] at hv
-  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14⟩ := hv
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15⟩ := hv
   have hf : s'.wsc = false → s'.shown = s'.gen → ∀ t tile, s'.tiles t = some tile →
       tile.gen = s'.shown → FreshTile s' tile := by
     rcases hw with hw | ⟨hw, hf, ha⟩
@@ -1012,7 +1123,7 @@ theorem ginv_same {s s' : State} (h : GInv s) (hv : gview s' = gview s)
     tileImg := by rw [h6, h8]; exact h.tileImg
     urlGrid := by rw [h8, h2]; exact h.urlGrid
     menuUrlOk := by rw [h12, h8]; exact h.menuUrlOk
-    menuUrlOpen := by rw [h12, h10]; exact h.menuUrlOpen
+    menuUrlOpen := by rw [h12, h10, h15]; exact h.menuUrlOpen
     menuForOpen := by rw [h11, h10]; exact h.menuForOpen
     urlMenu := by rw [h8, h12]; exact h.urlMenu
     mpicsFresh := by rw [h13, h14]; exact h.mpicsFresh
@@ -1153,7 +1264,7 @@ end revoke
 
 local macro "om" : tactic => `(tactic| ((try dsimp only at *); omega))
 
-theorem ginv_renderStart (fix : Bool) (s : State) (h : GInv s) : GInv (step fix s .renderStart) := by
+theorem ginv_renderStart (fix : Bool) (s : State) (h : GInv s) (hide : List Nat) : GInv (step fix s (.renderStart hide)) := by
   simp only [step]
   have hfr := h.rendersFresh s.nRenders (Nat.le_refl _)
   exact { h with
@@ -1590,7 +1701,14 @@ theorem ginv_fetchArt (fix : Bool) (s : State) (h : GInv s) (t : Nat) :
 
 theorem ginv_closeMenu {s : State} (h : GInv s) : GInv (closeMenu s) := by
   unfold closeMenu; split
-  · exact {
+  · exact { h with
+      menuUrlOpen := fun _ => Or.inr rfl
+      menuForOpen := by simp }
+  · exact h
+
+theorem ginv_emptyMenu {s : State} (h : GInv s) : GInv (emptyMenu s) := by
+  unfold emptyMenu
+  exact {
       shownLe := h.shownLe
       home := h.home
       rendersFresh := h.rendersFresh
@@ -1618,7 +1736,7 @@ theorem ginv_closeMenu {s : State} (h : GInv s) : GInv (closeMenu s) := by
         · rw [h4]; exact h.urlGrid u url g h1 ha
       menuUrlOk := by intro u hu; cases hu
       menuUrlOpen := by simp
-      menuForOpen := by simp
+      menuForOpen := h.menuForOpen
       urlMenu := by
         intro u url' hu ha
         obtain ⟨url, h1, -, -, h3, h4⟩ := revokeOne_some hu
@@ -1643,7 +1761,6 @@ theorem ginv_closeMenu {s : State} (h : GInv s) : GInv (closeMenu s) := by
           (h.fresh hw hs t tile ht htg)
       tilePend := h.tilePend
       mpicPend := h.mpicPend }
-  · exact h
 
 theorem ginv_setMFetch {s : State} (h : GInv s) {e : Nat} {mp : MPic} (he : s.mpics e = some mp)
     (f : Fetch) (hp : f ≠ .done → mp.img = none) :
@@ -1716,7 +1833,7 @@ theorem ginv_paintMenu {s : State} (h : GInv s) (fix : Bool) {e : Nat} {mp : MPi
           · rw [h4]; exact h.urlGrid u url g h1 ha
       menuUrlOk := by
         intro u hu; cases hu; exact ⟨⟨p, k, .menu, 0⟩, by simp, rfl, rfl⟩
-      menuUrlOpen := fun _ => h.menuForOpen (by rw [hc.1]; rfl)
+      menuUrlOpen := fun _ => Or.inl (h.menuForOpen (by rw [hc.1]; rfl))
       menuForOpen := h.menuForOpen
       urlMenu := by
         intro u url' hu ha; simp only [upd_apply] at hu
@@ -1755,7 +1872,7 @@ theorem ginv_paintMenu {s : State} (h : GInv s) (fix : Bool) {e : Nat} {mp : MPi
 
 theorem ginv_step (fix : Bool) (s : State) (h : GInv s) (e : Ev) : GInv (step fix s e) := by
   cases e
-  case renderStart => exact ginv_renderStart fix s h
+  case renderStart hide => exact ginv_renderStart fix s h hide
   case renderMeta i => exact ginv_renderMeta fix s h i
   case renderKeys i => exact ginv_renderKeys fix s h i
   case renderCommit i => exact ginv_renderCommit fix s h i
@@ -1768,23 +1885,28 @@ theorem ginv_step (fix : Bool) (s : State) (h : GInv s) (e : Ev) : GInv (step fi
   case openDone i =>
     simp only [step]; split
     · rename_i n _
-      exact { h with
-        menuUrlOpen := fun _ => rfl
+      have h0 := ginv_emptyMenu h
+      exact { h0 with
+        menuUrlOpen := fun _ => Or.inl rfl
         menuForOpen := fun _ => rfl
         mpicsFresh := by
-          intro e he; simp only [upd_apply]; rw [ifn (by om)]; exact h.mpicsFresh e (by om)
+          intro e he; simp only [upd_apply]; rw [ifn (by om)]; exact h0.mpicsFresh e (by om)
         mpicImg := by
           intro e mp u he hi; simp only [upd_apply] at he
           split at he
           · cases he; cases hi
-          · exact h.mpicImg e mp u he hi
+          · exact h0.mpicImg e mp u he hi
         mpicPend := by
           intro e mp he; simp only [upd_apply] at he
           split at he
           · cases he; intro; rfl
-          · exact h.mpicPend e mp he }
+          · exact h0.mpicPend e mp he }
     · exact h
   case menuClose => exact ginv_closeMenu h
+  case menuEmpty =>
+    simp only [step]; split
+    · exact ginv_emptyMenu h
+    · exact h
   case mFetchFrame e =>
     simp only [step]; split
     · rename_i mp he
@@ -1855,7 +1977,7 @@ theorem grid_shown_url_live {fix : Bool} {s : State} (h : Reachable fix s)
 
 /-- No leak: an unrevoked grid URL is in `homeArtUrls` (the next commit, or
 the empty-library branch, revokes it); an unrevoked menu URL is
-`tileMenuPicUrl` (the next paint or closeTileMenu revokes it). -/
+`tileMenuPicUrl` (the next paint or emptyTileMenu revokes it). -/
 theorem no_url_leak {fix : Bool} {s : State} (h : Reachable fix s)
     (u : Nat) (url : Url) (hu : s.urls u = some url) (h0 : url.revoked = 0) :
     url.arr = .grid s.homeGen ∨ (url.arr = .menu ∧ s.menuUrl = some u) := by
@@ -2507,7 +2629,7 @@ theorem fcore_step (s : State) (h : FCore s) (e : Ev) : FCore (step true s e) :=
             · subst_vars; rw [(h.delGone _ hm).2] at hg; cases hg
             · exact h.delGone m hm }
     · exact h
-  case thumbStart =>
+  case thumbStart skip =>
     simp only [step]; split
     · rename_i hg
       obtain ⟨-, -, hidle⟩ := hg
@@ -2515,7 +2637,9 @@ theorem fcore_step (s : State) (h : FCore s) (e : Ev) : FCore (step true s e) :=
         ownTJob := by intro n p hp; cases hp
         thumbCore := by intro _ _ n hn; cases hn
         tjobRun := fun _ => rfl
-        modalSess := fun _ _ => ⟨fun w => by rw [hidle]; simp, fun _ _ _ => by rw [hidle]; simp⟩
+        modalSess := fun _ _ =>
+          ⟨fun w hc => by rw [hc] at hidle; simp [Sess.restoring] at hidle,
+           fun x y l hc => by rw [hc] at hidle; simp [Sess.restoring] at hidle⟩
         wTJob := by intro n e hn; cases hn
         wCands := by
           intro n hn _; simp only [List.mem_filter] at hn; exact hn.1 }
@@ -2617,6 +2741,23 @@ theorem fcore_step (s : State) (h : FCore s) (e : Ev) : FCore (step true s e) :=
             · exact h.delGone m hm
           noClobber := by simp [h.noClobber, hg.2] }
     · exact h
+  case thumbBlank =>
+    simp only [step]; split
+    · exact { h with
+        ownTJob := by intro m p hp; cases hp
+        thumbCore := by intro _ _ m hm; cases hm
+        tjobRun := by intro hc; cases hc
+        wTJob := by intro m e hm; cases hm
+        wCands := by intro m hm; exact h.wCands m (List.mem_of_mem_tail hm) }
+    · exact h
+  case loadFail =>
+    simp only [step]; split
+    · exact { h with
+        modalSess := fun _ _ => ⟨fun _ => by simp, fun _ _ _ => by simp⟩
+        outLib := by intro b' w hb'; simp at hb'
+        restLib := by intro b' hb'; simp at hb'
+        renLib := by intro x y l hr; simp at hr }
+    · exact h
   case thumbCancel =>
     simp only [step]; split
     · exact { h with
@@ -2640,6 +2781,7 @@ theorem fcore_step (s : State) (h : FCore s) (e : Ev) : FCore (step true s e) :=
       | (unfold paintTile; exact { h with })
       | (unfold paintMenu; dsimp only; split <;> exact { h with })
       | (unfold closeMenu; split <;> exact { h with })
+      | (unfold emptyMenu; exact { h with })
 
 /-- What the grid and the menu hold is some game's pixels under that game's
 key. -/
@@ -2689,8 +2831,12 @@ theorem fview_revokeOne {s : State} (h : FView s) (o : Option Nat) :
 
 theorem fview_closeMenu {s : State} (h : FView s) : FView (closeMenu s) := by
   unfold closeMenu; split
-  · exact { h with ownUrl := fview_revokeOne h _ }
+  · exact { h with }
   · exact h
+
+theorem fview_emptyMenu {s : State} (h : FView s) : FView (emptyMenu s) := by
+  unfold emptyMenu
+  exact { h with ownUrl := fview_revokeOne h _ }
 
 theorem fview_storeFrame {s : State} (h : FView s) : FView (storeFrame true s).1 := by
   unfold storeFrame; split
@@ -2776,14 +2922,19 @@ theorem fview_step (s : State) (hc : FCore s) (h : FView s) (e : Ev) : FView (st
   case openDone i =>
     simp only [step]; split
     · rename_i n _
-      exact { h with
+      have h0 := fview_emptyMenu h
+      exact { h0 with
         ownMPic := by
           intro e mp p he hp; simp only [upd_apply] at he
           split at he
           · cases he; simp at hp; exact hc.ownFrame _ p hp
-          · exact h.ownMPic e mp p he hp }
+          · exact h0.ownMPic e mp p he hp }
     · exact h
   case menuClose => exact fview_closeMenu h
+  case menuEmpty =>
+    simp only [step]; split
+    · exact fview_emptyMenu h
+    · exact h
   case mFetchFrame e =>
     simp only [step]; split
     · rename_i mp he
@@ -2856,8 +3007,12 @@ theorem minv_setMFetch {s : State} (h : MInv s) {e : Nat} {mp : MPic} (he : s.mp
 
 theorem minv_closeMenu {s : State} (h : MInv s) : MInv (closeMenu s) := by
   unfold closeMenu; split
-  · exact ⟨by intro e mp u hh; cases hh⟩
+  · exact { h with }
   · exact h
+
+theorem minv_emptyMenu {s : State} : MInv (emptyMenu s) := by
+  unfold emptyMenu
+  exact ⟨by intro e mp u hh; cases hh⟩
 
 theorem minv_step (s : State) (h : MInv s) (e : Ev) : MInv (step true s e) := by
   cases e
@@ -2872,6 +3027,10 @@ theorem minv_step (s : State) (h : MInv s) (e : Ev) : MInv (step true s e) := by
         simp only [upd_apply, ifp] at he; cases he; cases hi⟩
     · exact h
   case menuClose => exact minv_closeMenu h
+  case menuEmpty =>
+    simp only [step]; split
+    · exact minv_emptyMenu
+    · exact h
   case mFetchFrame e =>
     simp only [step]; split
     · rename_i mp he
@@ -3057,6 +3216,7 @@ theorem chainOk_step (fix : Bool) (s : State) (h : ChainOk s.chain s.clock) (e :
       | (unfold paintTile; exact h)
       | (unfold paintMenu; dsimp only; split <;> exact h)
       | (unfold closeMenu; split <;> exact h)
+      | (unfold emptyMenu; exact h)
 
 theorem chainOk_reachable {fix : Bool} {s : State} (h : Reachable fix s) : ChainOk s.chain s.clock := by
   induction h with
@@ -3189,11 +3349,15 @@ theorem cinv_step (fix : Bool) (s : State) (h : CInv s) (e : Ev) : CInv (step fi
           have hmx : m ≠ x := fun e => h.renF x y hs (e ▸ hc)
           rw [h.cc m hc]; simp [relabel, hmx]
     · exact h
-  case thumbStart =>
+  case thumbStart skip =>
     simp only [step]; split
     · rename_i hg
       obtain ⟨-, -, hidle⟩ := hg
-      exact cinv_noRen h.cc (fun _ _ _ => by rw [hidle]; simp)
+      exact cinv_noRen h.cc (fun x y l hc => by rw [hc] at hidle; simp [Sess.restoring] at hidle)
+    · exact h
+  case loadFail =>
+    simp only [step]; split
+    · exact cinv_noRen h.cc (fun _ _ _ => by simp)
     · exact h
   case thumbInit =>
     simp only [step]; split
@@ -3232,6 +3396,7 @@ theorem cinv_step (fix : Bool) (s : State) (h : CInv s) (e : Ev) : CInv (step fi
       | (unfold paintTile; exact cinv_of h rfl rfl rfl rfl rfl)
       | (unfold paintMenu; dsimp only; split <;> exact cinv_of h rfl rfl rfl rfl rfl)
       | (unfold closeMenu; split <;> exact cinv_of h rfl rfl rfl rfl rfl)
+      | (unfold emptyMenu; exact cinv_of h rfl rfl rfl rfl rfl)
 
 theorem cinv_reachable {fix : Bool} {s : State} (h : Reachable fix s) : CInv s := by
   induction h with
