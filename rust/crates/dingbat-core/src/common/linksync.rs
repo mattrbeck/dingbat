@@ -155,11 +155,8 @@ pub fn bios_identity(path: &str, mode: isize) -> std::io::Result<BiosIdentity> {
     if path.is_empty() || !std::path::Path::new(path).is_file() {
         return Ok(BiosIdentity { mode: 0u8, hash: 0u32 });
     }
-    let mut h = 0x811C9DC5u32;
-    for c in std::fs::read(path)? {
-        h = (h ^ (c as u32)) * 0x01000193u32;
-    }
-    Ok(BiosIdentity { mode: mode.clamp(0, 2) as u8, hash: h })
+    let hash = crate::common::serialize::fnv1a(&std::fs::read(path)?);
+    Ok(BiosIdentity { mode: mode.clamp(0, 2) as u8, hash })
 }
 
 /// Both sides' session cores on HLE without an image unless both run the

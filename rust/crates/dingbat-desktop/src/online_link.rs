@@ -1337,11 +1337,7 @@ fn msg(kind: u8, rest: &[u8]) -> Vec<u8> {
 
 /// The first 1 MB's FNV-1a: an older build's whole identity.
 fn fnv_head(d: &[u8]) -> u32 {
-    let mut result = 0x811c9dc5u32;
-    for i in 0..d.len().min(1 << 20) {
-        result = (result ^ (d[i] as u32)) * 0x01000193u32;
-    }
-    result
+    fnv1a(&d[..d.len().min(1 << 20)])
 }
 
 pub fn rom_identity(d: &[u8]) -> RomIdentity {

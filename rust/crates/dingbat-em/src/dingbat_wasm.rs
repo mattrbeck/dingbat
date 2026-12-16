@@ -3,8 +3,7 @@
 //!
 //! The module's state is the fields of `Em` (one thread-local, `with_em`).
 //! Two exceptions: `frameCount` is an exported C symbol (`lib.rs`), and the
-//! camera frame is its own thread-local because the camera cart reads it
-//! from inside a frame, while `Em` is borrowed.
+//! camera frame is core's CAMERA_FEED.
 //!
 //! Ownership. `state_gba` is always the machine; a NetCore keeps a stand-in
 //! in `nc.gba` and gets the machine only for the length of each call into it
@@ -21,7 +20,6 @@
 use std::cell::RefCell;
 use std::ffi::c_void;
 
-use dingbat_core::common::cheats::{self, CheatEngine};
 use dingbat_core::common::input::Input;
 use dingbat_core::common::lcd_response::{self, LcdResponse};
 use dingbat_core::common::linkproto::{LINK_BYE_SHUTDOWN, crc32};
@@ -68,8 +66,6 @@ pub enum PrinterSlot {
 
 const CLIP_CAP_BYTES: isize = 12 * 1024 * 1024;
 
-const CAM_SRC_W: isize = 128;
-const CAM_SRC_H: isize = 120;
 
 pub struct Em {
     pub state_kind: EmuKind,
@@ -190,8 +186,6 @@ impl Em {
 
 thread_local! {
     static EM: RefCell<Em> = RefCell::new(Em::new());
-    // the camera frame, apart from `Em` (see the top)
-    static CAMERA_FRAME: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
 }
 
 pub fn with_em<R>(f: impl FnOnce(&mut Em) -> R) -> R {
@@ -937,21 +931,10 @@ pub fn printer_poll(em: &mut Em) -> i32 {
 }
 
 pub fn printer_take(em: &mut Em) -> i32 {
-    let shades = match state_printer(em) {
-        None => return 0,
-        Some(p) => {
-            if p.outbox.len() == 0 {
-                return 0;
-            }
-            p.outbox.remove(0)
-        }
-    };
-    const GRAY: [u8; 4] = [255u8, 170, 85, 0];
-    em.printer_take_buf.resize(shades.len(), 0);
-    for i in 0..shades.len() {
-        em.printer_take_buf[i] = GRAY[(shades[i] & 3) as usize];
-    }
-    (shades.len() / 160) as i32
+    let mut out = std::mem::take(&mut em.printer_take_buf);
+    let h = state_printer(em).map_or(0, |p| p.take_print(&mut out));
+    em.printer_take_buf = out;
+    h as i32
 }
 
 pub fn printer_take_ptr(em: &mut Em) -> *const c_void {
@@ -960,41 +943,19 @@ pub fn printer_take_ptr(em: &mut Em) -> *const c_void {
 
 // --- GB Camera webcam source ---
 
-fn camera_source_from_buffer(x: isize, y: isize) -> u8 {
-    CAMERA_FRAME.with_borrow(|f| {
-        if f.len() as isize == CAM_SRC_W * CAM_SRC_H { f[(y * CAM_SRC_W + x) as usize] } else { 0x80u8 }
-    })
-}
-
 pub fn wasm_cart_has_camera(em: &mut Em) -> i32 {
-    if em.state_kind == ekGB
-        && em.state_gb.is_some()
-        && matches!(em.state_gb.as_ref().unwrap().cartridge.kind, gb::MbcKind::PocketCamera(_))
-    {
-        1
-    } else {
-        0
-    }
+    (em.state_kind == ekGB && em.state_gb.as_ref().is_some_and(|g| g.cartridge.has_camera())) as i32
 }
 
 pub fn wasm_camera_attach(em: &mut Em) -> i32 {
-    if em.state_kind != ekGB || em.state_gb.is_none() {
-        return 0;
+    match em.state_gb.as_mut() {
+        Some(g) if em.state_kind == ekGB => g.cartridge.attach_camera_feed() as i32,
+        _ => 0,
     }
-    CAMERA_FRAME.with_borrow_mut(|f| {
-        if f.len() as isize != CAM_SRC_W * CAM_SRC_H {
-            *f = vec![0u8; (CAM_SRC_W * CAM_SRC_H) as usize];
-            for i in 0..f.len() {
-                f[i] = 0x80;
-            }
-        }
-    });
-    em.state_gb.as_mut().unwrap().cartridge.set_camera_source(Some(camera_source_from_buffer));
-    CAMERA_FRAME.with_borrow(|f| f.len() as i32)
 }
 
 pub fn wasm_camera_frame_ptr(_em: &mut Em) -> *const c_void {
-    CAMERA_FRAME.with_borrow(|f| if f.len() > 0 { f.as_ptr() as *const c_void } else { core::ptr::null() })
+    gb::CAMERA_FEED.with_borrow(|f| if f.len() > 0 { f.as_ptr() as *const c_void } else { core::ptr::null() })
 }
 
 pub fn set_input(em: &mut Em, input_id: i32, pressed: i32) {
@@ -1668,45 +1629,9 @@ pub fn rollback_transfers(em: &mut Em) -> i32 {
 
 // --- Cheats ---
 
-fn current_cheat_engine(em: &mut Em) -> Option<&mut CheatEngine> {
-    match em.state_kind {
-        ekGBA => em.state_gba.as_mut().and_then(|g| g.cheats.as_deref_mut()),
-        ekGB => em.state_gb.as_mut().and_then(|g| g.cheats.as_deref_mut()),
-        ekNone => None,
-    }
-}
-
-fn refresh_cheat_rom_patches(em: &mut Em) {
-    match em.state_kind {
-        ekGBA => {
-            if let Some(g) = em.state_gba.as_mut() {
-                g.refresh_cheat_rom_patches();
-            }
-        }
-        ekGB => {
-            if let Some(g) = em.state_gb.as_mut() {
-                g.refresh_cheat_rom_patches();
-            }
-        }
-        ekNone => {}
-    }
-}
-
 pub fn load_cheats(em: &mut Em, text: &str) -> *const c_void {
-    let Some(eng) = current_cheat_engine(em) else { return c_string(&mut em.cheat_err_buf, "") };
-    cheats::deserialize(eng, text);
-    refresh_cheat_rom_patches(em);
-    let mut buf = String::new();
-    let eng = current_cheat_engine(em).unwrap();
-    for c in eng.cheats.iter() {
-        if c.error.len() > 0 {
-            if buf.len() > 0 {
-                buf.push('\n');
-            }
-            buf.push_str(&format!("{}: {}", if c.name.len() > 0 { c.name.as_str() } else { "?" }, c.error));
-        }
-    }
-    c_string(&mut em.cheat_err_buf, &buf)
+    let errors = solo!(em).and_then(|mut m| m.load_cheats(text)).unwrap_or_default();
+    c_string(&mut em.cheat_err_buf, &errors)
 }
 
 /// A ROM too big for the heap: std's read reports the failed allocation,

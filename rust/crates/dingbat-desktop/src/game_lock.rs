@@ -62,16 +62,6 @@ ord_enum! {
 }
 pub use Refusal::*;
 
-/// A lock file's name: stable across builds (two versions of dingbat may run
-/// at once), unlike `hashes.hash`.
-fn fnv1a64(s: &str) -> u64 {
-    let mut result = 0xcbf29ce484222325u64;
-    for &c in s.as_bytes() {
-        result = (result ^ c as u64) * 0x100000001b3u64;
-    }
-    result
-}
-
 /// macOS and Windows file systems ignore case by default: `Pokemon.gba`
 /// and `pokemon.gba` are one file there, and one `.sav`.
 fn fold(key: String) -> String {
@@ -99,8 +89,11 @@ pub fn states_key(rom_path: &str, identity: u32) -> String {
     fold(state_file_name(rom_path, identity, 0))
 }
 
+/// FNV-1a keeps the name stable across builds: two versions of dingbat may
+/// run at once.
 pub fn lock_path(lock_dir: &str, kind: &str, key: &str) -> String {
-    join_path(lock_dir, &format!("{}-{:016x}.lock", kind, fnv1a64(key)))
+    let hash = dingbat_core::common::serialize::fnv1a64(key.as_bytes());
+    join_path(lock_dir, &format!("{}-{:016x}.lock", kind, hash))
 }
 
 /// Closing the handle drops the lock. The file stays: removing it would let

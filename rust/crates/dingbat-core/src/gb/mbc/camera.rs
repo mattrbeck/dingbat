@@ -30,7 +30,37 @@ pub fn camera_test_pattern(x: isize, y: isize) -> u8 {
     v as u8
 }
 
+// ---- A live picture for the sensor ----
+
+thread_local! {
+    /// The front end's latest camera frame, 128x120 luminance (255 =
+    /// bright). Apart from the machine, since the sensor reads it mid-frame.
+    pub static CAMERA_FEED: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn camera_feed_pixel(x: isize, y: isize) -> u8 {
+    CAMERA_FEED.with_borrow(|f| {
+        if f.len() == CAM_SENSOR_W * CAM_SENSOR_H { f[y as usize * CAM_SENSOR_W + x as usize] } else { 0x80 }
+    })
+}
+
 impl Mbc {
+    pub fn has_camera(&self) -> bool {
+        matches!(self.kind, MbcKind::PocketCamera(_))
+    }
+
+    /// Points the sensor at CAMERA_FEED, mid grey until a frame arrives;
+    /// the feed's length.
+    pub fn attach_camera_feed(&mut self) -> usize {
+        CAMERA_FEED.with_borrow_mut(|f| {
+            if f.len() != CAM_SENSOR_W * CAM_SENSOR_H {
+                *f = vec![0x80; CAM_SENSOR_W * CAM_SENSOR_H];
+            }
+        });
+        self.set_camera_source(Some(camera_feed_pixel));
+        CAM_SENSOR_W * CAM_SENSOR_H
+    }
+
     pub fn camera_pixel(&self, x: isize, y: isize) -> isize {
         let cx = x.clamp(0, CAM_SENSOR_W as isize - 1);
         let cy = y.clamp(0, CAM_SENSOR_H as isize - 1);

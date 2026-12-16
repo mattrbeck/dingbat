@@ -356,6 +356,15 @@ pub fn fnv1a(data: &[u8]) -> u32 {
     fnv1a_more(0x811C_9DC5, data)
 }
 
+/// The 64-bit FNV-1a.
+pub fn fnv1a64(data: &[u8]) -> u64 {
+    let mut result = 0xcbf2_9ce4_8422_2325u64;
+    for &b in data {
+        result = (result ^ b as u64).wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    result
+}
+
 /// Continue a hash: `fnv1a_more(fnv1a(a), b) == fnv1a(a & b)`.
 pub fn fnv1a_more(h: u32, data: &[u8]) -> u32 {
     let mut result = h;

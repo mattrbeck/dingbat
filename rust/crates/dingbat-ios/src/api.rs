@@ -39,7 +39,6 @@ use dingbat_core::common::atomicfile::{set_save_writer, write_save_file};
 use dingbat_core::common::audio_out::{
     SampleFormat, audio_clear, audio_open, audio_put_f32, audio_queued, audio_set_sink, audio_wait,
 };
-use dingbat_core::common::cheats;
 use dingbat_core::common::clip::ClipRing;
 use dingbat_core::common::picture::{self, GlowSource};
 use dingbat_core::common::scrub::{self, DsMachine, Scrub};
@@ -51,7 +50,7 @@ use dingbat_core::common::rewind::{
 };
 use dingbat_core::common::rom_exts::GB_ROM_EXTS;
 use dingbat_core::common::serialize::{
-    STATE_HEADER_SIZE, StateError, StateRejectKind, last_state_error, last_state_reject_kind, pack_state,
+    STATE_HEADER_SIZE, StateError, StateRejectKind, fnv1a64, last_state_error, last_state_reject_kind, pack_state,
     seal_state, set_last_state_error, set_last_state_reject_kind,
 };
 use dingbat_core::gb::{self, Gb, GbLink, GbPrinter, GbRollbackSession};
@@ -153,7 +152,7 @@ impl Cores {
     }
     /// The live GB core's printer: always attached on a solo GB core.
     pub fn printer(&mut self) -> Option<&mut GbPrinter> {
-        printer_of(self.gb()?)
+        self.gb()?.printer()
     }
     fn gba_(&mut self) -> &mut Gba {
         self.gba().expect("stateGba is nil")
@@ -202,13 +201,6 @@ macro_rules! going_back {
             ekNone => $none,
         }
     }};
-}
-
-fn printer_of(g: &mut Gb) -> Option<&mut GbPrinter> {
-    match g.serial.driver.as_deref_mut() {
-        Some(gb::GbSerialDriver { kind: gb::GbSerialDriverKind::Printer(d) }) => Some(&mut d.printer),
-        _ => None,
-    }
 }
 
 pub const SEG_AHEAD: u16 = 0x8000u16;
@@ -308,7 +300,6 @@ pub struct State {
     pub printer_take_buf: Vec<u8>,
     pub state_image: Vec<u8>,
     pub scrub: Scrub,
-    pub cheat_err_buf: String,
     pub fault_runs: Vec<u8>, // the report's buttons as runs
     pub fault_frames: isize, // frames the runs cover
     pub fault_report_from: isize,
@@ -394,7 +385,6 @@ impl State {
             printer_take_buf: Vec::new(),
             state_image: Vec::new(),
             scrub: Scrub::default(),
-            cheat_err_buf: String::new(),
             fault_runs: Vec::new(),
             fault_frames: 0,
             fault_report_from: -1,
@@ -1983,49 +1973,21 @@ pub fn dingbat_cart_has_tilt(st: &mut State) -> i32 {
     }
 }
 
-// --- Game Boy Camera ---
-const CAM_SRC_W: isize = 128;
-const CAM_SRC_H: isize = 120;
-
-thread_local! {
-    /// The camera's latest frame. Apart from State, since the sensor callback
-    /// reads it while a frame runs.
-    pub static CAMERA_FRAME: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
-}
-
-fn camera_source_from_buffer(x: isize, y: isize) -> u8 {
-    CAMERA_FRAME.with_borrow(|f| {
-        if f.len() as isize == CAM_SRC_W * CAM_SRC_H { f[(y * CAM_SRC_W + x) as usize] } else { 0x80u8 }
-    })
-}
-
 pub fn dingbat_cart_has_camera(st: &mut State) -> i32 {
-    if st.state_kind == ekGB
-        && st.cores.gb().map_or(false, |g| matches!(g.cartridge.kind, gb::MbcKind::PocketCamera(_)))
-    {
-        1
-    } else {
-        0
-    }
+    (st.state_kind == ekGB && st.cores.gb().is_some_and(|g| g.cartridge.has_camera())) as i32
 }
 
 /// Point the emulated sensor at dingbat_camera_frame (128x120 luminance,
 /// 255 = bright). Returns the buffer's length.
 pub fn dingbat_camera_attach(st: &mut State) -> i32 {
-    if st.state_kind != ekGB || st.cores.gb().is_none() {
-        return 0;
+    match st.cores.gb() {
+        Some(g) if st.state_kind == ekGB => g.cartridge.attach_camera_feed() as i32,
+        _ => 0,
     }
-    CAMERA_FRAME.with_borrow_mut(|f| {
-        if f.len() as isize != CAM_SRC_W * CAM_SRC_H {
-            *f = vec![0x80u8; (CAM_SRC_W * CAM_SRC_H) as usize];
-        }
-    });
-    st.cores.gb_().cartridge.set_camera_source(Some(camera_source_from_buffer));
-    CAMERA_FRAME.with_borrow(|f| f.len() as i32)
 }
 
 pub fn dingbat_camera_frame(_st: &mut State) -> *mut u8 {
-    CAMERA_FRAME.with_borrow_mut(|f| if !f.is_empty() { f.as_mut_ptr() } else { core::ptr::null_mut() })
+    gb::CAMERA_FEED.with_borrow_mut(|f| if !f.is_empty() { f.as_mut_ptr() } else { core::ptr::null_mut() })
 }
 
 // --- Game Boy Printer ---
@@ -2042,17 +2004,7 @@ pub fn dingbat_printer_poll(st: &mut State) -> i32 {
 /// Returns h, 0 when nothing is waiting.
 pub fn dingbat_printer_take(st: &mut State) -> i32 {
     let State { cores, printer_take_buf, .. } = &mut *st;
-    let Some(p) = cores.printer() else { return 0 };
-    if p.outbox.is_empty() {
-        return 0;
-    }
-    let shades = p.outbox.remove(0);
-    const GRAY: [u8; 4] = [255u8, 170, 85, 0];
-    printer_take_buf.resize(shades.len(), 0);
-    for i in 0..shades.len() {
-        printer_take_buf[i] = GRAY[(shades[i] & 3) as usize];
-    }
-    (shades.len() / 160) as i32
+    cores.printer().map_or(0, |p| p.take_print(printer_take_buf) as i32)
 }
 
 pub fn dingbat_printer_take_ptr(st: &mut State) -> *const u8 {
@@ -2347,44 +2299,10 @@ pub fn dingbat_rewind_commit(st: &mut State, sample: i32) -> i32 {
 /// Replace the game's cheat list with `.cht` text. Newline-separated parse
 /// errors ("name: message"), or "".
 pub fn dingbat_load_cheats(st: &mut State, text: &str) -> String {
-    st.cheat_err_buf = String::new();
-    let shared = core_shared(st);
-    let kind = st.state_kind;
-    let has_eng = match kind {
-        ekGBA => st.cores.gba().map_or(false, |g| g.cheats.is_some()),
-        ekGB => st.cores.gb().map_or(false, |g| g.cheats.is_some()),
-        ekNDS | ekNone => false,
-    };
-    if !has_eng || shared {
-        return st.cheat_err_buf.clone();
+    if core_shared(st) {
+        return String::new();
     }
-    match kind {
-        ekGBA => {
-            let g = st.cores.gba_();
-            cheats::deserialize(g.cheats.as_deref_mut().unwrap(), text);
-            g.refresh_cheat_rom_patches();
-        }
-        ekGB => {
-            let g = st.cores.gb_();
-            cheats::deserialize(g.cheats.as_deref_mut().unwrap(), text);
-            g.refresh_cheat_rom_patches();
-        }
-        ekNDS | ekNone => {}
-    }
-    let State { cores, cheat_err_buf, .. } = &mut *st;
-    let eng = match kind {
-        ekGBA => cores.gba_().cheats.as_deref().unwrap(),
-        _ => cores.gb_().cheats.as_deref().unwrap(),
-    };
-    for c in eng.cheats.iter() {
-        if !c.error.is_empty() {
-            if !cheat_err_buf.is_empty() {
-                cheat_err_buf.push('\n');
-            }
-            cheat_err_buf.push_str(&format!("{}: {}", if !c.name.is_empty() { c.name.as_str() } else { "?" }, c.error));
-        }
-    }
-    cheat_err_buf.clone()
+    solo(st.state_kind, &mut st.cores).and_then(|mut m| m.load_cheats(text)).unwrap_or_default()
 }
 
 // --- Retroactive clip capture ("Clip that!", dingbat-em's clip_*) ---
@@ -2623,16 +2541,6 @@ pub fn dingbat_fault_go_back(st: &mut State, seconds: i32) -> i32 {
     ((base - a.frame + 30) / 60) as i32
 }
 
-fn fnv64(s: &[u8]) -> u64 {
-    // FNV-1a: the same in every build, so a report's fingerprints compare
-    // with any later dingbat's.
-    let mut result = 14695981039346656037u64;
-    for &c in s {
-        result = (result ^ (c as u64)) * 1099511628211u64;
-    }
-    result
-}
-
 fn fault_run(st: &mut State, mask: u16, n: isize) {
     // One run onto the report's buttons: uint16 buttons then uint32 frames,
     // little-endian. A button change costs 6 bytes, a quiet stretch nothing.
@@ -2740,7 +2648,8 @@ pub fn dingbat_fault_report_size(st: &mut State, seconds: i32) -> i32 {
             return -1;
         }
     }
-    // The whole state's fingerprint at each clip anchor after the start.
+    // The whole state's fingerprint at each clip anchor after the start;
+    // FNV-1a, so a report's fingerprints compare with any later build's.
     for k in 0..st.clip.anchors.len() {
         let an = &st.clip.anchors[k];
         if an.frame <= st.fault_report_from || an.frame > last {
@@ -2751,7 +2660,7 @@ pub fn dingbat_fault_report_size(st: &mut State, seconds: i32) -> i32 {
             if !st.fault_checks.is_empty() {
                 st.fault_checks.push(',');
             }
-            st.fault_checks.push_str(&format!("{}:{:016X}", f, fnv64(&p)));
+            st.fault_checks.push_str(&format!("{}:{:016X}", f, fnv1a64(&p)));
         }
     }
     st.state_image.len() as i32

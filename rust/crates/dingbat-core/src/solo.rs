@@ -2,7 +2,7 @@
 //! the front ends dispatch through it once per call instead of matching the
 //! two cores at every site.
 
-use crate::common::cheats::CheatEngine;
+use crate::common::cheats::{self, CheatEngine};
 use crate::common::input::Input;
 use crate::common::rewind::RewindThumb;
 use crate::common::serialize::{StateError, bgr555_bytes};
@@ -175,6 +175,14 @@ impl Solo<'_> {
 
     pub fn refresh_cheat_rom_patches(&mut self) {
         both!(self, g => g.refresh_cheat_rom_patches())
+    }
+
+    /// Replaces the cheat list with `.cht` text; the parse errors
+    /// (CheatEngine::errors), or None with no cheat engine.
+    pub fn load_cheats(&mut self, text: &str) -> Option<String> {
+        cheats::deserialize(self.cheats()?, text);
+        self.refresh_cheat_rom_patches();
+        Some(self.cheats()?.errors())
     }
 
     pub fn rumble(&self) -> bool {

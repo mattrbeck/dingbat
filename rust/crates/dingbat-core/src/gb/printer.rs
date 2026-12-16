@@ -107,6 +107,19 @@ impl GbPrinter {
         }
         self.strip = Vec::new();
     }
+
+    /// The oldest finished print into `out` as greyscale, 160 wide, 255 =
+    /// white; its height, 0 when none is waiting.
+    pub fn take_print(&mut self, out: &mut Vec<u8>) -> usize {
+        if self.outbox.is_empty() {
+            return 0;
+        }
+        let shades = self.outbox.remove(0);
+        const GRAY: [u8; 4] = [255, 170, 85, 0];
+        out.clear();
+        out.extend(shades.iter().map(|&s| GRAY[(s & 3) as usize]));
+        shades.len() / 160
+    }
 }
 
 // ---- per-frame time -------------------------------------------------------

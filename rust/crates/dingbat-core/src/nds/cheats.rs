@@ -17,21 +17,13 @@
 //! Each cheat is its own list, its registers fresh every frame; only the AR C5
 //! counter carries over. STEP_LIMIT bounds a runaway loop's cost.
 
-use crate::common::cheats::{split_lines, strip_ws};
+use crate::common::cheats::{parse_hex_exact, split_lines, strip_ws};
 use crate::nds::*;
 
 /// steps (lines, copied words) a cheat may take a frame
 pub const STEP_LIMIT: isize = 1 << 18;
 
 // --- Parsing ------------------------------------------------------------
-
-/// Eight hex digits as a word.
-pub fn hex_word(s: &[u8]) -> Option<u32> {
-    if s.len() != 8 {
-        return None;
-    }
-    s.iter().try_fold(0u32, |r, &ch| Some((r << 4) | (ch as char).to_digit(16)?))
-}
 
 /// Every non-blank line two 8-digit hex words (spaces between them or
 /// not). A game-ID line (`ABCD-NNNNNNNN`) is skipped.
@@ -53,7 +45,7 @@ pub fn parse_lines(codes: &str) -> Result<Vec<(u32, u32)>, String> {
         if t.len() != 16 {
             return Err(format!("\"{}\" is not two 8-digit hex words", strip_ws(raw)));
         }
-        let (Some(l), Some(r)) = (hex_word(&t[0..8]), hex_word(&t[8..16])) else {
+        let (Some(l), Some(r)) = (parse_hex_exact(&t[0..8], 8), parse_hex_exact(&t[8..16], 8)) else {
             return Err(format!("\"{}\" is not hex", strip_ws(raw)));
         };
         lines.push((l, r));

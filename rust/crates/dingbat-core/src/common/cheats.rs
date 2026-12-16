@@ -101,6 +101,20 @@ impl CheatEngine {
     pub fn new(platform: CheatPlatform) -> Self {
         CheatEngine { platform, cheats: Vec::new(), rom_backup: HashMap::new() }
     }
+
+    /// "name: error" per refused cheat, one a line ("" when all parse).
+    pub fn errors(&self) -> String {
+        let mut result = String::new();
+        for c in &self.cheats {
+            if !c.error.is_empty() {
+                if !result.is_empty() {
+                    result.push('\n');
+                }
+                result.push_str(&format!("{}: {}", if c.name.is_empty() { "?" } else { c.name.as_str() }, c.error));
+            }
+        }
+        result
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -147,7 +161,7 @@ pub(crate) fn split_lines(s: &str) -> Vec<&str> {
 // ---------------------------------------------------------------------------
 
 /// Exactly `want` hex digits (no more, no less), or None.
-fn parse_hex_exact(s: &[u8], want: usize) -> Option<u32> {
+pub fn parse_hex_exact(s: &[u8], want: usize) -> Option<u32> {
     if s.len() != want {
         return None;
     }

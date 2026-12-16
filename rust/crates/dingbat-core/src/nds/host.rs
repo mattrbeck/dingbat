@@ -3,6 +3,7 @@
 //! each frame hands the audio queue.
 
 use crate::common::rom_exts::ROM_EXTS;
+use crate::common::serialize::fnv1a;
 use crate::common::timestretch::TimeStretch;
 use crate::nds::boot;
 use crate::nds::types::Nds;
@@ -59,11 +60,7 @@ pub fn fw_base_of(dump: &[u8]) -> Vec<u8> {
     if dump.is_empty() {
         return FW_BUILTIN.to_vec();
     }
-    let mut h = 0x811c9dc5u32;
-    for &b in dump {
-        h = (h ^ b as u32).wrapping_mul(0x01000193);
-    }
-    format!("{}:{}", h, dump.len()).into_bytes()
+    format!("{}:{}", fnv1a(dump), dump.len()).into_bytes()
 }
 
 /// [020h]*8 - 400h to + 200h: the three access points and both user
