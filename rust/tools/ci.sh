@@ -239,7 +239,7 @@ cmd_unit() {
     for t in $EXTRA_TESTS; do run_step "$t" "$T/suite/$t"; done
     # These two take ROMs: copies, so nothing is written beside tests/roms'.
     cp "$root/tests/roms/inputrec.gba" "$root/tests/roms/gblinktest.gb" .
-    run_step "rewind_codec_test" "$T/suite/rewind_codec_test" inputrec.gba 120
+    run_step "pack_roundtrip_test" "$T/suite/pack_roundtrip_test" inputrec.gba 120
     run_step "gb_rollback_test" "$T/suite/gb_rollback_test" gblinktest.gb gblinktest.gb 600
   fi
   report

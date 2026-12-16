@@ -49,8 +49,6 @@ web/rom.gbc
 /nds3d_out/
 /dingbat_desktop_input_test
 /dingbat_printer_test
-/rewind_codec
-/rewind_codec_nopad
 /dingbat_test_runner
 /singlestep_test
 /singlestep_test.exe

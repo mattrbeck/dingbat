@@ -123,7 +123,7 @@ Decided on the numbers above; every other default stayed.
 * **Rewind, 2.32 % → 2.20 % (native instr).** A push XORs and block-scans
   the two snapshots in one pass instead of copying 606 KB first; same
   bytes. The rest is zlib (~60 % of a push); a faster codec would trade
-  history length (rewind_codecs.nim has the bake-off).
+  history length (LZ4 was tried).
 
 ## Still worth knowing
 

@@ -343,7 +343,7 @@ fn ld32(s: &[u8], i: usize) -> u32 {
 // back to back (the last may be short). In-process only: no format version.
 // The XOR delta is ~99% zero bytes; skipping unchanged 64-byte blocks with a
 // word-at-a-time scan before fast_pack is smaller and faster than packing the
-// raw delta, most of all under wasm (bake-off: rewind_codecs.rs).
+// raw delta, most of all under wasm (a bake-off against zlib levels and LZ4).
 
 pub const SPARSE_BLOCK: isize = 64;
 
