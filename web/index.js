@@ -5194,6 +5194,17 @@ const pullSyncInner = async ({ silent = true } = {}) => {
     let renPending = new Set();
     for (let r of [...(lib.ren || [])].sort((x, y) => (x.ts || 0) - (y.ts || 0))) {
       if (!live(await hasAnyLocalRecord(r.from))) continue;
+      // A ROM here Drive never had from this device, other than Drive's under
+      // the new name, is another game than the one renamed: it moves aside,
+      // as a clash does, and the rename passes it by.
+      let rk = romKey(r.from);
+      let theirs = !(rk in syncState.sigs) && remote.get(romKey(r.to));
+      let mine = theirs && live(await readSyncBytes(rk));
+      if (mine && live(await romDiffers(theirs, mine))) {
+        if (!live(await moveClashAside(r.from, mine, remote, live))) renPending.add(r.from);
+        gridDirty = true;
+        continue;
+      }
       let applied = live(await applyRemoteRename(r.from, r.to));
       if (!applied) {
         renPending.add(r.from);
@@ -8106,44 +8117,51 @@ const settleRomClashes = async (remote, live) => {
     if (typeof key !== "string" || !key.startsWith("rom:")) continue;
     let f = remote.get(key);
     if (!f || key in syncState.sigs) continue;
-    let game = key.slice(4);
     let bytes = live(await readSyncBytes(key));
-    if (!bytes) continue;
-    let same = true;
-    if (f.size && Number(f.size) !== bytes.length) same = false;
-    else if (f.sha256Checksum) {
-      let mine = live(await romSha256(bytes));
-      if (mine) same = mine === f.sha256Checksum;
-    }
-    if (same) continue;
-    let recent = live(await getRecentMeta());
-    let to = null;
-    for (let n = 2; n < 1000 && !to; n++) {
-      let cand = numberedRomName(game, n);
-      if (remote.has(romKey(cand)) || recent.some((r) => r?.name === cand) ||
-          live(await hasAnyLocalRecord(cand))) continue;
-      to = cand;
-    }
-    let moved = to ? live(await applyRemoteRename(game, to)) : null;
-    if (!moved || moved.leftover) {
-      // Open in a link, or mid-load: nothing of it syncs until it has moved.
-      romClashHeld.add(game);
-      continue;
-    }
-    // Nothing of the moved game is on Drive, whatever followed its keys.
-    for (let k of allPerGameKeys(to)) {
-      delete syncState.sigs[k];
-      delete syncState.rmt[k];
-    }
-    live(await updateRecent((all) => all.map((r) => (r?.name === game ? { ...r, name: to } : r))));
-    await noteRomSize(to, bytes.length);
-    live(await saveSyncState());
-    markGameUpload(to);
-    refreshHomeRecent();
-    pushToast("“" + displayName(game) + "” on this device is now “" + displayName(to) +
-              "” — your account already has a different game named “" + displayName(game) + "”",
-              6000, null);
+    if (!bytes || !live(await romDiffers(f, bytes))) continue;
+    live(await moveClashAside(key.slice(4), bytes, remote, live));
   }
+};
+
+// Drive's ROM file `f` is another file than `bytes`, by its size or digest.
+const romDiffers = async (f, bytes) => {
+  if (f.size && Number(f.size) !== bytes.length) return true;
+  if (!f.sha256Checksum) return false;
+  let mine = await romSha256(bytes);
+  return !!mine && mine !== f.sha256Checksum;
+};
+
+// The game here goes to the first free numbered name, with all it has, and
+// up as a game of its own. False, and held, when it could not move.
+const moveClashAside = async (game, bytes, remote, live) => {
+  let recent = live(await getRecentMeta());
+  let to = null;
+  for (let n = 2; n < 1000 && !to; n++) {
+    let cand = numberedRomName(game, n);
+    if (remote.has(romKey(cand)) || recent.some((r) => r?.name === cand) ||
+        live(await hasAnyLocalRecord(cand))) continue;
+    to = cand;
+  }
+  let moved = to ? live(await applyRemoteRename(game, to)) : null;
+  if (!moved || moved.leftover) {
+    // Open in a link, or mid-load: nothing of it syncs until it has moved.
+    romClashHeld.add(game);
+    return false;
+  }
+  // Nothing of the moved game is on Drive, whatever followed its keys.
+  for (let k of allPerGameKeys(to)) {
+    delete syncState.sigs[k];
+    delete syncState.rmt[k];
+  }
+  live(await updateRecent((all) => all.map((r) => (r?.name === game ? { ...r, name: to } : r))));
+  await noteRomSize(to, bytes.length);
+  live(await saveSyncState());
+  markGameUpload(to);
+  refreshHomeRecent();
+  pushToast("“" + displayName(game) + "” on this device is now “" + displayName(to) +
+            "” — your account already has a different game named “" + displayName(game) + "”",
+            6000, null);
+  return true;
 };
 
 // "Game.gba" -> "Game (2).gba", as a file system names a second copy.
@@ -8221,15 +8239,37 @@ romClashModal?.addEventListener("click", (e) => {
   if (backdropPress(e, romClashModal)) settleRomClash(null);
 });
 
-// Where a file the player is adding goes: { name, replace }, or null when
-// they backed out. Asked only when the name is another game's and these
-// bytes are not already in the library under one of its numbered names.
-const placeRom = async (asked, bytes) => {
-  let name = await claimRomName(asked, bytes);
-  if (name === asked || (await dbGet(romKey(name)).catch(() => null))?.data) return { name, replace: false };
-  let answer = await askRomClash(asked, name);
+// One add at a time from its name's claim to its file's put, so no two adds
+// take one name.
+/** @type {Promise<unknown>} */
+let romAdding = Promise.resolve();
+/** @template T @param {() => Promise<T>} fn @returns {Promise<T>} */
+const oneRomAdd = (fn) => {
+  const run = romAdding.then(fn);
+  romAdding = run.catch(() => {});
+  return run;
+};
+
+// The file the player is adding, added: { name, added } (added false when
+// there was no room to keep it), or null when they backed out, or, `quiet`,
+// when it would have been asked. Asked only when the name is another game's
+// and these bytes are not already in the library under one of its numbered
+// names. The name is claimed again after the answer: the question does not
+// hold other adds.
+const placeRom = async (asked, bytes, art = null, { quiet = false } = {}) => {
+  const put = async (name, replace = false) =>
+    ({ name, added: await addRecentRom(name, bytes, art, { replace }) });
+  let first = await oneRomAdd(async () => {
+    let name = await claimRomName(asked, bytes);
+    if (name === asked || (await dbGet(romKey(name)).catch(() => null))?.data) return put(name);
+    return { ask: name };
+  });
+  if (!("ask" in first)) return first;
+  if (quiet) return null;
+  let answer = await askRomClash(asked, first.ask);
   if (!answer) return null;
-  return answer === "replace" ? { name: asked, replace: true } : { name, replace: false };
+  return oneRomAdd(async () =>
+    answer === "replace" ? put(asked, true) : put(await claimRomName(asked, bytes)));
 };
 
 // False when there was no room to keep it.
@@ -14913,10 +14953,9 @@ const handleZipFile = async (file) => {
   // initStorage (DOMContentLoaded) opens the database and reads the sync
   // state - the tombstones a re-imported game's generation is judged by.
   await storageReady;
-  const placed = await placeRom(innerName, got.bytes);
+  const placed = await placeRom(innerName, got.bytes, got.art);
   if (!placed) return;
   innerName = placed.name;
-  await addRecentRom(innerName, got.bytes, got.art, placed);
   await ensureRuntimeReady(); // a zip dropped before the wasm runtime is up
   // In the library either way; booted only if nothing was opened since.
   if (gen !== loadGen) return;
@@ -14947,7 +14986,6 @@ let handleRomFile = (file) => {
     const placed = await placeRom(file.name, bytes);
     if (!placed) return;
     const name = placed.name;
-    await addRecentRom(name, bytes, null, placed);
     await ensureRuntimeReady(); // a ROM picked/dropped before the runtime is up
     // In the library either way; booted only if nothing was opened since.
     if (gen !== loadGen) return;
@@ -15117,8 +15155,8 @@ const reviewNotAdded = async (row) => {
   releaseFocus(notAddedModal);
   let placed = null;
   if (looksLikeValidRom(bytes, extOf(name)) || (await confirmSuspectRom(name, extOf(name)))) {
-    placed = await placeRom(name, bytes);
-    if (placed && !(await addRecentRom(placed.name, bytes, art, placed))) placed = null;
+    placed = await placeRom(name, bytes, art);
+    if (placed && !placed.added) placed = null;
   }
   if (placed) {
     notAddedTally.games++;
@@ -15190,13 +15228,13 @@ const addGameFiles = async (files) => {
         left.push({ file: f.name, why: "File check failed", game: got });
         continue;
       }
-      // placeRom's test for its question, without the question.
-      const name = await claimRomName(got.name, got.bytes);
-      if (name !== got.name && !(await dbGet(romKey(name)).catch(() => null))?.data) {
+      const placed = await placeRom(got.name, got.bytes, got.art, { quiet: true });
+      if (!placed) {
         left.push({ file: f.name, why: "A different game with this name is here", game: got });
         continue;
       }
-      if (!(await addRecentRom(name, got.bytes, got.art))) {
+      const name = placed.name;
+      if (!placed.added) {
         left.push({ file: f.name, why: "No room on this device" });
         stop = true; // nor for the rest
         break;

@@ -174,6 +174,44 @@ test("Cancel, or closing the question: nothing is added and nothing changes", as
   assert.equal(app.idb.get("rom:Pocket (2).gba"), undefined);
 });
 
+const gba = (n) => u8(0, 0, 0, 0xea, n); // passes the file check
+
+// Modals.bug_keep_both_takes_claimed_name: the question does not hold a drop,
+// and a game added meanwhile under the numbered name it offers keeps it.
+test("Keep both does not write over a game added under its name while it asked", async () => {
+  const app = await loadApp();
+  app.runIn("Module.ccall = () => {}");
+  await app.api.addRecentRom("Pocket.gba", gba(1));
+  app.api.handleRomFile(fakeFile("Pocket.gba", gba(2)));
+  for (let i = 0; i < 4; i++) await settle();
+  assert.ok(app.document.getElementById("rom-clash-modal").classList.contains("open"));
+  assert.match(app.document.getElementById("rom-clash-both-sub").textContent, /“Pocket \(2\)”/);
+  // Under the question, a game of that very name and its save, dropped.
+  await app.dispatchDoc("drop", { dataTransfer: { files: [
+    fakeFile("Pocket (2).gba", gba(3)), fakeFile("Pocket (2).sav", u8(9, 9, 9)) ] } });
+  for (let i = 0; i < 6; i++) await settle();
+  eq(app.idb.get("rom:Pocket (2).gba").data, gba(3), "the dropped game went in");
+  eq(app.idb.get("save:Pocket (2).gba"), u8(9, 9, 9), "with its save");
+  await app.document.getElementById("rom-clash-both").dispatch("click");
+  for (let i = 0; i < 6; i++) await settle();
+  eq(app.idb.get("rom:Pocket (2).gba").data, gba(3), "the game dropped under the question keeps its file");
+  eq(app.idb.get("rom:Pocket (3).gba").data, gba(2), "the kept file went to the next free name");
+  eq(app.idb.get("rom:Pocket.gba").data, gba(1));
+  eq(libraryNames(app), ["Pocket (2).gba", "Pocket (3).gba", "Pocket.gba"]);
+});
+
+test("two different files of one new name added at once: the second is asked about", async () => {
+  const app = await loadApp();
+  app.runIn("Module.ccall = () => {}");
+  app.api.handleRomFile(fakeFile("New.gba", gba(1)));
+  app.api.handleRomFile(fakeFile("New.gba", gba(2)));
+  for (let i = 0; i < 8; i++) await settle();
+  eq(app.idb.get("rom:New.gba").data, gba(1), "the first keeps the name");
+  assert.ok(app.document.getElementById("rom-clash-modal").classList.contains("open"),
+            "the second is another game of that name");
+  assert.match(app.document.getElementById("rom-clash-both-sub").textContent, /“New \(2\)”/);
+});
+
 test("a replaced game goes up over Drive's file, and another device lets go of the old one", async () => {
   const clock = makeClock();
   const drive = makeDrive({ clock });
@@ -352,6 +390,78 @@ test("a game this device has already synced is left alone", async () => {
   await pull(b);
   eq(names(b), ["Game.gba"]);
   eq(b.idb.get("rom:Game.gba").data, Y);
+});
+
+// Another device renames the account's "Game.gba" to "Better.gba" before this
+// one, holding a different "Game.gba" it never synced, signs in. Its game is
+// not the one renamed (DriveLibrary.bug_remote_rename_lands_on_clash).
+const renamedAway = async () => {
+  const clock = makeClock();
+  const drive = makeDrive({ clock });
+  const a = await accountWithGame(drive, clock);
+  const b = withCrypto(await device(drive, clock));
+  b.idb.set("recent", [{ name: "Game.gba", ts: 50 }]);
+  b.idb.set("rom:Game.gba", { name: "Game.gba", data: Y });
+  b.idb.set("save:Game.gba", u8(20, 20));
+  await a.runIn(`renameGame("Game.gba", "Better.gba")`);
+  await flush(a);
+  eq(drive.get("rom:Better.gba").bytes, X);
+  eq(drive.get("save:Better.gba").bytes, u8(10, 10));
+  return { drive, a, b };
+};
+const keptItsOwn = (drive, b) => {
+  // Wherever this device's game ended up, its save went with it.
+  const mine = [...b.idb.keys()].filter((k) => typeof k === "string" && k.startsWith("rom:") &&
+    eqBytes(b.idb.get(k).data, Y));
+  assert.equal(mine.length, 1, "this device's game is still here");
+  const game = mine[0].slice(4);
+  assert.notEqual(game, "Better.gba", "not under the renamed game's name");
+  eq(b.idb.get("save:" + game), u8(20, 20), "with its own save (" + game + ")");
+  eq(drive.get("save:Better.gba").bytes, u8(10, 10), "the renamed game's save is untouched");
+  eq(drive.get("rom:Better.gba").bytes, X);
+  return game;
+};
+
+test("another device's rename does not bring its save onto this device's different game", async () => {
+  const { drive, a, b } = await renamedAway();
+  await pull(b);
+  await flush(b);
+  await pull(b);
+  await flush(b);
+  const game = keptItsOwn(drive, b);
+  eq(game, "Game (2).gba", "moved aside, as a clash is");
+  eq(drive.get("rom:" + game).bytes, Y, "and went up as a game of its own");
+  eq(drive.get("save:" + game).bytes, u8(20, 20));
+  await pull(a);
+  eq(a.idb.get("save:Better.gba"), u8(10, 10), "the first device keeps its save");
+});
+
+test("the same, when this device flushes before its first pull", async () => {
+  const { drive, b } = await renamedAway();
+  b.api.syncState.queueUp.push("rom:Game.gba", "save:Game.gba");
+  await flush(b);
+  assert.ok(!drive.get("save:Game.gba"), "its files wait for the pull, under the old name");
+  await pull(b);
+  await flush(b);
+  keptItsOwn(drive, b);
+});
+
+test("a device with the same file, never synced, takes the rename", async () => {
+  const clock = makeClock();
+  const drive = makeDrive({ clock });
+  const a = await accountWithGame(drive, clock);
+  const b = withCrypto(await device(drive, clock));
+  b.idb.set("recent", [{ name: "Game.gba", ts: 50 }]);
+  b.idb.set("rom:Game.gba", { name: "Game.gba", data: X });
+  await a.runIn(`renameGame("Game.gba", "Better.gba")`);
+  await flush(a);
+  await pull(b);
+  await flush(b);
+  eq(b.idb.get("rom:Better.gba").data, X, "renamed here too");
+  assert.equal(b.idb.get("rom:Game.gba"), undefined);
+  eq(names(b), ["Better.gba"]);
+  eq(b.idb.get("save:Better.gba"), u8(10, 10));
+  assert.ok(!drive.get("rom:Game (2).gba") && !drive.get("rom:Better (2).gba"), "nothing moved aside");
 });
 
 test("adding a file under the name of a game that is only on Drive: Drive's digest tells them apart", async () => {
