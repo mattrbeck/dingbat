@@ -110,6 +110,11 @@ pub fn state_error_kind(msg: &str, kind: StateRejectKind) -> StateError {
     StateError { msg: msg.to_string(), kind }
 }
 
+/// A refusal of no particular kind (`state_error`'s is Corrupt).
+pub fn new_state_error(msg: &str) -> StateError {
+    state_error_kind(msg, StateRejectKind::None)
+}
+
 /// A machine's latest state load: why it was refused, or kind None and no
 /// message when it loaded.
 #[derive(Clone, Default, Debug, PartialEq, Eq)]
@@ -911,6 +916,155 @@ pub fn read_state_payload(
         Err(_) => return Err(StateError { msg: format!("cannot open: {path}"), kind: StateRejectKind::None }),
     };
     parse_state_payload(&bytes, core, rom_checksum, rom_size, path, legacy_checksums, whole_rom)
+}
+
+// ---- A GB or GBA machine's state images and files ----
+
+/// What a state header names a cart by.
+pub struct StateIdentity {
+    pub rom_checksum: u32,
+    pub rom_size: u32,
+    pub whole_rom: WholeRom,
+}
+
+/// A GB or GBA machine's state plumbing over its own payload writer and
+/// loader. The DS loads differently (nds/savestate.rs).
+pub trait StateCore: Clone {
+    const STATE_KIND: CoreKind;
+    const THUMB_W: u16;
+    const THUMB_H: u16;
+    /// The revision `raw_state_payload` writes.
+    const PAYLOAD_VERSION: u32;
+    /// `in_process` pads the scheduler section to a fixed length (rewind
+    /// ring, rollback snapshots); false for anything that can reach a file.
+    fn raw_state_payload(&mut self, in_process: bool) -> Vec<u8>;
+    /// `in_process` as for raw_state_payload.
+    fn raw_apply_state(&mut self, payload: &[u8], rev: u32, in_process: bool) -> Result<(), StateError>;
+    fn state_thumbnail(&mut self) -> Vec<u8>;
+    fn state_identity(&self) -> StateIdentity;
+    /// Identities older builds wrote for this cart, accepted on read only.
+    fn legacy_rom_checksums(&self) -> Vec<u32> {
+        Vec::new()
+    }
+    fn state_refusal(&mut self) -> &mut StateRefusal;
+    /// The ROM bytes, left out of the copy a checked load backs up to.
+    fn state_rom(&mut self) -> &mut Vec<u8>;
+
+    /// Raw in-process payload (padded, no header); frame boundaries only.
+    fn state_payload(&mut self) -> Vec<u8> {
+        self.raw_state_payload(true)
+    }
+
+    /// Apply a state_payload. Err on corrupt input, no rollback: trusted
+    /// callers only.
+    fn apply_state_payload(&mut self, payload: &[u8]) -> Result<(), StateError> {
+        self.raw_apply_state(payload, Self::PAYLOAD_VERSION, true)
+    }
+
+    /// As above for an older revision (format tests exercise migrations).
+    fn apply_state_payload_rev(&mut self, payload: &[u8], rev: u32) -> Result<(), StateError> {
+        self.raw_apply_state(payload, rev, true)
+    }
+
+    /// The full state image (header, payload, trailers), its payload hash
+    /// left 0 unless `hashed` (seal_state).
+    fn state_image(&mut self, thumbnail: bool, hashed: bool) -> Vec<u8> {
+        let payload = self.raw_state_payload(false);
+        let id = self.state_identity();
+        let thumb = if thumbnail { self.state_thumbnail() } else { Vec::new() };
+        let (w, h) = if thumbnail { (Self::THUMB_W, Self::THUMB_H) } else { (0, 0) };
+        make_state_image(Self::STATE_KIND, id.rom_checksum, id.rom_size, &payload, (&thumb, w, h), id.whole_rom, hashed)
+    }
+
+    /// Apply a validated payload, restoring the live machine if it fails midway.
+    fn apply_checked(&mut self, payload: &[u8], rev: u32) -> bool {
+        // A copy, not the machine's own state: putting that back would pass
+        // the checks a load applies, which a long-running machine may not.
+        let rom = std::mem::take(self.state_rom());
+        let backup = Box::new(self.clone());
+        *self.state_rom() = rom;
+        match self.raw_apply_state(payload, rev, false) {
+            Ok(()) => {
+                self.state_refusal().start();
+                true
+            }
+            Err(e) => {
+                let rom = std::mem::take(self.state_rom());
+                *self = *backup;
+                *self.state_rom() = rom;
+                self.refuse_state(&e);
+                false
+            }
+        }
+    }
+
+    /// Header validation for a full state image against this cart, legacy
+    /// identities included. (Default: origin = "state data".)
+    fn parse_state_image(&self, data: &[u8], origin: &str) -> Result<StatePayload, StateError> {
+        let id = self.state_identity();
+        let legacy = self.legacy_rom_checksums();
+        parse_state_payload(data, Self::STATE_KIND, id.rom_checksum, id.rom_size, origin, &legacy, id.whole_rom)
+    }
+
+    /// Whether a state image's header names this cart.
+    // Result because state_names_rom can fail (see there).
+    fn state_is_for(&self, data: &[u8]) -> Result<bool, StateError> {
+        let id = self.state_identity();
+        let legacy = self.legacy_rom_checksums();
+        state_names_rom(data, Self::STATE_KIND, id.rom_checksum, id.rom_size, &legacy, id.whole_rom)
+    }
+
+    fn refuse_state(&mut self, e: &StateError) {
+        self.state_refusal().refuse(e);
+        echo!("Load state failed: {}", e.msg);
+    }
+
+    /// Validate and apply a full state image. Mirrors load_state's rollback.
+    fn load_state_bytes(&mut self, data: &[u8]) -> bool {
+        self.state_refusal().start();
+        match self.parse_state_image(data, "state data") {
+            Ok(image) => self.apply_checked(&image.payload, image.rev),
+            Err(e) => {
+                self.refuse_state(&e);
+                false
+            }
+        }
+    }
+
+    /// Write the full state to path; frame boundaries only. False on failure.
+    fn save_state(&mut self, path: &str, thumbnail: bool) -> bool {
+        let id = self.state_identity();
+        let payload = self.raw_state_payload(false);
+        let res = if thumbnail {
+            let thumb = self.state_thumbnail();
+            let t = (&thumb[..], Self::THUMB_W, Self::THUMB_H);
+            write_state_file(path, Self::STATE_KIND, id.rom_checksum, id.rom_size, &payload, t, id.whole_rom)
+        } else {
+            write_state_file_plain(path, Self::STATE_KIND, id.rom_checksum, id.rom_size, &payload, id.whole_rom)
+        };
+        match res {
+            Ok(()) => true,
+            Err(e) => {
+                self.state_refusal().note(&e.to_string());
+                echo!("Save state failed: {}", e);
+                false
+            }
+        }
+    }
+
+    /// Restore state from path; frame boundaries only.
+    fn load_state(&mut self, path: &str) -> bool {
+        self.state_refusal().start();
+        let id = self.state_identity();
+        let legacy = self.legacy_rom_checksums();
+        match read_state_payload(path, Self::STATE_KIND, id.rom_checksum, id.rom_size, &legacy, id.whole_rom) {
+            Ok(image) => self.apply_checked(&image.payload, image.rev),
+            Err(e) => {
+                self.refuse_state(&e);
+                false
+            }
+        }
+    }
 }
 
 #[cfg(test)]

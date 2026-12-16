@@ -20,11 +20,6 @@ pub const GBA_SEC_INFLIGHT: u8 = 0xCEu8; // rev 9
 pub const GBA_SEC_PSG: u8 = 0xD0u8; // rev 10, last before END
 pub const GBA_SEC_END: u8 = 0xCFu8;
 
-/// A refusal of no particular kind (`state_error`'s is Corrupt).
-fn new_state_error(msg: &str) -> StateError {
-    StateError { msg: msg.to_string(), kind: StateRejectKind::None }
-}
-
 // ---- CPU ----
 
 impl Gba {
@@ -1774,21 +1769,6 @@ impl Gba {
         add_legacy(&mut result, h);
         result
     }
-
-    /// Raw in-process payload (padded, no header); frame boundaries only.
-    pub fn state_payload(&mut self) -> Vec<u8> {
-        self.gba_state_payload(true)
-    }
-
-    /// Apply a state_payload. Err on corrupt input, no rollback.
-    pub fn apply_state_payload(&mut self, payload: &[u8]) -> Result<(), StateError> {
-        self.gba_apply_state(payload, GBA_PAYLOAD_VERSION, true)
-    }
-
-    /// As above for an older revision (format tests exercise migrations).
-    pub fn apply_state_payload_rev(&mut self, payload: &[u8], rev: u32) -> Result<(), StateError> {
-        self.gba_apply_state(payload, rev, true)
-    }
 }
 
 pub const GBA_THUMB_W: isize = 120;
@@ -1797,53 +1777,6 @@ pub const GBA_THUMB_H: isize = GBA_THUMB_W * 160 / 240; // preserve 3:2 -> 120x8
 impl Gba {
     pub fn gba_thumbnail(&self) -> Vec<u8> {
         downscale_bgr555(&self.ppu.framebuffer, 240, 160, GBA_THUMB_W, GBA_THUMB_H)
-    }
-
-    /// Full state image (header + payload + the whole-ROM trailer), the .state
-    /// file format.
-    pub fn state_bytes(&mut self, thumbnail: bool) -> Vec<u8> {
-        self.state_image(thumbnail, true)
-    }
-
-    /// state_bytes, its payload hash left 0 unless `hashed` (seal_state).
-    pub fn state_image(&mut self, thumbnail: bool, hashed: bool) -> Vec<u8> {
-        let payload = self.gba_state_payload(false);
-        let cs = self.gba_rom_checksum();
-        let thumb = if thumbnail { self.gba_thumbnail() } else { Vec::new() };
-        let (w, h) = if thumbnail { (GBA_THUMB_W as u16, GBA_THUMB_H as u16) } else { (0, 0) };
-        let whole = self.gba_whole_rom();
-        make_state_image(CoreKind::Gba, cs, GBA_STATE_ROM_TAG, &payload, (&thumb, w, h), whole, hashed)
-    }
-
-    /// Apply a validated payload, restoring the live machine if it fails midway.
-    pub fn gba_apply_checked(&mut self, payload: &[u8], rev: u32) -> bool {
-        // A copy, not the machine's own state: putting that back would pass
-        // the checks a load applies, which a long-running machine may not.
-        let rom = std::mem::take(&mut self.cartridge.rom);
-        let backup = Box::new(self.clone());
-        self.cartridge.rom = rom;
-        match self.gba_apply_state(payload, rev, false) {
-            Ok(()) => {
-                self.state_refusal.start();
-                return true;
-            }
-            Err(e) => {
-                let rom = std::mem::take(&mut self.cartridge.rom);
-                *self = *backup;
-                self.cartridge.rom = rom;
-                self.refuse_state(&e);
-            }
-        }
-        false
-    }
-
-    /// Header validation against this cart, including legacy ROM identities.
-    /// (Default: origin = "state data".)
-    pub fn parse_state_image(&self, data: &[u8], origin: &str) -> Result<StatePayload, StateError> {
-        let cs = self.gba_rom_checksum();
-        let legacy = self.gba_legacy_rom_checksums();
-        let whole = self.gba_whole_rom();
-        parse_state_payload(data, CoreKind::Gba, cs, GBA_STATE_ROM_TAG, origin, &legacy, whole)
     }
 
     /// The whole-ROM identity; the desktop names slot files by it.
@@ -1855,80 +1788,73 @@ impl Gba {
     pub fn state_prior_rom_identity(&self) -> u32 {
         self.gba_rom_checksum()
     }
+}
 
-    /// Whether a state image names this cart.
-    // Result because serialize.rs's state_names_rom can fail (see there).
-    pub fn state_is_for(&self, data: &[u8]) -> Result<bool, StateError> {
-        let cs = self.gba_rom_checksum();
-        let legacy = self.gba_legacy_rom_checksums();
-        let whole = self.gba_whole_rom();
-        state_names_rom(data, CoreKind::Gba, cs, GBA_STATE_ROM_TAG, &legacy, whole)
+impl StateCore for Gba {
+    const STATE_KIND: CoreKind = CoreKind::Gba;
+    const THUMB_W: u16 = GBA_THUMB_W as u16;
+    const THUMB_H: u16 = GBA_THUMB_H as u16;
+    const PAYLOAD_VERSION: u32 = GBA_PAYLOAD_VERSION;
+    fn raw_state_payload(&mut self, in_process: bool) -> Vec<u8> {
+        self.gba_state_payload(in_process)
     }
-
-    fn refuse_state(&mut self, e: &StateError) {
-        self.state_refusal.refuse(e);
-        echo!("Load state failed: {}", e.msg);
+    fn raw_apply_state(&mut self, payload: &[u8], rev: u32, in_process: bool) -> Result<(), StateError> {
+        self.gba_apply_state(payload, rev, in_process)
     }
-
-    /// Validate and apply a full state image. Mirrors load_state's rollback.
-    pub fn load_state_bytes(&mut self, data: &[u8]) -> bool {
-        self.state_refusal.start();
-        let image = match self.parse_state_image(data, "state data") {
-            Ok(i) => i,
-            Err(e) => {
-                self.refuse_state(&e);
-                return false;
-            }
-        };
-        self.gba_apply_checked(&image.payload, image.rev)
+    fn state_thumbnail(&mut self) -> Vec<u8> {
+        self.gba_thumbnail()
     }
-
-    /// Write the full state to path; frame boundary only. False on failure.
-    pub fn save_state(&mut self, path: &str, thumbnail: bool) -> bool {
-        let res = if thumbnail {
-            let cs = self.gba_rom_checksum();
-            let payload = self.gba_state_payload(false);
-            let thumb = self.gba_thumbnail();
-            let whole = self.gba_whole_rom();
-            write_state_file(
-                path,
-                CoreKind::Gba,
-                cs,
-                GBA_STATE_ROM_TAG,
-                &payload,
-                (&thumb, GBA_THUMB_W as u16, GBA_THUMB_H as u16),
-                whole,
-            )
-        } else {
-            let cs = self.gba_rom_checksum();
-            let payload = self.gba_state_payload(false);
-            let whole = self.gba_whole_rom();
-            write_state_file_plain(path, CoreKind::Gba, cs, GBA_STATE_ROM_TAG, &payload, whole)
-        };
-        match res {
-            Ok(()) => true,
-            Err(e) => {
-                self.state_refusal.note(&e.to_string());
-                echo!("Save state failed: {}", e);
-                false
-            }
+    fn state_identity(&self) -> StateIdentity {
+        StateIdentity {
+            rom_checksum: self.gba_rom_checksum(),
+            rom_size: GBA_STATE_ROM_TAG,
+            whole_rom: self.gba_whole_rom(),
         }
     }
+    fn legacy_rom_checksums(&self) -> Vec<u32> {
+        self.gba_legacy_rom_checksums()
+    }
+    fn state_refusal(&mut self) -> &mut StateRefusal {
+        &mut self.state_refusal
+    }
+    fn state_rom(&mut self) -> &mut Vec<u8> {
+        &mut self.cartridge.rom
+    }
+}
 
-    /// Restore state from path; frame boundary only.
+// StateCore's calls, callable without the trait in scope.
+impl Gba {
+    pub fn state_payload(&mut self) -> Vec<u8> {
+        StateCore::state_payload(self)
+    }
+    pub fn apply_state_payload(&mut self, payload: &[u8]) -> Result<(), StateError> {
+        StateCore::apply_state_payload(self, payload)
+    }
+    pub fn apply_state_payload_rev(&mut self, payload: &[u8], rev: u32) -> Result<(), StateError> {
+        StateCore::apply_state_payload_rev(self, payload, rev)
+    }
+    /// Full state image (header + payload + the whole-ROM trailer), the .state
+    /// file format.
+    pub fn state_bytes(&mut self, thumbnail: bool) -> Vec<u8> {
+        StateCore::state_image(self, thumbnail, true)
+    }
+    pub fn state_image(&mut self, thumbnail: bool, hashed: bool) -> Vec<u8> {
+        StateCore::state_image(self, thumbnail, hashed)
+    }
+    pub fn parse_state_image(&self, data: &[u8], origin: &str) -> Result<StatePayload, StateError> {
+        StateCore::parse_state_image(self, data, origin)
+    }
+    pub fn state_is_for(&self, data: &[u8]) -> Result<bool, StateError> {
+        StateCore::state_is_for(self, data)
+    }
+    pub fn load_state_bytes(&mut self, data: &[u8]) -> bool {
+        StateCore::load_state_bytes(self, data)
+    }
+    pub fn save_state(&mut self, path: &str, thumbnail: bool) -> bool {
+        StateCore::save_state(self, path, thumbnail)
+    }
     pub fn load_state(&mut self, path: &str) -> bool {
-        self.state_refusal.start();
-        let cs = self.gba_rom_checksum();
-        let legacy = self.gba_legacy_rom_checksums();
-        let whole = self.gba_whole_rom();
-        let image = match read_state_payload(path, CoreKind::Gba, cs, GBA_STATE_ROM_TAG, &legacy, whole) {
-            Ok(i) => i,
-            Err(e) => {
-                self.refuse_state(&e);
-                return false;
-            }
-        };
-        self.gba_apply_checked(&image.payload, image.rev)
+        StateCore::load_state(self, path)
     }
 }
 

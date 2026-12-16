@@ -16,8 +16,7 @@
 -- @models rust/crates/dingbat-core/src/gba/storage.rs: write_save
 -- @models rust/crates/dingbat-core/src/gba/gba.rs: new_storage handle_saves
 -- @models rust/crates/dingbat-core/src/gb/gb.rs: mbc_save mbc_load handle_saves
--- @models rust/crates/dingbat-core/src/gba/savestate.rs: save_state load_state gba_apply_checked
--- @models rust/crates/dingbat-core/src/gb/savestate.rs: save_state load_state
+-- @models rust/crates/dingbat-core/src/common/serialize.rs: save_state load_state apply_checked
 -- @models rust/crates/dingbat-core/src/gb/mbc/mbc.rs: load_cartridge
 -- @models rust/crates/dingbat-core/src/gba/netlink.rs: step_frame_for mid_frame_net_link
 
