@@ -1,5 +1,5 @@
 -- What this models, for tools/formal/anchors.mjs (which lists stale models):
--- @models web/index.js: autoStateMatchesSave flushSyncInner handoffNews heldGameIsSent launchRom liveSaveSig loadRom markUpload persistAutoState persistSave pullSyncInner refreshHero renderClosedHero resumeGame resumeSessionFor runFullSync sessionBundle sessionFromBundle showMainMenu storeLastFrame switchToHandoff takeHandoff unloadGame maybeCheckpoint takeCheckpoint storeCheckpoint noteCrashedRuns on:visibilitychange
+-- @models web/index.js: autoStateMatchesSave flushSyncInner handoffNews handoffLive heldGameIsSent launchRom liveSaveSig loadRom markUpload persistAutoState persistSave pullSyncInner refreshHero renderClosedHero resumeGame resumeSessionFor runFullSync sessionBundle sessionFromBundle showMainMenu framePictured storeLastFrame switchToHandoff takeHandoff unloadGame maybeCheckpoint takeCheckpoint storeCheckpoint noteCrashedRuns coreFault settleRomClashes on:visibilitychange
 
 /-
 # Picking a game up on another device (web/index.js)
@@ -50,7 +50,8 @@ The code modelled, by function:
 
 ## Abstractions (and why they do not affect the stated properties)
 
-* One game; both devices hold its ROM. Library merges, tombstones, renames,
+* One game; both devices hold its ROM (the same ROM, unless `clashHold`:
+  see the section on fe41c8ab below). Library merges, tombstones, renames,
   generations and ROM bytes are `DriveLibrary`'s; sign-in and the token are
   `DriveSession`'s. Here the account is signed in throughout.
 * Bytes are opaque: a battery is a `Nat` (0 = no save), a moment of play is
@@ -81,6 +82,8 @@ The code modelled, by function:
 * The toast's Switch is offered once per newer copy (`handoffOffered`); it is
   the `switch` event, available while the stash is held, and timing it out is
   not tapping it.
+* `markUpload` and `runFullSync` skip DS games' files (`driveExcluded`); the
+  game here is not one.
 * Both devices run one build, so no session is refused as too new:
   `sessionHeldFor` (`refuseState`, 7881-7891) stays null, and its gates in
   `persistAutoState`, `storeLastFrame`, `maybeCheckpoint` and
@@ -151,7 +154,16 @@ section 4321-4365), `flushSyncInner` 3772-4000, `markUpload` 3717-3724,
   (`regress_*`).
 * Open by design, when two devices played without syncing in between:
   `edge_concurrent_play_held_wins`, `edge_closed_copy_yields`,
-  `edge_listing_race`.
+  `edge_listing_race`; and the picture with the session,
+  `edge_closed_picture_yields`.
+* Since bfe5d5c5 (the section on fe41c8ab below): `flush_holds_back_unseen_picture`,
+  `held_picture_goes_up`, `pullFiles_clash`, `flush_skips_clash`,
+  `faulted_stores_nothing`; the counterexamples
+  `bug_clash_held_switch_takes_other_game` (Switch lands another game's
+  save on a game held by a ROM name clash) and
+  `bug_fault_checkpoint_unresumable` (a checkpoint landing after a core
+  fault stores a session no stored save matches), each reproduced against
+  the real web/index.js by a test kept outside the repository until fixed.
 * The checkpoints at 03f88d6c (`audited`): `bug_checkpoint_after_switch`
   (Switch tapped while a checkpoint packs: the turned-down moment lands back
   over the chosen one and goes up with Switch's re-send) and
@@ -179,6 +191,55 @@ section 4321-4365), `flushSyncInner` 3772-4000, `markUpload` 3717-3724,
 * `storeCheckpoint` asks its question (`sessionSnapTs`, epoch, held) again
   after `await persistSave`, right before its session put (87eea59f,
   8363-8373).
+
+## Followed to fe41c8ab (2026-12-15)
+
+Line numbers above are bfe5d5c5's; the code since, by function:
+
+* Pictures (`flushSyncInner`, `pullSyncInner`): the flush leaves a picture
+  this device has never synced (`!sigs[name]`) queued and unread while its
+  listing shows one on Drive this device has not seen (`rmt`); the pull
+  brings Drive's down over a closed game's and the flush after drops the
+  entry (`queuedMissing`). The game in memory's picture is never brought
+  down, so the pull marks Drive's seen instead, once the game has stored a
+  picture this session (`framePictured`, `lastFrameSig`), it is queued, and
+  no Switch is on offer (`handoffLive`): the flush after sends this one.
+  Modelled (`fileStep`, the flush's `unseenPic`); results
+  `flush_holds_back_unseen_picture`, `held_picture_goes_up`,
+  `edge_closed_picture_yields`.
+* ROM name clashes (27c92fa0): both syncs start with `settleRomClashes`,
+  which moves a game here that is another game than Drive's of its name to
+  a numbered name, or, where the move fails, holds it (`romClashHeld`); the
+  flush and the files pass skip every file of a held game. Here the one game
+  is the same ROM on both devices, so nothing is moved or held, unless the
+  `clashHold` event says otherwise: the device's game is then another game,
+  Drive's files another's, and the move keeps failing (`clash`, never
+  cleared; the move itself, a rename, is `DriveLibrary`'s, as is the ROM
+  comparison). The hand-off section does not ask `romClashHeld`:
+  `bug_clash_held_switch_takes_other_game`; what does ask is proved
+  (`pullFiles_clash`, `flush_skips_clash`).
+* The core fault (472515f7, `coreFault`): `persistSave`, `persistAutoState`
+  and `storeLastFrame` return on `faultStopped`, the frame loop stops, the
+  card offers only Reload, and `clearPlaying` keeps the mark so the next
+  boot's `noteCrashedRuns` counts the run (it also logs the trace, not
+  modelled). The `fault` event and `faulted`; `faulted_stores_nothing`, and
+  the one store that still goes ahead, a checkpoint already in flight:
+  `bug_fault_checkpoint_unresumable`. Over-approximated: the Main Menu, Close,
+  Sync and Switch stay enabled under the card (their stores return).
+* DS games are local-only (`driveExcluded`: `markUpload` and `runFullSync`
+  skip them, nothing of one is on Drive), so no DS game is ever handed off;
+  the game here is a GB/GBA game. The DS branches of `loadRom`,
+  `persistSave` (its dirty-flag shortcut stores what the signature check
+  would, where writes land), `liveSaveSig`, `takeCheckpoint`, `unloadGame`
+  and `renderClosedHero`, and `ndsOffFor` in `persistAutoState` /
+  `framePictured`, are not modelled.
+* Not modelled, writing less or nothing here: `launchRom`'s return while an
+  update's reload is coming (`appUpdating`, `WebState/ServiceWorker`);
+  `storeLastFrame` skipping a blank screen (a moment here is never blank;
+  one skipped leaves `lastFrameSig` as it was) and clearing the picture
+  batch's blank mark (`WebState/Thumbnails`); the relay pause in
+  `showMainMenu` / `resumeGame` and the dimmed flight home
+  (`WebState/RunPause`); `firstListingSettled` (the home screen's tiles).
 -/
 
 namespace WebState.Handoff
@@ -338,6 +399,16 @@ structure Dv where
   /-- `playingMarked`: the page's mark that its game is running in view, which
   a page killed with it standing leaves for the next boot (`noteCrashedRuns`). -/
   playing : Bool := false
+  /-- `faultStopped`: the core trapped with the game open (`coreFault`). The
+  game stops where it is, the card offers only Reload, and nothing more is
+  stored from that core; the `playing` mark stays (`clearPlaying` returns on
+  `coreFaulted`), so the next boot counts the run as a crash. -/
+  faulted : Bool := false
+  /-- The game here is another game than Drive's of the same name, and
+  `settleRomClashes` could not move it to a numbered name (its
+  `applyRemoteRename` transaction failed): `romClashHeld` holds it, and the
+  flush and the files pass skip every file of it. -/
+  clash : Bool := false
   deriving Repr
 
 structure S where
@@ -412,7 +483,7 @@ then a checkpoint's session still unsent is queued (`sessionUnsent`; the
 away). A snapshot taken is the newest (`sessionSnapTs`), so a checkpoint in
 flight is history. -/
 def persistAutoState (v : Dv) (d : Dev) : Dv :=
-  if v.mode = .closed then v
+  if v.mode = .closed || v.faulted then v
   else if !v.moved && v.snapped && v.ckpt.idle then
     if v.unsent then mark { v with unsent := false } .sess else v
   else mark { v with files := v.files.set .sess (some (.sess ⟨v.moment, v.battery, d⟩)),
@@ -421,13 +492,13 @@ def persistAutoState (v : Dv) (d : Dev) : Dv :=
 /-- `persistSave`: the FS .sav into `save:<game>` when it changed since
 `lastSaveSig`; an empty .sav is no save. -/
 def persistSave (v : Dv) : Dv :=
-  if v.mode = .closed || v.battery = 0 || v.battery = v.lastSave then v
+  if v.mode = .closed || v.faulted || v.battery = 0 || v.battery = v.lastSave then v
   else mark { v with files := v.files.set .save (some (.save v.battery)),
                      lastSave := v.battery } .save
 
 /-- `storeLastFrame({ force })`. -/
 def storeFrame (force : Bool) (v : Dv) : Dv :=
-  if v.mode = .closed then v
+  if v.mode = .closed || v.faulted then v
   else if !force && v.lastFrame = some v.moment then v
   else mark { v with lastFrame := some v.moment,
                      files := v.files.set .frame (some (.frame v.moment)) } .frame
@@ -468,9 +539,12 @@ def mainMenu (v : Dv) (d : Dev) : Dv :=
              playing := false }
 
 /-- `pagehide` (and `visibilitychange` hidden): `clearPlaying`, the save, the
-session, and the picture where the screen changed since the last one. -/
+session, and the picture where the screen changed since the last one. A
+faulted page does none of them: its stores return on `faultStopped`, and
+`clearPlaying` on `coreFaulted`, so the mark stays for the next boot. -/
 def hide (v : Dv) (d : Dev) : Dv :=
-  { storeFrame false (persistAutoState (persistSave v) d) with playing := false }
+  if v.faulted then v
+  else { storeFrame false (persistAutoState (persistSave v) d) with playing := false }
 
 /-- The hero's Close (`unloadGame`): shown only for the game paused at home. -/
 def close (v : Dv) (d : Dev) : Dv :=
@@ -489,7 +563,8 @@ def reload (v : Dv) : Dv :=
              lastSave := 0, lastFrame := none, gen := v.gen + 1,
              remarked := KMap.all false, force := false, stash := [], offered := false,
              heroUp := false, drawnFor := false, eng := .idle, chained := false,
-             ckpt := .none, newest := false, unsent := false, playing := false }
+             ckpt := .none, newest := false, unsent := false, playing := false,
+             faulted := false }
   if v.playing && (v.files.get .sess).isSome then mark w .sess else w
 
 /-! ## Checkpoints -/
@@ -498,7 +573,7 @@ def reload (v : Dv) : Dv :=
 moment and the battery (`flushSoloSave`, then the file) copied, the game
 counted as not moved, and this the newest snapshot. -/
 def ckptTake (v : Dv) (d : Dev) : Dv :=
-  if v.mode = .running && v.ckpt.idle then
+  if v.mode = .running && v.ckpt.idle && !v.faulted then
     { v with moved := false, snapped := true, newest := true,
              ckpt := .packing ⟨v.moment, v.battery, d⟩ }
   else v
@@ -607,15 +682,32 @@ def switch (c : Code) (v : Dv) : Dv :=
 
 /-! ## The engine -/
 
+/-- `handoffLive`: a Switch to another device's moment is still on offer,
+Drive (this pull's listing) still holding a file the stash offered. -/
+def handoffLive (v : Dv) (list : Listing) : Bool :=
+  v.stash.any fun n => match list.get n.k with
+    | some (_, mt) => mt == n.mt
+    | none => false
+
 /-- The files pass of `pullSyncInner`: per Drive file, unless the game is
-in memory or the file is unchanged since seen, the bytes are written where
-they differ from what this device last agreed (`sigs`); then anything held
-here that Drive lacks is queued; then the home screen renders. -/
+held by a name clash (`romClashHeld`), in memory or unchanged since seen,
+the bytes are written where they differ from what this device last agreed
+(`sigs`); then anything held here that Drive lacks is queued, unless the
+game is held by a clash; then the home screen renders. The game in memory's
+picture, queued here and stored this session (`framePictured`,
+`lastFrameSig` not null), marks Drive's seen unless a Switch is on offer
+(`handoffLive`), so the flush after sends this device's over it. A picture
+written here while queued sets `queuedMissing`: the flush that follows
+(`scheduleFlush`, here any `trigger`) finds it synced and drops it. -/
 def fileStep (list : Listing) (v : Dv) (k : Key) : Dv :=
   match list.get k with
   | none => v
   | some (b, mt) =>
-    if v.mode ≠ .closed then v
+    if v.clash then v
+    else if v.mode ≠ .closed then
+      if k == .frame && v.lastFrame.isSome && !handoffLive v list && v.queued.get .frame &&
+          v.rmt.get .frame != mt then { v with rmt := v.rmt.set .frame mt }
+      else v
     else if v.rmt.get k = mt then v
     else
       let v := if v.sigs.get k ≠ some b then
@@ -625,7 +717,7 @@ def fileStep (list : Listing) (v : Dv) (k : Key) : Dv :=
       { v with rmt := v.rmt.set k mt }
 def pullFiles (v : Dv) (list : Listing) : Dv :=
   let v := [Key.save, Key.sess, Key.frame].foldl (fileStep list) v
-  let up (k : Key) := v.queued.get k || ((list.get k).isNone && (v.files.get k).isSome)
+  let up (k : Key) := v.queued.get k || (!v.clash && (list.get k).isNone && (v.files.get k).isSome)
   refresh { v with queued := ⟨up .save, up .sess, up .frame⟩,
                    eng := if v.chained then .flushReady true else .idle, chained := false }
 
@@ -640,12 +732,21 @@ def tick (c : Code) (s : S) (d : Dev) : S :=
                         chained := if tp then v.chained else false }
   | .flushing list (k :: rest) tp =>
     if !v.queued.get k then s.setDev d { v with eng := .flushing list rest tp }
+    -- A game held by a name clash: left queued, untouched (`romClashHeld`).
+    else if v.clash then s.setDev d { v with eng := .flushing list rest tp }
     else
       -- `syncRemarked.delete`, `readSyncBytes`, `handoffForce.delete`.
       let forced := k == .sess && v.force
       let v : Dv := { v with remarked := v.remarked.set k false,
                              force := if k == .sess then false else v.force }
       let next := Eng.flushing list rest tp
+      -- A picture this device has never synced does not go over one on
+      -- Drive it has not seen: it stays queued, unread, for the pull to
+      -- bring Drive's down (or, the game in memory, to mark it seen).
+      let unseenPic := match list.get k with
+        | some (_, mt) => k == Key.frame && v.sigs.get k == none && v.rmt.get k != mt
+        | none => false
+      if unseenPic then s.setDev d { v with eng := next } else
       match v.files.get k with
       | none => s.setDev d { v with queued := v.queued.set k false, eng := next }
       | some b =>
@@ -724,19 +825,33 @@ inductive Ev
   | ckptTake (d : Dev)
   /-- The checkpoint in flight runs its next segment. -/
   | ckpt (d : Dev) (send : Bool)
+  /-- The core traps with the game open (`coreFault`): the game stops where
+  it is (no more frames, saves or checkpoints taken; `stopFaultedGame`), and
+  the card's Reload is the way on (`reload`). -/
+  | fault (d : Dev)
+  /-- A sync's `settleRomClashes` finds that the game here is another game
+  than Drive's of the same name, and cannot move it aside (the move's
+  transaction fails): from now on `romClashHeld` holds it. -/
+  | clashHold (d : Dev)
   deriving DecidableEq, Repr
 
 def onDev (s : S) (d : Dev) (f : Dv → Dv) : S := s.setDev d (f (s.dev d))
 
+/-- A tap, which the fault card covers. -/
+def tapLive (v : Dv) : Dv := if v.faulted then v else tap v
+/-- `coreFault`: only with a game open. -/
+def faultAt (v : Dv) : Dv := if v.mode ≠ .closed then { v with faulted := true } else v
+def clashAt (v : Dv) : Dv := { v with clash := true }
+
 def step (c : Code) (s : S) : Ev → S
-  | .tap d => onDev s d tap
+  | .tap d => onDev s d tapLive
   | .frames d =>
-    if (s.dev d).mode = .running then
+    if (s.dev d).mode = .running ∧ (s.dev d).faulted = false then
       { onDev s d (fun v => { v with moment := s.clock + 1, moved := true, playing := true })
         with clock := s.clock + 1 }
     else s
   | .gameSaves d =>
-    if (s.dev d).mode = .running then
+    if (s.dev d).mode = .running ∧ (s.dev d).faulted = false then
       { onDev s d (fun v => { v with battery := s.clock + 1 }) with clock := s.clock + 1 }
     else s
   | .autosave d => onDev s d persistSave
@@ -753,6 +868,8 @@ def step (c : Code) (s : S) : Ev → S
   | .tick d => tick c s d
   | .ckptTake d => onDev s d (fun v => ckptTake v d)
   | .ckpt d send => onDev s d (ckptStep c send)
+  | .fault d => onDev s d faultAt
+  | .clashHold d => onDev s d clashAt
 
 def run (c : Code) (s : S) (es : List Ev) : S := es.foldl (step c) s
 
@@ -896,7 +1013,7 @@ theorem flush_holds_back_unseen_session (c : Code) (s : S) (d : Dev) (list : Lis
     (tick c s d).drv = s.drv ∧ ((tick c s d).dev d).eng = .flushing list rest tp ∧
     ((tick c s d).dev d).queued.sess = true := by
   simp only [tick, he]
-  simp [KMap.get, KMap.set, hq, hf, hl, hr, hs, hfo]
+  by_cases hc : (s.dev d).clash = true <;> simp [KMap.get, KMap.set, hq, hf, hl, hr, hs, hfo, hc]
 
 /-- **Drive's session changes only when an upload of it lands**, and what lands
 is what the flush read. -/
@@ -947,9 +1064,15 @@ theorem foldl_eng {β : Type} (f : Dv → β → Dv) (hf : ∀ v x, (f v x).eng 
 @[simp] theorem takeC_audited (v : Dv) (news : List News) : takeC .audited v news = take v news := rfl
 @[simp] theorem tap_eng (v : Dv) : (tap v).eng = v.eng := by
   unfold tap; split <;> simp only [] <;> (repeat' split) <;> rfl
+@[simp] theorem tapLive_eng (v : Dv) : (tapLive v).eng = v.eng := by
+  unfold tapLive; split <;> simp
+@[simp] theorem faultAt_eng (v : Dv) : (faultAt v).eng = v.eng := by
+  unfold faultAt; split <;> rfl
+@[simp] theorem clashAt_eng (v : Dv) : (clashAt v).eng = v.eng := rfl
 @[simp] theorem mainMenu_eng (v : Dv) (d : Dev) : (mainMenu v d).eng = v.eng := by
   unfold mainMenu; split <;> simp
-@[simp] theorem hide_eng (v : Dv) (d : Dev) : (hide v d).eng = v.eng := by simp [hide]
+@[simp] theorem hide_eng (v : Dv) (d : Dev) : (hide v d).eng = v.eng := by
+  unfold hide; split <;> simp
 @[simp] theorem close_eng (v : Dv) (d : Dev) : (close v d).eng = v.eng := by
   unfold close; split <;> simp
 @[simp] theorem reload_eng (v : Dv) : (reload v).eng = .idle := by
@@ -1118,7 +1241,8 @@ theorem newsStep_mode (list : Listing) (acc : Dv × List News) (k : Key) :
 @[simp] theorem handoffNews_mode (v : Dv) (list : Listing) : (handoffNews v list).1.mode = v.mode := by
   simp [handoffNews, List.foldl, newsStep_mode]
 @[simp] theorem fileStep_mode (list : Listing) (v : Dv) (k : Key) : (fileStep list v k).mode = v.mode := by
-  unfold fileStep; split <;> (try split) <;> (try split) <;> (try split) <;> simp
+  unfold fileStep; repeat' split
+  all_goals simp
 @[simp] theorem pullFiles_mode (v : Dv) (list : Listing) : (pullFiles v list).mode = v.mode := by
   unfold pullFiles; simp only [refresh_mode]; rw [foldl_pres Dv.mode _ (fileStep_mode list)]
 @[simp] theorem land_mode (v : Dv) (n : News) : (land v n).mode = v.mode := rfl
@@ -1134,6 +1258,15 @@ theorem newsStep_mode (list : Listing) (acc : Dv × List News) (k : Key) :
   all_goals simp
 theorem tap_not_closed (v : Dv) (h : v.mode ≠ .closed) : (tap v).mode ≠ .closed := by
   unfold tap; split <;> simp_all
+theorem tapLive_not_closed (v : Dv) (h : v.mode ≠ .closed) : (tapLive v).mode ≠ .closed := by
+  unfold tapLive; split
+  · exact h
+  · exact tap_not_closed v h
+@[simp] theorem faultAt_mode (v : Dv) : (faultAt v).mode = v.mode := by
+  unfold faultAt; split <;> rfl
+@[simp] theorem clashAt_mode (v : Dv) : (clashAt v).mode = v.mode := rfl
+@[simp] theorem hide_mode (v : Dv) (d : Dev) : (hide v d).mode = v.mode := by
+  unfold hide; split <;> simp
 
 /-- **A pull lets the game in memory go only at home, unmoved, with its save
 and session sent** (the fixed code). The other ways a game closes are the
@@ -1175,7 +1308,7 @@ theorem pull_unloads_only_a_sent_game (s : S) (e : Ev) (d : Dev)
   | tap d' =>
     exfalso
     by_cases hd : d' = d
-    · subst hd; simp only [step, onDev, dev_setDev] at h1; exact tap_not_closed _ h0 h1
+    · subst hd; simp only [step, onDev, dev_setDev] at h1; exact tapLive_not_closed _ h0 h1
     · simp [step, onDev, dev_setDev_ne _ _ (Ne.symm hd)] at h1; exact h0 h1
   | frames d' | gameSaves d' =>
     exfalso; simp only [step] at h1
@@ -1210,7 +1343,7 @@ theorem pull_unloads_only_a_sent_game (s : S) (e : Ev) (d : Dev)
   | _ d' =>
     exfalso
     by_cases hd : d' = d
-    · subst hd; simp_all [step, onDev, hide]
+    · subst hd; simp_all [step, onDev]
     · simp [step, onDev, dev_setDev_ne _ _ (Ne.symm hd)] at h1; exact h0 h1
 
 /-! ### The hand-off lands -/
@@ -1298,13 +1431,8 @@ theorem fileStep_drawn (list : Listing) (w : Dv) (k : Key) :
     ((fileStep list w k).files ≠ w.files → (fileStep list w k).drawnFor = false) ∧
     (w.drawnFor = false → (fileStep list w k).drawnFor = false) := by
   unfold fileStep
-  split
-  · simp_all
-  · split
-    · simp_all
-    · split
-      · simp_all
-      · split <;> simp_all
+  repeat' split
+  all_goals simp_all
 
 theorem foldl_fileStep_drawn (list : Listing) (l : List Key) :
     ∀ w : Dv, ((l.foldl (fileStep list) w).files ≠ w.files ∨ w.drawnFor = false) →
@@ -1330,7 +1458,8 @@ theorem pull_redraws_hero (v : Dv) (list : Listing) (hm : v.mode = .closed) (hu 
   have hd := foldl_fileStep_drawn list [Key.save, Key.sess, Key.frame] v
   have hmode := foldl_pres Dv.mode (fileStep list) (fileStep_mode list) [Key.save, Key.sess, Key.frame] v
   have hhero := foldl_pres Dv.heroUp (fileStep list) (by
-    intro w k; unfold fileStep; split <;> (try split) <;> (try split) <;> (try split) <;> rfl)
+    intro w k; unfold fileStep; repeat' split
+    all_goals rfl)
     [Key.save, Key.sess, Key.frame] v
   unfold pullFiles at hf ⊢
   simp only [refresh] at hf ⊢
@@ -1556,6 +1685,200 @@ theorem regress_checkpoint_over_main_menu :
     driveMoment s = left ∧ resumePoint s.b = left ∧ resumePoint s'.a = left := by
   decide +kernel
 
+/-- Where Drive's copy resumes: its session where it was taken with Drive's save. -/
+def driveResume (s : S) : Nat :=
+  match s.drv.get .sess with
+  | some (.sess x, _) => if x.sig = saveVal ((s.drv.get .save).map (·.1)) then x.m else 0
+  | _ => 0
+
+/-! ## Pictures this device never synced (the flush's hold-back, the pull's mark) -/
+
+/-- **A flush never sends a picture this device has never synced over one its
+listing shows and it has not seen**: the key stays queued, unread, and Drive
+is untouched. -/
+theorem flush_holds_back_unseen_picture (c : Code) (s : S) (d : Dev) (list : Listing)
+    (rest : List Key) (tp : Bool) (b0 : Blob) (mt : Nat)
+    (he : (s.dev d).eng = .flushing list (.frame :: rest) tp)
+    (hq : (s.dev d).queued.frame = true) (hc : (s.dev d).clash = false)
+    (hl : list.frame = some (b0, mt)) (hr : (s.dev d).rmt.frame ≠ mt)
+    (hs : (s.dev d).sigs.frame = none) :
+    (tick c s d).drv = s.drv ∧ ((tick c s d).dev d).eng = .flushing list rest tp ∧
+    ((tick c s d).dev d).queued.frame = true := by
+  simp only [tick, he]
+  simp [KMap.get, KMap.set, hq, hc, hl, hr, hs]
+
+def driveFrame (s : S) : Nat := frameOf ((s.drv.get .frame).map (·.1))
+
+/-- Device 2 plays and syncs first; then device 1, which has never synced the
+game's picture, plays and goes to the Main Menu with the game in memory. -/
+def picPre : List Ev :=
+  [.tap .b, .frames .b, .mainMenu .b] ++ sync .b ++ [.tap .a, .frames .a, .mainMenu .a]
+
+/-- **The picture of the game in memory still goes up**: held back at the
+first flush (device 2's, unseen, is on Drive), and while the Switch to device
+2's session is on offer; once device 1's own session has gone up over that
+one (the offer no longer live), the pull marks Drive's picture seen and the
+next flush sends device 1's. -/
+theorem held_picture_goes_up :
+    let s0 := run .fixed init picPre
+    let s1 := run .fixed s0 (sync .a)
+    let s3 := run .fixed s1 (sync .a ++ sync .a)
+    s0.a.mode = .home ∧ driveFrame s0 = s0.b.moment ∧ s0.a.moment ≠ s0.b.moment ∧
+    driveFrame s1 = s0.b.moment ∧ driveFrame s3 = s0.a.moment := by
+  decide +kernel
+
+/-- **Open by design: closed first, the picture yields** as the session does
+(`edge_closed_copy_yields`): Close before any pull, and the flush holds the
+never-synced picture back, the pull brings device 2's down over it, and the
+entry drops. -/
+theorem edge_closed_picture_yields :
+    let s0 := run .fixed init picPre
+    let s := run .fixed s0 ([.close .a] ++ sync .a)
+    frameOf (s.a.files.get .frame) = s0.b.moment ∧ driveFrame s = s0.b.moment ∧
+    s.a.queued.frame = true ∧
+    (run .fixed s (sync .a)).a.queued.frame = false := by
+  decide +kernel
+
+/-! ## A game held by a ROM name clash (27c92fa0)
+
+Here the device's game is another game than the one Drive holds under its
+name, and `settleRomClashes` could not move it aside (`clashHold`). The
+flush and the files pass leave it alone; the hand-off section does not ask. -/
+
+@[simp] theorem refresh_files (v : Dv) : (refresh v).files = v.files := by
+  unfold refresh; split <;> rfl
+@[simp] theorem refresh_queued (v : Dv) : (refresh v).queued = v.queued := by
+  unfold refresh; split <;> rfl
+
+theorem fileStep_clash (list : Listing) (v : Dv) (k : Key) (h : v.clash = true) :
+    fileStep list v k = v := by
+  unfold fileStep; split <;> simp [h]
+
+theorem foldl_fileStep_clash (list : Listing) (l : List Key) :
+    ∀ v : Dv, v.clash = true → l.foldl (fileStep list) v = v := by
+  induction l with
+  | nil => intro v _; rfl
+  | cons k l ih => intro v h; simp only [List.foldl]; rw [fileStep_clash list v k h]; exact ih v h
+
+/-- **The files pass lands nothing on a game held by a clash, and queues
+nothing new of it.** -/
+theorem pullFiles_clash (v : Dv) (list : Listing) (h : v.clash = true) :
+    (pullFiles v list).files = v.files ∧ (pullFiles v list).queued = v.queued := by
+  unfold pullFiles
+  rw [foldl_fileStep_clash list _ v h]
+  refine ⟨by simp, ?_⟩
+  simp only [refresh_queued]
+  cases hq : v.queued
+  simp [KMap.get, h]
+
+/-- **A flush sends nothing of a game held by a clash**: each of its queued
+keys stays queued, and Drive is untouched. -/
+theorem flush_skips_clash (c : Code) (s : S) (d : Dev) (list : Listing) (k : Key)
+    (rest : List Key) (tp : Bool)
+    (he : (s.dev d).eng = .flushing list (k :: rest) tp) (hc : (s.dev d).clash = true) :
+    (tick c s d).drv = s.drv ∧ ((tick c s d).dev d).eng = .flushing list rest tp ∧
+    ((tick c s d).dev d).queued = (s.dev d).queued := by
+  simp only [tick, he]
+  split <;> simp [hc]
+
+/-- Device 1 plays, saves in game and syncs. Device 2 holds another game of
+that name, held by the clash; it plays it, saves in game, goes to the Main
+Menu, and syncs: its files stay queued, and the pull's hand-off section,
+which does not ask `romClashHeld`, compares device 1's files with its own
+and offers Switch. -/
+def clashPre : List Ev :=
+  [.tap .a, .frames .a, .gameSaves .a, .autosave .a, .mainMenu .a] ++ sync .a ++
+  [.clashHold .b, .tap .b, .frames .b, .gameSaves .b, .autosave .b, .mainMenu .b] ++
+  [.trigger .b] ++ settle .b
+
+/-- **Bug (fe41c8ab): Switch lands another game's save on a game held by a
+clash.** The offer is up for device 2's game; Switch takes device 1's save
+and session over device 2's own save, which never left device 2 (the flush
+held it back). `pullSyncInner`'s hand-off section, `handoffNews`,
+`takeHandoff` and `switchToHandoff` do not ask `romClashHeld`. Reproduced
+against the real web/index.js (the move aside failed by an aborted
+IndexedDB transaction). -/
+theorem bug_clash_held_switch_takes_other_game :
+    let s0 := run .fixed init clashPre
+    let s := step .fixed s0 (.switch .b)
+    s0.b.offered = true ∧ s0.b.clash = true ∧ saveVal (s0.b.files.get .save) ≠ 0 ∧
+    s0.drv.save = (run .fixed init ([.tap .a, .frames .a, .gameSaves .a, .autosave .a,
+                                     .mainMenu .a] ++ sync .a)).drv.save ∧
+    s.b.files.get .save = s.a.files.get .save ∧
+    s.b.files.get .save ≠ s0.b.files.get .save := by
+  decide +kernel
+
+/-! ## The core fault (472515f7) -/
+
+theorem persistSave_faulted (v : Dv) (h : v.faulted = true) : persistSave v = v := by
+  simp [persistSave, h]
+theorem persistAutoState_faulted (v : Dv) (d : Dev) (h : v.faulted = true) :
+    persistAutoState v d = v := by
+  simp [persistAutoState, h]
+theorem storeFrame_faulted (f : Bool) (v : Dv) (h : v.faulted = true) : storeFrame f v = v := by
+  simp [storeFrame, h]
+@[simp] theorem startSync_files (v : Dv) : (startSync v).files = v.files := by
+  unfold startSync; split <;> rfl
+
+/-- **A faulted page stores nothing of its own**: no event of the page itself
+(its taps, its frames and saves, the Main Menu, Close, a hide, Sync, the
+timers' syncs, a checkpoint taken) changes what the device stores. What
+still does: the engine (a pull landing Drive's files), Switch (another
+device's), the reload, and a checkpoint already in flight, whose session put
+goes ahead (`bug_fault_checkpoint_unresumable`). -/
+theorem faulted_stores_nothing (c : Code) (s : S) (d : Dev) (e : Ev)
+    (hf : (s.dev d).faulted = true)
+    (he : e ∈ [Ev.tap d, .frames d, .gameSaves d, .autosave d, .mainMenu d, .hide d, .close d,
+               .syncNow d, .trigger d, .pull d, .ckptTake d, .fault d, .clashHold d]) :
+    ((step c s e).dev d).files = (s.dev d).files := by
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  all_goals simp only [step, onDev, dev_setDev]
+  · simp [tapLive, hf]
+  · simp [hf]
+  · simp [hf]
+  · simp [persistSave, hf]
+  · simp only [mainMenu]; split
+    · rfl
+    · simp [persistSave, persistAutoState, storeFrame, hf]
+  · simp [hide, hf]
+  · simp only [close]; split
+    · rfl
+    · simp [persistSave, persistAutoState, storeFrame, hf]
+  · simp only [syncNow]; split
+    · rfl
+    · simp [persistSave, persistAutoState, hf]
+  · simp
+  · split <;> simp
+  · simp [ckptTake, hf]
+  · simp only [faultAt]; split <;> rfl
+  · rfl
+
+/-- A session stored (Main Menu), then play, an in-game save and a checkpoint
+taken with that battery. -/
+def faultPre : List Ev :=
+  [.tap .a, .frames .a, .mainMenu .a, .tap .a, .frames .a, .gameSaves .a, .ckptTake .a]
+
+/-- **Bug (fe41c8ab): a checkpoint landing after a core fault takes the Resume
+away.** The core traps while the checkpoint packs; `storeCheckpoint`'s
+`await persistSave` then stores nothing (`faultStopped`), and the session put
+goes ahead with the battery the checkpoint carries, which no stored save
+matches. After the card's Reload a tap boots from the in-game save stored
+before (resume point 0), where without the checkpoint the session stored at
+the Main Menu still resumes (1), and without the fault the checkpoint does
+(2); and the next sync sends Drive the session no device can resume.
+Reproduced against the real web/index.js. -/
+theorem bug_fault_checkpoint_unresumable :
+    let s := run .fixed init (faultPre ++ [.fault .a] ++ List.replicate 4 (.ckpt .a true) ++
+                              [.reload .a])
+    resumePoint s.a = 0 ∧ (s.a.files.get .sess).isSome ∧
+    driveResume (run .fixed s (sync .a)) = 0 ∧
+    resumePoint (run .fixed init (faultPre ++ [.fault .a, .reload .a])).a = 1 ∧
+    driveResume (run .fixed init (faultPre ++ [.fault .a, .reload .a] ++ sync .a)) = 1 ∧
+    resumePoint (run .fixed init (faultPre ++ List.replicate 4 (.ckpt .a true) ++
+                                  [.reload .a])).a = 2 := by
+  decide +kernel
+
 /-! ## Convergence -/
 
 /-- One move of one device: sync and stop mid-pull (at the hand-off), play,
@@ -1579,11 +1902,6 @@ def finalRound : List Ev :=
   List.replicate 3 (.ckpt .a true) ++ List.replicate 3 (.ckpt .b true) ++
   sync .a ++ sync .b ++ sync .a ++ sync .b ++ sync .a ++ sync .b
 
-/-- Where Drive's copy resumes: its session where it was taken with Drive's save. -/
-def driveResume (s : S) : Nat :=
-  match s.drv.get .sess with
-  | some (.sess x, _) => if x.sig = saveVal ((s.drv.get .save).map (·.1)) then x.m else 0
-  | _ => 0
 
 /-- The hero, where it is up, shows where a tap goes. -/
 def truePicture (v : Dv) : Bool :=
