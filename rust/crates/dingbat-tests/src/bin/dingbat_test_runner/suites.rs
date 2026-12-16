@@ -58,13 +58,13 @@ pub fn run_dbsuite(
         );
     }
     let listing = or_die(
-        parse_json(&read_file(&join(&join(&join("tests", "roms"), "dbsuite"), "cases.json"))),
+        Json::parse(&read_file(&join(&join(&join("tests", "roms"), "dbsuite"), "cases.json"))),
         "JsonParsingError",
     );
     let mut order: Vec<String> = Vec::new();
     let mut by_suite: HashMap<String, DbsuiteGroup> = HashMap::new();
     for c in or_die(listing.at("cases"), "KeyError").items() {
-        let suite = or_die(c.at("suite"), "KeyError").get_str();
+        let suite = or_die(c.at("suite"), "KeyError").get_str().to_string();
         let name = suite.clone() + "/" + &or_die(c.at("name"), "KeyError").get_str();
         if !by_suite.contains_key(&suite) {
             order.push(suite.clone());
@@ -301,7 +301,7 @@ pub fn run_singlestep_suite(
     }
     let mut rows: Vec<SstRow> = Vec::new();
     let mut index: HashMap<String, usize> = HashMap::new();
-    let pi = |s: &str| or_die(parse_int(s), "ValueError");
+    let pi = |s: &str| or_die(parse_int(s), "ValueError") as isize;
     for line in split_lines(&output) {
         let w = split_whitespace(&line);
         if w.len() >= 8 && w[0] == "SST" {
@@ -464,8 +464,8 @@ pub fn run_mgba_suite(
             let counts = &stripped[5..];
             let parts: Vec<&str> = counts.split('/').collect();
             if parts.len() == 2 {
-                let passes = or_die(parse_int(&strip(parts[0])), "ValueError");
-                let total = or_die(parse_int(&strip(parts[1])), "ValueError");
+                let passes = or_die(parse_int(&strip(parts[0])), "ValueError") as isize;
+                let total = or_die(parse_int(&strip(parts[1])), "ValueError") as isize;
                 let passed = passes == total;
                 let status = if passed { "PASS" } else { "FAIL" };
                 println!("  [{}] mgba-suite/{} - {}/{} passed", status, current_suite, passes, total);
@@ -1046,7 +1046,7 @@ pub fn docboy_not_scored(name: &str) -> bool {
     false
 }
 
-pub fn docboy_opcode(n: &JsonNode) -> Result<isize, String> {
+pub fn docboy_opcode(n: &Json) -> Result<isize, String> {
     if n.is_int() {
         return Ok(n.get_int());
     }
@@ -1063,13 +1063,13 @@ pub fn docboy_opcode(n: &JsonNode) -> Result<isize, String> {
     Err("unknown instruction ".to_string() + &n.get_str())
 }
 
-pub fn docboy_input_spec(inputs: &JsonNode) -> Result<String, String> {
+pub fn docboy_input_spec(inputs: &Json) -> Result<String, String> {
     let mut items: Vec<String> = Vec::new();
     for e in inputs.items() {
         let at = if e.has_key("trigger_at_tick") {
-            e.at("trigger_at_tick")?.get_biggest_int().to_string()
+            e.at("trigger_at_tick")?.get_i64().to_string()
         } else {
-            "@".to_string() + &to_hex(docboy_opcode(e.at("trigger_at_instruction")?)? as u64, 2)
+            format!("@{:02X}", docboy_opcode(e.at("trigger_at_instruction")?)? as u8)
         };
         items.push(at + ":" + &e.at("key")?.get_str() + ":" + &e.at("state")?.get_str());
     }
@@ -1082,13 +1082,13 @@ pub fn build_docboy_rows(tests: &str, skips: &mut DocboySkips) -> Result<Vec<Doc
     let mut result: Vec<DocboyRow> = Vec::new();
     let mut seen: HashMap<String, isize> = HashMap::new();
     for manifest in DocboyManifests {
-        let doc = parse_file(&(join(&join(tests, "config"), manifest) + ".json"))?;
+        let doc = Json::read(&(join(&join(tests, "config"), manifest) + ".json"))?;
         let dev = if manifest == "dmg" { "dmg" } else { "cgb" };
         let roms = join(&join(tests, "roms"), manifest);
         let refs = join(&join(tests, "results"), manifest);
         for (section, entries) in doc.pairs() {
             for t in entries.items() {
-                let rom = t.at("rom")?.get_str();
+                let rom = t.at("rom")?.get_str().to_string();
                 if !rom.starts_with("docboy/") && !(manifest == "cgb" && docboy_samesuite_edit(&rom)) {
                     skips.vendored += 1;
                     continue;

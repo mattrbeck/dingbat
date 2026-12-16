@@ -49,44 +49,17 @@
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
-#[path = "../support/json_lite.rs"]
-mod json_lite;
-
 use dingbat_core::common::input::Input::*;
 use dingbat_core::gba::*;
-use json_lite::*;
+use dingbat_util::json::{Json, obj};
 use std::io::Write;
 use std::time::Instant;
 
 const IDENT_IDLE: u32 = 0x68736D53;
 const IDENT_LOCK: u32 = 0x68736D54;
 
-/// The low n hex digits of x, upper case.
-fn hexn(v: u64, n: usize) -> String {
-    let s = format!("{:016X}", v);
-    s[16 - n..].to_string()
-}
-
 fn write_wav(path: &str, samples: &[i16]) {
-    let n = samples.len();
-    let mut f: Vec<u8> = Vec::new();
-    f.extend_from_slice(b"RIFF");
-    f.extend_from_slice(&((36 + n * 2) as u32).to_le_bytes());
-    f.extend_from_slice(b"WAVE");
-    f.extend_from_slice(b"fmt ");
-    f.extend_from_slice(&16u32.to_le_bytes());
-    f.extend_from_slice(&1u16.to_le_bytes());
-    f.extend_from_slice(&2u16.to_le_bytes());
-    f.extend_from_slice(&32768u32.to_le_bytes());
-    f.extend_from_slice(&(32768u32 * 4).to_le_bytes());
-    f.extend_from_slice(&4u16.to_le_bytes());
-    f.extend_from_slice(&16u16.to_le_bytes());
-    f.extend_from_slice(b"data");
-    f.extend_from_slice(&((n * 2) as u32).to_le_bytes());
-    for v in samples {
-        f.extend_from_slice(&v.to_le_bytes());
-    }
-    std::fs::write(path, f).unwrap();
+    std::fs::write(path, dingbat_util::wav::stereo16(samples, 32768)).unwrap();
 }
 
 fn pearson(a: &[f64], b: &[f64]) -> f64 {
@@ -330,12 +303,12 @@ fn main() {
         };
         println!(
             "{}",
-            jobj(vec![
-                ("rom", jstr(&rom_name)),
-                ("crash", jstr(&msg)),
-                ("crash_kind", jstr("Panic")),
-                ("frames_run", jint(frames_run)),
-                ("wall_s", jfloat(wall)),
+            obj(vec![
+                ("rom", Json::from(&rom_name)),
+                ("crash", Json::from(&msg)),
+                ("crash_kind", Json::from("Panic")),
+                ("frames_run", Json::from(frames_run)),
+                ("wall_s", Json::from(wall)),
             ])
         );
         std::process::exit(3);
@@ -363,47 +336,47 @@ fn main() {
         f.flush().unwrap();
     }
     let m = emu.mp2k_ref();
-    let rec = jobj(vec![
-        ("rom", jstr(&rom_name)),
-        ("frames_run", jint(frames_run)),
-        ("timeout", jbool(timed_out)),
-        ("rom_magic", jbool(rom_magic)),
-        ("m4a_seen", jbool(m4a_frame >= 0)),
-        ("m4a_frame", jint(m4a_frame)),
-        ("ident_last", jstr(&hexn(ident_last as u64, 8))),
-        ("engaged", jbool(m.engaged)),
-        ("engaged_ever", jbool(engaged_ever)),
-        ("engage_frame", jint(engage_frame)),
-        ("hook_fires", jint(m.dbg_hook_fires)),
-        ("replaced", jint(m.dbg_replaced)),
-        ("place_steps", jint(m.dbg_steps)),
-        ("seq_late", jint(m.seq_late)),
-        ("retrig", jint(DBG_RETRIG_COUNT.get())),
-        ("mono", jint(m.mono_mode as isize)),
-        ("foreign", jbool(m.fifo_foreign)),
-        ("reverb", jint(m.dbg_reverb)),
-        ("pcm_rate", jint(m.dbg_pcm_rate)),
-        ("hle_rms", jfloat(hr)),
-        ("real_rms", jfloat(rr)),
-        ("ratio", jfloat(if rr > 0.0 { hr / rr } else { 0.0 })),
-        ("env_corr", jfloat(env_corr(&hle, &real))),
-        ("xcorr0", jfloat(xcorr0(&hle, &real))),
-        ("lag", jint(best_lag(&hle, &real))),
-        ("predict", jbool(m.predict)),
-        ("pred_ok", jint(m.pred_ok)),
-        ("pred_bad", jint(m.pred_bad)),
-        ("lat_avg", jint(m.lat_avg as isize)),
-        ("fifo_err", jfloat(m.fifo_err_avg as f64)),
-        ("fifo_target", jint(m.fifo_target)),
-        ("start_honoured", jint(DBG_START_HONOURED.get())),
-        ("start_ignored", jint(DBG_START_IGNORED.get())),
-        ("start_unclear", jint(DBG_START_UNCLEAR.get())),
-        ("hle_n", jint(hle.len())),
-        ("real_n", jint(real.len())),
-        ("overlay_trig", jint(m.dbg_overlay_triggers)),
-        ("overlay_passes", jint(m.dbg_overlay_passes)),
-        ("unlatches", jint(m.dbg_unlatches)),
-        ("wall_s", jfloat(wall)),
+    let rec = obj(vec![
+        ("rom", Json::from(&rom_name)),
+        ("frames_run", Json::from(frames_run)),
+        ("timeout", Json::from(timed_out)),
+        ("rom_magic", Json::from(rom_magic)),
+        ("m4a_seen", Json::from(m4a_frame >= 0)),
+        ("m4a_frame", Json::from(m4a_frame)),
+        ("ident_last", Json::from(&format!("{:08X}", ident_last as u32))),
+        ("engaged", Json::from(m.engaged)),
+        ("engaged_ever", Json::from(engaged_ever)),
+        ("engage_frame", Json::from(engage_frame)),
+        ("hook_fires", Json::from(m.dbg_hook_fires)),
+        ("replaced", Json::from(m.dbg_replaced)),
+        ("place_steps", Json::from(m.dbg_steps)),
+        ("seq_late", Json::from(m.seq_late)),
+        ("retrig", Json::from(DBG_RETRIG_COUNT.get())),
+        ("mono", Json::from(m.mono_mode as isize)),
+        ("foreign", Json::from(m.fifo_foreign)),
+        ("reverb", Json::from(m.dbg_reverb)),
+        ("pcm_rate", Json::from(m.dbg_pcm_rate)),
+        ("hle_rms", Json::from(hr)),
+        ("real_rms", Json::from(rr)),
+        ("ratio", Json::from(if rr > 0.0 { hr / rr } else { 0.0 })),
+        ("env_corr", Json::from(env_corr(&hle, &real))),
+        ("xcorr0", Json::from(xcorr0(&hle, &real))),
+        ("lag", Json::from(best_lag(&hle, &real))),
+        ("predict", Json::from(m.predict)),
+        ("pred_ok", Json::from(m.pred_ok)),
+        ("pred_bad", Json::from(m.pred_bad)),
+        ("lat_avg", Json::from(m.lat_avg as isize)),
+        ("fifo_err", Json::from(m.fifo_err_avg as f64)),
+        ("fifo_target", Json::from(m.fifo_target)),
+        ("start_honoured", Json::from(DBG_START_HONOURED.get())),
+        ("start_ignored", Json::from(DBG_START_IGNORED.get())),
+        ("start_unclear", Json::from(DBG_START_UNCLEAR.get())),
+        ("hle_n", Json::from(hle.len())),
+        ("real_n", Json::from(real.len())),
+        ("overlay_trig", Json::from(m.dbg_overlay_triggers)),
+        ("overlay_passes", Json::from(m.dbg_overlay_passes)),
+        ("unlatches", Json::from(m.dbg_unlatches)),
+        ("wall_s", Json::from(wall)),
     ]);
     println!("{}", rec);
 }

@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use dingbat_core::common::serialize::StateError;
 use dingbat_core::gb;
 use dingbat_core::gba;
+pub use dingbat_util::hash::fnv1a64;
 
 pub const RomFrames: isize = 150; // per committed ROM
 pub const RandomFrames: isize = 1200; // per random-program case
@@ -98,14 +99,6 @@ pub fn diff_note(a: &[u8], b: &[u8]) -> String {
         }
     }
     format!("first difference at byte {} of {} vs {}, {} bytes differ", first, a.len(), b.len(), n)
-}
-
-pub fn fnv(s: &[u8]) -> u64 {
-    let mut result = 0xcbf29ce484222325u64;
-    for &c in s {
-        result = (result ^ (c as u64)) * 0x100000001b3u64;
-    }
-    result
 }
 
 // ---- the two cores, as the soak drives them ---------------------------------

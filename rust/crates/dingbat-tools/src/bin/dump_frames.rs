@@ -58,7 +58,7 @@ fn main() {
     let mut shots: Vec<isize> = Vec::new();
     for tok in args[3].split(',') {
         if tok.len() > 0 {
-            shots.push(parse_int(tok));
+            shots.push(int_arg(tok));
         }
     }
     let panel_arg = if args.len() > 4 { args[4].clone() } else { "off".to_string() };

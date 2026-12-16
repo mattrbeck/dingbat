@@ -12,42 +12,9 @@
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
 use dingbat_core::gba::*;
-
-/// A file or argument error: print the message and exit 1.
-fn die(msg: &str, kind: &str) -> ! {
-    eprintln!("Error: unhandled exception: {} [{}]", msg, kind);
-    std::process::exit(1)
-}
-
-/// A decimal integer: optional sign, digits, `_` between digits; else die.
-fn parse_int(s: &str) -> isize {
-    let b = s.as_bytes();
-    let mut i = 0;
-    let mut neg = false;
-    if i < b.len() && (b[i] == b'+' || b[i] == b'-') {
-        neg = b[i] == b'-';
-        i += 1;
-    }
-    if i >= b.len() || !b[i].is_ascii_digit() {
-        die(&format!("invalid integer: {}", s), "ValueError");
-    }
-    let mut v: i64 = 0;
-    while i < b.len() {
-        if b[i] == b'_' && i + 1 < b.len() && b[i + 1].is_ascii_digit() {
-            i += 1;
-            continue;
-        }
-        if !b[i].is_ascii_digit() {
-            die(&format!("invalid integer: {}", s), "ValueError");
-        }
-        v = match v.checked_mul(10).and_then(|x| x.checked_add((b[i] - b'0') as i64)) {
-            Some(x) => x,
-            None => die(&format!("invalid integer: {}", s), "ValueError"),
-        };
-        i += 1;
-    }
-    (if neg { -v } else { v }) as isize
-}
+use dingbat_util::hash::fb_hash;
+use dingbat_util::num::int_arg;
+use dingbat_util::unhandled;
 
 /// An Input by name: first character exact, the rest case- and
 /// underscore-insensitive.
@@ -68,16 +35,7 @@ fn parse_input(s: &str) -> Input {
             return v;
         }
     }
-    die(&format!("Invalid enum value: {}", s), "ValueError")
-}
-
-fn fb_hash(fb: &[u16]) -> u32 {
-    let mut result = 0x811C9DC5u32;
-    for &v in fb {
-        result = (result ^ ((v & 0xFF) as u32)) * 0x01000193u32;
-        result = (result ^ ((v >> 8) as u32)) * 0x01000193u32;
-    }
-    result
+    unhandled(&format!("Invalid enum value: {}", s), "ValueError")
 }
 
 fn main() {
@@ -88,17 +46,17 @@ fn main() {
         std::process::exit(1);
     }
     let rom = args[1].clone();
-    let warmup = if param_count >= 2 { parse_int(&args[2]) } else { 300 };
+    let warmup = if param_count >= 2 { int_arg(&args[2]) } else { 300 };
     let inp = if param_count >= 3 { parse_input(&args[3]) } else { Input::A };
-    let hold = if param_count >= 4 { parse_int(&args[4]) } else { 60 };
+    let hold = if param_count >= 4 { int_arg(&args[4]) } else { 60 };
 
     let make = || -> Box<Gba> {
         let mut result = match new_gba("", &rom, false, true, false) {
             Ok(g) => g,
-            Err(e) => die(&e.to_string(), "IOError"),
+            Err(e) => unhandled(&e.to_string(), "IOError"),
         };
         if let Err(e) = result.post_init() {
-            die(&e.to_string(), "IOError");
+            unhandled(&e.to_string(), "IOError");
         }
         result
     };

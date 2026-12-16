@@ -17,6 +17,7 @@ use dingbat_core::common::serialize::StateError;
 use dingbat_core::common::test_output::TestOutput;
 use dingbat_core::common::zippy;
 use dingbat_core::{gb, gba};
+use dingbat_util::hash::fnv1a64;
 
 // Anchors deflate with the core's zippy and inflate with miniz_oxide.
 fn compress(data: &[u8]) -> Vec<u8> {
@@ -37,14 +38,6 @@ fn check(failures: &mut isize, cond: bool, msg: &str) {
         println!("FAIL: {}", msg);
         *failures += 1;
     }
-}
-
-fn fnv(s: &[u8]) -> u64 {
-    let mut result = 0xcbf29ce484222325u64;
-    for &c in s {
-        result = (result ^ c as u64) * 0x100000001b3u64;
-    }
-    result
 }
 
 /// FNV-1a over the framebuffer. Any pixel differing anywhere changes it.
@@ -181,7 +174,7 @@ fn clipCase<T: ClipEmu>(failures: &mut isize, lbl: &str, emu: &mut T, hasPicture
         applyMask(emu, inputs[f as usize]);
         emu.step_frame();
         liveHash[f as usize] = fbHash(emu.framebuffer());
-        stateHash[f as usize] = fnv(&emu.state_payload());
+        stateHash[f as usize] = fnv1a64(&emu.state_payload());
     }
 
     let liveStash = emu.state_payload();
@@ -214,7 +207,7 @@ fn clipCase<T: ClipEmu>(failures: &mut isize, lbl: &str, emu: &mut T, hasPicture
         for f in probe.0..Frames {
             applyMask(emu, inputs[f as usize]);
             emu.step_frame();
-            if fnv(&emu.state_payload()) != stateHash[f as usize] {
+            if fnv1a64(&emu.state_payload()) != stateHash[f as usize] {
                 diverged = true;
                 break;
             }
@@ -236,7 +229,7 @@ fn clipCase<T: ClipEmu>(failures: &mut isize, lbl: &str, emu: &mut T, hasPicture
         for f in probe.0..Frames {
             applyMask(emu, if f == probe.0 { inputs[f as usize] ^ 1u16 } else { inputs[f as usize] });
             emu.step_frame();
-            if fnv(&emu.state_payload()) != stateHash[f as usize] {
+            if fnv1a64(&emu.state_payload()) != stateHash[f as usize] {
                 diverged = true;
                 break;
             }
@@ -281,7 +274,7 @@ fn clipCase<T: ClipEmu>(failures: &mut isize, lbl: &str, emu: &mut T, hasPicture
         applyMask(emu, inputs[f as usize]);
         emu.step_frame();
         compared += 1;
-        if fnv(&emu.state_payload()) != stateHash[f as usize] {
+        if fnv1a64(&emu.state_payload()) != stateHash[f as usize] {
             mismatch = f;
             mismatchKind = "machine state";
             break;

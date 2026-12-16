@@ -341,7 +341,7 @@ pub fn load_previous_counts(path: &str) -> HashMap<String, isize> {
                 if w == "passed" && i > 0 && words[i - 1].contains('/') {
                     let halves: Vec<&str> = words[i - 1].split('/').collect();
                     if let Ok(v) = parse_int(halves[0]) {
-                        result.insert(parts[1].clone(), v);
+                        result.insert(parts[1].clone(), v as isize);
                     }
                     break 'cells;
                 }
@@ -365,7 +365,7 @@ pub fn load_singlestep_counts(path: &str, counts: &mut HashMap<String, isize>) {
             let parts: Vec<String> = line.split('|').map(strip).collect();
             if parts.len() >= 4 {
                 if let Ok(v) = parse_int(&parts[3]) {
-                    counts.insert(parts[1].clone(), v);
+                    counts.insert(parts[1].clone(), v as isize);
                 }
             }
         }

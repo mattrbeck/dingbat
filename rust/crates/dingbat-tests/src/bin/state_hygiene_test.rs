@@ -407,9 +407,9 @@ fn main() {
         std::fs::copy(path, &copy).unwrap();
         let copy = copy.to_string_lossy().into_owned();
         if ext_lower(path) == ".gba" {
-            hygiene(&label, gba_maker(&copy), HygieneRomFrames, fnv(rel.as_bytes()), None, &mut seen);
+            hygiene(&label, gba_maker(&copy), HygieneRomFrames, fnv1a64(rel.as_bytes()), None, &mut seen);
         } else {
-            hygiene(&label, gb_maker(&copy), HygieneRomFrames, fnv(rel.as_bytes()), None, &mut seen);
+            hygiene(&label, gb_maker(&copy), HygieneRomFrames, fnv1a64(rel.as_bytes()), None, &mut seen);
         }
     }
 

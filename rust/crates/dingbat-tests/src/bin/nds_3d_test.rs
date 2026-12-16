@@ -9,78 +9,18 @@
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
-use dingbat_core::common::zippy;
 use dingbat_core::nds::gpu3d::{SCHED_NIL, alpha5};
 use dingbat_core::nds::render::{self, cost_bound, costs_fit, render_costs};
 use dingbat_core::nds::*;
+use dingbat_core::common::linkproto::crc32;
+use dingbat_util::image;
 use std::cell::{Cell, RefCell};
 use std::f64::consts::PI;
 
 // --- PNG -------------------------------------------------------------------
 
-thread_local! {
-    static CRC_TABLE: RefCell<[u32; 256]> = const { RefCell::new([0u32; 256]) };
-}
-
-fn crc32(data: &[u8]) -> u32 {
-    CRC_TABLE.with(|t| {
-        let mut table = t.borrow_mut();
-        if table[1] == 0 {
-            for i in 0u32..=255 {
-                let mut c = i;
-                for _ in 0..=7 {
-                    c = if (c & 1) != 0 { 0xEDB88320u32 ^ (c >> 1) } else { c >> 1 };
-                }
-                table[i as usize] = c;
-            }
-        }
-        let mut result = 0xFFFFFFFFu32;
-        for &b in data {
-            result = table[((result ^ b as u32) & 0xFF) as usize] ^ (result >> 8);
-        }
-        !result
-    })
-}
-
-fn be32(s: &mut Vec<u8>, v: u32) {
-    s.push((v >> 24) as u8);
-    s.push((v >> 16) as u8);
-    s.push((v >> 8) as u8);
-    s.push(v as u8);
-}
-
-fn chunk(png: &mut Vec<u8>, kind: &str, data: &[u8]) {
-    be32(png, data.len() as u32);
-    let mut body: Vec<u8> = Vec::new();
-    for c in kind.bytes() {
-        body.push(c);
-    }
-    body.extend_from_slice(data);
-    png.extend_from_slice(&body);
-    be32(png, crc32(&body));
-}
-
 fn write_png(path: &str, w: isize, h: isize, rgba: &[u32]) {
-    let mut raw: Vec<u8> = Vec::new();
-    for y in 0..h {
-        raw.push(0);
-        for x in 0..w {
-            let p = rgba[(y * w + x) as usize];
-            raw.push(p as u8);
-            raw.push((p >> 8) as u8);
-            raw.push((p >> 16) as u8);
-        }
-    }
-    let mut png = vec![0x89u8, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
-    let mut ihdr: Vec<u8> = Vec::new();
-    be32(&mut ihdr, w as u32);
-    be32(&mut ihdr, h as u32);
-    ihdr.extend_from_slice(&[8u8, 2, 0, 0, 0]);
-    chunk(&mut png, "IHDR", &ihdr);
-    let z = zippy::compress(&raw, zippy::DEFAULT_COMPRESSION, zippy::dfZlib).expect("zippy");
-    chunk(&mut png, "IDAT", &z);
-    chunk(&mut png, "IEND", &[]);
-    std::fs::write(path, &png).unwrap_or_else(|e| panic!("{}: {}", path, e));
+    image::write_png(path, w as usize, h as usize, rgba).unwrap_or_else(|e| panic!("{}: {}", path, e));
 }
 
 // --- driving the engine ------------------------------------------------------

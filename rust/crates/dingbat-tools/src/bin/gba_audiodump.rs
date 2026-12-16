@@ -29,7 +29,7 @@ fn main() {
         }
         println!("mode: {}", args[3]);
     }
-    for f in 0..parse_int(&args[2]) {
+    for f in 0..int_arg(&args[2]) {
         emu.step_frame();
     }
     println!("ran {} frames", args[2]);

@@ -61,14 +61,14 @@ fn swi_hook(emu: &mut Gba, n: u32) {
         SWI_RET.with(|c| c.set(pc.wrapping_add(if th { 2u32 } else { 4u32 })));
         if logging() {
             write_line(&format!(
-                "CALL {} t={} swi {} r0={} r1={} r2={} r3={}",
+                "CALL {} t={} swi {:02X} r0={:08X} r1={:08X} r2={:08X} r3={:08X}",
                 CALL.with(|c| c.get()),
                 now(emu),
-                to_hex(n as u64, 2),
-                to_hex(emu.cpu.r[0] as u64, 8),
-                to_hex(emu.cpu.r[1] as u64, 8),
-                to_hex(emu.cpu.r[2] as u64, 8),
-                to_hex(emu.cpu.r[3] as u64, 8)
+                n as u8,
+                emu.cpu.r[0] as u32,
+                emu.cpu.r[1] as u32,
+                emu.cpu.r[2] as u32,
+                emu.cpu.r[3] as u32
             ));
         }
     }
@@ -91,22 +91,17 @@ fn io_hook(emu: &mut Gba, address: u32, value: u8) {
             INWIN.with(|c| c.set(false));
         }
     } else if logging() && !emu.bus.dma_active {
-        acc_add(format!(
-            " IO{}={}@{}",
-            to_hex(a as u64, 3),
-            to_hex(value as u64, 2),
-            now(emu) - STEP_T0.with(|c| c.get())
-        ));
+        acc_add(format!(" IO{:03X}={:02X}@{}", a as u64 & 0xFFF, value as u8, now(emu) - STEP_T0.with(|c| c.get())));
     }
 }
 
 fn read_hook(emu: &mut Gba, address: u32, width: isize) {
     if logging() && (address >> 24) != 0 {
         acc_add(format!(
-            "{}{}:{}@{}",
+            "{}{}:{:08X}@{}",
             if emu.bus.dma_active { " dR" } else { " R" },
             width,
-            to_hex(address as u64, 8),
+            address as u32,
             now(emu) - STEP_T0.with(|c| c.get())
         ));
     }
@@ -115,12 +110,13 @@ fn read_hook(emu: &mut Gba, address: u32, width: isize) {
 fn mem_hook(emu: &mut Gba, address: u32, width: isize, value: u32) {
     if logging() {
         acc_add(format!(
-            "{}{}:{}={}@{}",
+            "{}{}:{:08X}={:0w$X}@{}",
             if emu.bus.dma_active { " dW" } else { " W" },
             width,
-            to_hex(address as u64, 8),
-            to_hex(value as u64, (width * 2) as usize),
-            now(emu) - STEP_T0.with(|c| c.get())
+            address as u32,
+            value & (u32::MAX >> (32 - 8 * width)),
+            now(emu) - STEP_T0.with(|c| c.get()),
+            w = (width * 2) as usize
         ));
     }
 }
@@ -139,14 +135,14 @@ fn main() {
     let param_count = std::env::args().count() - 1;
     let rom_path = param_str(1);
     let outp = param_str(2);
-    let frames = parse_int(&param_str(3));
+    let frames = int_arg(&param_str(3));
     let bios = if param_count >= 4 && param_str(4) != "hle" { param_str(4) } else { String::new() };
-    let first_call = if param_count >= 5 { parse_int(&param_str(5)) } else { 0 };
-    let ncalls = if param_count >= 6 { parse_int(&param_str(6)) } else { 1_000_000 };
+    let first_call = if param_count >= 5 { int_arg(&param_str(5)) } else { 0 };
+    let ncalls = if param_count >= 6 { int_arg(&param_str(6)) } else { 1_000_000 };
     let allsteps = get_env("BD_ALLSTEPS") == "1";
     let swiwin = get_env("BD_SWIWIN") == "1";
     let irqregs = get_env("BD_IRQREGS") == "1";
-    let watchreg = if get_env("BD_WATCHREG").len() > 0 { parse_int(&get_env("BD_WATCHREG")) } else { -1 };
+    let watchreg = if get_env("BD_WATCHREG").len() > 0 { int_arg(&get_env("BD_WATCHREG")) } else { -1 };
     let mut emu = or_die(new_gba(&bios, &rom_path, false, bios == "", false));
     emu.test_output = Some(Box::new(TestOutput::default()));
     or_die(emu.post_init());
@@ -183,25 +179,21 @@ fn main() {
         emu.tick();
         if was && watchreg >= 0 && emu.cpu.r[watchreg as usize] != w0 {
             write_line(&format!(
-                "REG r{} {} -> {} at {} mode {}",
+                "REG r{} {:08X} -> {:08X} at {:08X} mode {:02X}",
                 watchreg,
-                to_hex(w0 as u64, 8),
-                to_hex(emu.cpu.r[watchreg as usize] as u64, 8),
-                to_hex(pc as u64, 8),
-                to_hex(emu.cpu.cpsr.mode() as u64, 2)
+                w0 as u32,
+                emu.cpu.r[watchreg as usize] as u32,
+                pc as u32,
+                emu.cpu.cpsr.mode() as u8
             ));
         }
         if was && irqregs && emu.cpu.cpsr.mode() != mode0 && emu.cpu.cpsr.mode() == CpuMode::IRQ.0 as u32 {
             // an interrupt taken in this step: the registers it found
             let mut s = "IRQREGS".to_string();
             for k in 0..=12 {
-                s.push_str(&format!(" {}", to_hex(emu.cpu.r[k] as u64, 8)));
+                s.push_str(&format!(" {:08X}", emu.cpu.r[k] as u32));
             }
-            s.push_str(&format!(
-                " {} {}",
-                to_hex(emu.cpu.reg_banks[0][5] as u64, 8),
-                to_hex(emu.cpu.reg_banks[0][6] as u64, 8)
-            ));
+            s.push_str(&format!(" {:08X} {:08X}", emu.cpu.reg_banks[0][5] as u32, emu.cpu.reg_banks[0][6] as u32));
             write_line(&s);
         }
         let t1 = now(emu);
@@ -209,8 +201,8 @@ fn main() {
         let acc = ACC.with_borrow(|a| a.clone());
         if was && (allsteps || pc < 0x4000u32 || acc.len() > 0) {
             write_line(&format!(
-                "{}{}{} t={}{}",
-                to_hex(pc as u64, 8),
+                "{:08X}{}{} t={}{}",
+                pc as u32,
                 if th { " T " } else { " A " },
                 t1 - step_t0,
                 step_t0,

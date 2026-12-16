@@ -18,6 +18,7 @@
 
 use dingbat_core::gba::*;
 use dingbat_tools::cli::*;
+use dingbat_util::image;
 use std::io::{BufRead, Write};
 
 /// Protocol key bits, GBA KEYINPUT order
@@ -44,12 +45,7 @@ fn fb_hash(buf: &[u16]) -> u64 {
 }
 
 fn write_ppm(path: &str, buf: &[u16]) -> Result<(), String> {
-    let mut data = Vec::with_capacity(240 * 160 * 3 + 16);
-    data.extend_from_slice(b"P6\n240 160\n255\n");
-    for &pixel in buf {
-        bgr555_rgb(pixel, &mut data);
-    }
-    std::fs::write(path, &data).map_err(|_| format!("cannot open: {}", path))
+    std::fs::write(path, image::ppm(240, 160, buf, image::bgr555_rgb)).map_err(|_| format!("cannot open: {}", path))
 }
 
 /// Cartridge RTC over the GPIO port, bit-banged the way a game's RTC driver
@@ -112,11 +108,11 @@ fn at<'a>(parts: &'a [String], i: usize) -> &'a str {
 }
 
 fn p_int(s: &str) -> Result<isize, String> {
-    try_parse_int(s).map(|v| v as isize)
+    parse_int(s).map(|v| v as isize)
 }
 
 fn p_hex(s: &str) -> Result<i64, String> {
-    try_parse_hex_int(s)
+    parse_hex_int(s)
 }
 
 #[cfg(feature = "biosdrvtrace")]
@@ -148,7 +144,7 @@ fn main() {
             "--run-bios" => run_bios = true,
             "--rtc" => {
                 i += 1;
-                rtc_epoch = parse_int(at(&args, i)) as i64;
+                rtc_epoch = int_arg(at(&args, i)) as i64;
             }
             "--no-waitloop" => waitloop = false,
             "--mp2k-hle" => mp2k_hle = true,
@@ -248,7 +244,7 @@ fn main() {
                     for _ in 1..=p_int(at(&parts, 1))? {
                         emu.step_frame();
                         next_frame(&mut frame);
-                        hashes.push(to_hex(fb_hash(&emu.ppu.framebuffer), 16));
+                        hashes.push(format!("{:016X}", fb_hash(&emu.ppu.framebuffer) as u64));
                     }
                     reply(&format!("ok {}", hashes.join(" ")));
                 }
@@ -265,7 +261,7 @@ fn main() {
                     reply("err build with --features biosdrvtrace");
                 }
                 "hash" => {
-                    reply(&format!("ok {}", to_hex(fb_hash(&emu.ppu.framebuffer), 16)));
+                    reply(&format!("ok {:016X}", fb_hash(&emu.ppu.framebuffer) as u64));
                 }
                 "frame" => {
                     reply(&format!("ok {}", frame));
@@ -286,9 +282,9 @@ fn main() {
                 "motion" => {
                     // motion GYRO TILTX TILTY: the frontend's motion inputs,
                     // held until the next motion command
-                    emu.bus.gpio.gyro_z = try_parse_float(at(&parts, 1))?;
-                    emu.bus.tilt_in_x = try_parse_float(at(&parts, 2))?;
-                    emu.bus.tilt_in_y = try_parse_float(at(&parts, 3))?;
+                    emu.bus.gpio.gyro_z = parse_float(at(&parts, 1))?;
+                    emu.bus.tilt_in_x = parse_float(at(&parts, 2))?;
+                    emu.bus.tilt_in_y = parse_float(at(&parts, 3))?;
                     reply("ok");
                 }
                 "state_save" => {
@@ -346,10 +342,10 @@ fn main() {
                 "cpu" => {
                     // cpu -> "HALTED STOPPED PC"
                     reply(&format!(
-                        "ok {} {} {}",
+                        "ok {} {} {:08X}",
                         emu.cpu.halted() as isize,
                         emu.cpu.stopped as isize,
-                        to_hex(emu.cpu.r[15] as u64, 8)
+                        emu.cpu.r[15] as u32
                     ));
                 }
                 "layers" => {
@@ -361,24 +357,24 @@ fn main() {
                     // the PPU's register latches, write-only ones included, in
                     // the second reference driver's order, hex
                     let p = &emu.ppu;
-                    let mut s = format!("ok {}", to_hex(p.dispcnt.0 as u64, 4));
+                    let mut s = format!("ok {:04X}", p.dispcnt.0 as u16);
                     for i in 0..=3 {
-                        s.push_str(&format!(" {}", to_hex(p.bgcnt[i].0 as u64, 4)));
+                        s.push_str(&format!(" {:04X}", p.bgcnt[i].0 as u16));
                     }
                     for i in 0..=3 {
-                        s.push_str(&format!(" {}", to_hex(p.bghofs[i].0 as u64, 4)));
+                        s.push_str(&format!(" {:04X}", p.bghofs[i].0 as u16));
                     }
                     for i in 0..=3 {
-                        s.push_str(&format!(" {}", to_hex(p.bgvofs[i].0 as u64, 4)));
+                        s.push_str(&format!(" {:04X}", p.bgvofs[i].0 as u16));
                     }
                     for b in 0..=1 {
                         for i in 0..=3 {
-                            s.push_str(&format!(" {}", to_hex(p.bgaff[b][i].0 as u64, 4)));
+                            s.push_str(&format!(" {:04X}", p.bgaff[b][i].0 as u16));
                         }
                     }
                     for b in 0..=1 {
                         for i in 0..=1 {
-                            s.push_str(&format!(" {}", to_hex(p.bgref[b][i].0 as u64, 8)));
+                            s.push_str(&format!(" {:08X}", p.bgref[b][i].0 as u32));
                         }
                     }
                     for r in [
@@ -393,7 +389,7 @@ fn main() {
                         p.bldalpha.0,
                         p.bldy.0,
                     ] {
-                        s.push_str(&format!(" {}", to_hex(r as u64, 4)));
+                        s.push_str(&format!(" {:04X}", r as u16));
                     }
                     reply(&s);
                 }
@@ -403,7 +399,7 @@ fn main() {
                     let n = p_int(at(&parts, 2))? as u32;
                     let mut s = String::new();
                     for k in 0u32..n {
-                        s.push_str(&to_hex(emu.read_byte_internal(a + k) as u64, 2));
+                        s.push_str(&format!("{:02X}", emu.read_byte_internal(a + k) as u8));
                     }
                     reply(&format!("ok {}", s));
                 }
@@ -435,8 +431,8 @@ fn main() {
                         let now = emu.scheduler.cycles as i64 + emu.bus.cycles as i64;
                         let _ = writeln!(
                             f,
-                            "{} {} {}{}{}{}",
-                            to_hex(pc as u64, 8),
+                            "{:08X} {} {}{}{}{}",
+                            pc as u32,
                             now - prev,
                             emu.ppu.vcount,
                             if th { " T " } else { " A " },
@@ -472,7 +468,7 @@ fn main() {
                     }
                     let mut s: Vec<String> = Vec::new();
                     for k in 0..=15 {
-                        s.push(to_hex(emu.cpu.r[k] as u64, 8));
+                        s.push(format!("{:08X}", emu.cpu.r[k] as u32));
                     }
                     reply(&format!("ok {}", s.join(" ")));
                 }
@@ -514,11 +510,11 @@ fn main() {
                             // jumps only: from>to, T = Thumb, and the stack pointer
                             let rl = ring.len();
                             ring[n % rl] = format!(
-                                "{}>{}{}@{}",
-                                to_hex(prev as u64, 8),
-                                to_hex(pc as u64, 8),
+                                "{:08X}>{:08X}{}@{:08X}",
+                                prev as u32,
+                                pc as u32,
                                 if emu.cpu.cpsr.thumb() { "T" } else { "A" },
-                                to_hex(emu.cpu.r[13] as u64, 8)
+                                emu.cpu.r[13] as u32
                             );
                             n += 1;
                         }
@@ -536,7 +532,7 @@ fn main() {
                     }
                     let mut regs: Vec<String> = Vec::new();
                     for k in 0..=15 {
-                        regs.push(to_hex(emu.cpu.r[k] as u64, 8));
+                        regs.push(format!("{:08X}", emu.cpu.r[k] as u32));
                     }
                     reply(&format!(
                         "ok {} frame={} vcount={} {} | {}",
@@ -553,9 +549,9 @@ fn main() {
                     let st = rtc_xfer(emu, 0x63, &[], 1);
                     let mut h = String::new();
                     for b in &dt {
-                        h.push_str(&to_hex(*b as u64, 2));
+                        h.push_str(&format!("{:02X}", (*b as u64) as u8));
                     }
-                    reply(&format!("ok {} {}", h, to_hex(st[0] as u64, 2)));
+                    reply(&format!("ok {} {:02X}", h, st[0] as u8));
                 }
                 "rtc_set" => {
                     // rtc_set YYMMDDWWHHMMSS: a DATE_TIME write of those bytes

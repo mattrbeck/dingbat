@@ -90,7 +90,7 @@ fn soak<T: SoakCore, F: Fn() -> Box<T>>(
     let t0 = epoch_time();
     while f < frames {
         let p = run_frame!(f);
-        live[f as usize] = fnv(&p);
+        live[f as usize] = fnv1a64(&p);
         if distinct_seen.len() < 64 && !distinct_seen.contains(&live[f as usize]) {
             distinct_seen.push(live[f as usize]);
         }
@@ -156,7 +156,7 @@ fn soak<T: SoakCore, F: Fn() -> Box<T>>(
                     }
                 }
             }
-            if fnv(&q) != live[g as usize] {
+            if fnv1a64(&q) != live[g as usize] {
                 let what =
                     format!("replay after a rewind of {} diverged at frame {}: {}", depth, g, diff_note(&before, &q));
                 if replay_known.len() == 0 {
@@ -170,7 +170,7 @@ fn soak<T: SoakCore, F: Fn() -> Box<T>>(
                         return;
                     }
                 }
-                live[g as usize] = fnv(&q); // the run goes on from the replayed history
+                live[g as usize] = fnv1a64(&q); // the run goes on from the replayed history
             }
         }
         rewinds += 1;
@@ -217,7 +217,7 @@ fn main() {
         let copy = tmp.join(format!("{}_{}", i, file_name(path)));
         std::fs::copy(path, &copy).unwrap();
         let copy = copy.to_string_lossy().into_owned();
-        let seed = fnv(rel.as_bytes());
+        let seed = fnv1a64(rel.as_bytes());
         if ext_lower(path) == ".gba" {
             soak(&label, gba_maker(&copy), RomFrames, seed, None, known_replay(rel));
         } else {

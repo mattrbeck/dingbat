@@ -33,10 +33,6 @@ fn check(cond: bool, msg: &str, detail: &str) {
 
 const ALL: u32 = 0xFFFF_FFFFu32;
 
-fn to_hex(b: u8) -> String {
-    format!("{:02X}", b)
-}
-
 // ---------------------------------------------------------------------------
 // Maths unit
 
@@ -307,8 +303,8 @@ fn backup_chips() {
         let r = spi(&mut b, &[0x9Fu8, 0, 0, 0], &[0x100u32]);
         check(
             s[1] == st && r[1..=3] == id[..] && b.data.len() as isize == size,
-            &format!("{}K: RDSR {}, RDID {}{}{}", size / KB, to_hex(st), to_hex(id[0]), to_hex(id[1]), to_hex(id[2])),
-            &format!("{} {}{}{}", to_hex(s[1]), to_hex(r[1]), to_hex(r[2]), to_hex(r[3])),
+            &format!("{}K: RDSR {:02X}, RDID {:02X}{:02X}{:02X}", size / KB, st, id[0], id[1], id[2]),
+            &format!("{:02X} {:02X}{:02X}{:02X}", s[1], r[1], r[2], r[3]),
         );
     }
     // an unformatted chip reads FFh, whatever the game asks first

@@ -73,31 +73,6 @@ impl Spu {
     }
 }
 
-pub fn wav_bytes(samples: &[f32]) -> Vec<u8> {
-    fn le(d: &mut Vec<u8>, x: u32, n: u32) {
-        for k in 0..n {
-            d.push(((x >> (8 * k)) & 0xFF) as u8);
-        }
-    }
-    let rate = SAMPLE_RATE as u32;
-    let mut result: Vec<u8> = b"RIFF".to_vec();
-    le(&mut result, (36 + samples.len() * 2) as u32, 4);
-    result.extend_from_slice(b"WAVEfmt ");
-    le(&mut result, 16, 4);
-    le(&mut result, 1, 2);
-    le(&mut result, 2, 2);
-    le(&mut result, rate, 4);
-    le(&mut result, rate * 4, 4);
-    le(&mut result, 4, 2);
-    le(&mut result, 16, 2);
-    result.extend_from_slice(b"data");
-    le(&mut result, (samples.len() * 2) as u32, 4);
-    for &f in samples {
-        le(&mut result, ((f.clamp(-1f32, 1f32) * 32767f32) as i16 as u16) as u32, 2);
-    }
-    result
-}
-
 // ---------------------------------------------------------------------------
 // Helpers
 

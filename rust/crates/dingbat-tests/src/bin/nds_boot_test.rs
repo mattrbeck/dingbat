@@ -303,11 +303,6 @@ fn fw24(fw: &[u8], o: isize) -> isize {
     fw16(fw, o) | ((fw[(o + 2) as usize] as isize) << 16)
 }
 
-/// An int as 16 upper-case hex digits.
-fn to_hex_int(v: isize) -> String {
-    format!("{:016X}", v)
-}
-
 fn main() {
     // key2_unit
     {
@@ -523,7 +518,7 @@ fn main() {
         );
         check(fw16(&fw, 0x20) * 8 == 0x3FE00, "user settings at 3FE00h", "");
         let n = fw16(&fw, 0x2C);
-        check(n == 0x138, "wifi config length 0138h", &to_hex_int(n));
+        check(n == 0x138, "wifi config length 0138h", &format!("{:016X}", n));
         check(
             crc16_0(&fw[0x2C..=(0x2C + n - 1) as usize]) == fw16(&fw, 0x2A) as u16,
             "wifi CRC16 (initial 0) over 2Ch..163h",
@@ -534,7 +529,7 @@ fn main() {
         check(
             (mask & 0x7FFE) == mask && (mask & 0x2082) == 0x2082,
             "channel mask: bits 1..14 only, Nintendo's 1, 7, 13 enabled",
-            &to_hex_int(mask),
+            &format!("{:016X}", mask),
         );
         check(fw[0x40] == 2 && fw[0x41] == 0x18 && fw[0x42] == 12, "type-2 RF, 12 24-bit entries", "");
         let mut idx: Vec<isize> = Vec::new();
@@ -591,7 +586,7 @@ fn main() {
             check(
                 (flags & 7) < 6 && (flags & 0x200) == 0 && (flags & 0xEC00) == 0xEC00,
                 &format!("user settings {}: a language, no settings-lost/prompt bits", c),
-                &to_hex_int(flags),
+                &format!("{:016X}", flags),
             );
             check(
                 (1..=10).contains(&fw16(&fw, b + 0x1A))
@@ -628,7 +623,7 @@ fn main() {
             let real = std::fs::read(Path::new(&dir).join("firmware.bin")).expect("firmware.bin");
             let fw = synth_firmware();
             let n = fw16(&real, 0x2C);
-            check(n == fw16(&fw, 0x2C), "same wifi config length", &to_hex_int(n));
+            check(n == fw16(&fw, 0x2C), "same wifi config length", &format!("{:016X}", n));
             check(
                 crc16_0(&real[0x2C..=(0x2C + n - 1) as usize]) == fw16(&real, 0x2A) as u16,
                 "the dump's wifi CRC uses initial value 0, as synthesized",

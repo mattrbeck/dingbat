@@ -88,9 +88,9 @@ pub fn state_roundtrip(rom_path: &str, bios_path: &str, warmup: isize) -> i32 {
     };
     let state_ok = read(&state_path1) == read(&state_path2);
     println!(
-        "ROUNDTRIP framebuffer: {} vs {}{}",
-        to_hex(h1 as u64, 8),
-        to_hex(h2 as u64, 8),
+        "ROUNDTRIP framebuffer: {:08X} vs {:08X}{}",
+        h1 as u32,
+        h2 as u32,
         if fb_ok { " MATCH" } else { " MISMATCH" }
     );
     println!("ROUNDTRIP full state:  {}", if state_ok { "MATCH" } else { "MISMATCH" });
@@ -129,23 +129,13 @@ pub fn check_linktest_unit(g: &Gba, unit: isize, prefix: &str) -> isize {
     let expected_role = if unit == 0 { 0x08u16 } else { 0x1Cu16 };
     check(
         role == expected_role,
-        format!(
-            "{who} SIOCNT role bits: got 0x{}, expected 0x{}",
-            to_hex(role as u64, 2),
-            to_hex(expected_role as u64, 2)
-        ),
+        format!("{who} SIOCNT role bits: got 0x{:02X}, expected 0x{:02X}", role as u8, expected_role as u8),
     );
     for k in 0..LINKTEST_ROUNDS {
         let slot0 = ew16(g, k * 2);
         let slot1 = ew16(g, 0x400 + k * 2);
-        check(
-            slot0 == (0xA000u16 | k as u16),
-            format!("{who} round {k} SIOMULTI0: got 0x{}", to_hex(slot0 as u64, 4)),
-        );
-        check(
-            slot1 == (0xB000u16 | k as u16),
-            format!("{who} round {k} SIOMULTI1: got 0x{}", to_hex(slot1 as u64, 4)),
-        );
+        check(slot0 == (0xA000u16 | k as u16), format!("{who} round {k} SIOMULTI0: got 0x{:04X}", slot0 as u16));
+        check(slot1 == (0xB000u16 | k as u16), format!("{who} round {k} SIOMULTI1: got 0x{:04X}", slot1 as u16));
     }
     let irqs = ew16(g, 0x808);
     check(irqs == LINKTEST_ROUNDS as u16, format!("{who} serial IRQ count: got {irqs}, expected {LINKTEST_ROUNDS}"));
@@ -178,11 +168,7 @@ pub fn check_normlink_unit(g: &Gba, unit: isize, prefix: &str) -> isize {
         let expected = (if unit == 0 { 0xD0u16 } else { 0xC0u16 }) | k as u16;
         check(
             got == expected,
-            format!(
-                "{who} round {k} received byte: got 0x{}, expected 0x{}",
-                to_hex(got as u64, 4),
-                to_hex(expected as u64, 4)
-            ),
+            format!("{who} round {k} received byte: got 0x{:04X}, expected 0x{:04X}", got as u16, expected as u16),
         );
     }
     let irqs = ew16(g, 0x808);
@@ -211,11 +197,7 @@ pub fn check_norm32link_unit(g: &Gba, unit: isize, prefix: &str) -> isize {
         let expected = (if unit == 0 { 0x5A5A0000u32 } else { 0xA5A50000u32 }) | k as u32;
         check(
             got == expected,
-            format!(
-                "{who} round {k} received word: got 0x{}, expected 0x{}",
-                to_hex(got as u64, 8),
-                to_hex(expected as u64, 8)
-            ),
+            format!("{who} round {k} received word: got 0x{:08X}, expected 0x{:08X}", got as u32, expected as u32),
         );
     }
     let irqs = ew16(g, 0x808);
@@ -344,7 +326,7 @@ pub struct FuzzArmFail {
 }
 
 pub fn fa_hex(v: u32) -> String {
-    to_hex(v as u64, 8)
+    format!("{:08X}", v as u32)
 }
 
 pub fn fa_word(b: &[u8], off: usize) -> u32 {

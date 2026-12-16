@@ -18,8 +18,6 @@ macro_rules! tout {
 
 #[path = "../../support/gb_timed_input.rs"]
 mod gb_timed_input;
-#[path = "../../support/png_reader.rs"]
-mod png_reader;
 
 mod gb_modes;
 mod gba_modes;
@@ -27,6 +25,11 @@ mod link_modes;
 mod link_net_modes;
 
 use std::io::Write;
+
+use dingbat_util::hash::fb_hash;
+use dingbat_util::image;
+use dingbat_util::num::{int_arg, parse_hex_int, parse_int};
+use dingbat_util::opts::{Arg, Opts};
 
 use dingbat_core::common::input::Input;
 use dingbat_core::common::test_output::TestOutput;
@@ -101,19 +104,6 @@ pub fn stderr_line(b: &[u8]) {
     let _ = o.write_all(b"\n");
 }
 
-/// The low `len` hex digits, upper case.
-pub fn to_hex(v: u64, len: usize) -> String {
-    let mut s = String::with_capacity(len);
-    let mut n = v;
-    let mut digits = vec![b'0'; len];
-    for j in (0..len).rev() {
-        digits[j] = b"0123456789ABCDEF"[(n & 0xF) as usize];
-        n >>= 4;
-    }
-    s.push_str(std::str::from_utf8(&digits).unwrap());
-    s
-}
-
 /// ASCII whitespace: space, tab, VT, CR, LF, FF.
 fn is_ws(c: u8) -> bool {
     matches!(c, b' ' | b'\t' | 0x0B | b'\r' | b'\n' | 0x0C)
@@ -151,92 +141,6 @@ pub fn bytes_contains(h: &[u8], n: &[u8]) -> bool {
         return true;
     }
     h.windows(n.len()).any(|w| w == n)
-}
-
-/// A decimal integer: sign, digits, `_` after a digit, the whole string.
-pub fn parse_i64(s: &str) -> Result<i64, String> {
-    let b = s.as_bytes();
-    let mut sign: i64 = -1;
-    let mut i = 0;
-    let mut v: i64 = 0;
-    if i < b.len() {
-        if b[i] == b'+' {
-            i += 1;
-        } else if b[i] == b'-' {
-            i += 1;
-            sign = 1;
-        }
-    }
-    let mut l = 0;
-    if i < b.len() && b[i].is_ascii_digit() {
-        while i < b.len() && b[i].is_ascii_digit() {
-            let c = (b[i] - b'0') as i64;
-            if v >= (i64::MIN + c) / 10 {
-                v = v * 10 - c;
-            } else {
-                return Err("Parsed integer outside of valid range".to_string());
-            }
-            i += 1;
-            while i < b.len() && b[i] == b'_' {
-                i += 1;
-            }
-        }
-        if sign == -1 && v == i64::MIN {
-            return Err("Parsed integer outside of valid range".to_string());
-        }
-        v *= sign;
-        l = i;
-    }
-    if l != b.len() || l == 0 {
-        return Err(format!("invalid integer: {s}"));
-    }
-    Ok(v)
-}
-
-/// `parse_i64` as an isize.
-pub fn parse_int(s: &str) -> Result<isize, String> {
-    parse_i64(s).map(|v| v as isize)
-}
-
-/// A hex integer: optional `0x`/`#`, hex digits and `_`, the whole string.
-pub fn parse_hex_int(s: &str) -> Result<isize, String> {
-    let b = s.as_bytes();
-    let mut i = 0;
-    let mut output: isize = 0;
-    let mut found = false;
-    if i + 1 < b.len() && b[i] == b'0' && (b[i + 1] == b'x' || b[i + 1] == b'X') {
-        i += 2;
-    } else if i < b.len() && b[i] == b'#' {
-        i += 1;
-    }
-    while i < b.len() {
-        let d = match b[i] {
-            b'_' => {
-                i += 1;
-                continue;
-            }
-            b'0'..=b'9' => b[i] - b'0',
-            b'a'..=b'f' => b[i] - b'a' + 10,
-            b'A'..=b'F' => b[i] - b'A' + 10,
-            _ => break,
-        };
-        output = (output << 4) | d as isize;
-        found = true;
-        i += 1;
-    }
-    let l = if found { i } else { 0 };
-    if l != b.len() || l == 0 {
-        return Err(format!("invalid hex integer: {s}"));
-    }
-    Ok(output)
-}
-
-/// `parse_int`, or die with its error.
-pub fn parse_int_or_die(s: &str) -> isize {
-    match parse_int(s) {
-        Ok(v) => v,
-        Err(e) => die(&format!("{e} [ValueError]")),
-    }
 }
 
 /// The variable, "" when unset.
@@ -307,183 +211,6 @@ pub fn ok_or_die<T>(r: std::io::Result<T>) -> T {
     }
 }
 
-// ==================== Command-line parser ====================
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum CmdLineKind {
-    cmdEnd,
-    cmdArgument,
-    cmdLongOption,
-    cmdShortOption,
-}
-use CmdLineKind::*;
-
-/// The command line: arguments, `--long` and bundled `-s` options, a value
-/// after `=` or `:` in the same argument (never the next argument).
-struct OptParser {
-    pos: usize,
-    in_short_state: bool,
-    cmds: Vec<String>,
-    idx: usize,
-    kind: CmdLineKind,
-    key: String,
-    val: String,
-}
-
-fn is_delim(c: u8) -> bool {
-    c == b'\t' || c == b' '
-}
-
-fn is_sep(c: u8) -> bool {
-    c == b'=' || c == b':'
-}
-
-fn parse_word(s: &[u8], i: usize, w: &mut Vec<u8>, long: bool) -> usize {
-    let mut result = i;
-    if result < s.len() && s[result] == b'"' {
-        result += 1;
-        while result < s.len() {
-            if s[result] == b'"' {
-                result += 1;
-                break;
-            }
-            w.push(s[result]);
-            result += 1;
-        }
-    } else {
-        while result < s.len() && !(is_delim(s[result]) || (long && is_sep(s[result]))) {
-            w.push(s[result]);
-            result += 1;
-        }
-    }
-    result
-}
-
-impl OptParser {
-    fn new(cmds: Vec<String>) -> OptParser {
-        OptParser { pos: 0, in_short_state: false, cmds, idx: 0, kind: cmdEnd, key: String::new(), val: String::new() }
-    }
-
-    fn advance(&mut self, n: usize) {
-        self.pos = 0;
-        self.idx += n;
-    }
-
-    fn handle_short_option(&mut self, cmd: &[u8]) {
-        let mut i = self.pos;
-        self.kind = cmdShortOption;
-        let mut key = Vec::new();
-        if i < cmd.len() {
-            key.push(cmd[i]);
-            i += 1;
-        }
-        self.key = String::from_utf8_lossy(&key).into_owned();
-        self.in_short_state = true;
-        while i < cmd.len() && is_delim(cmd[i]) {
-            i += 1;
-            self.in_short_state = false;
-        }
-        if i < cmd.len() && is_sep(cmd[i]) {
-            i += 1;
-            while i < cmd.len() && is_delim(cmd[i]) {
-                i += 1;
-            }
-            self.val = String::from_utf8_lossy(&cmd[i..]).into_owned();
-            self.in_short_state = false;
-            self.advance(1);
-            return;
-        }
-        self.pos = i;
-        if i >= cmd.len() {
-            self.in_short_state = false;
-            self.advance(1);
-        }
-    }
-
-    fn next(&mut self) {
-        if self.idx >= self.cmds.len() {
-            self.kind = cmdEnd;
-            return;
-        }
-        let mut i = self.pos;
-        {
-            let cmd = self.cmds[self.idx].as_bytes();
-            while i < cmd.len() && is_delim(cmd[i]) {
-                i += 1;
-            }
-        }
-        self.pos = i;
-        self.key.clear();
-        self.val.clear();
-        if self.in_short_state {
-            self.in_short_state = false;
-            if i < self.cmds[self.idx].len() {
-                let cmd = self.cmds[self.idx].clone().into_bytes();
-                self.handle_short_option(&cmd);
-                return;
-            } else {
-                self.advance(1);
-                if self.idx >= self.cmds.len() {
-                    self.kind = cmdEnd;
-                    return;
-                }
-            }
-        }
-        let cmd = self.cmds[self.idx].clone().into_bytes();
-        if i < cmd.len() && cmd[i] == b'-' {
-            i += 1;
-            if i < cmd.len() && cmd[i] == b'-' {
-                self.kind = cmdLongOption;
-                i += 1;
-                let mut key = Vec::new();
-                i = parse_word(&cmd, i, &mut key, true);
-                self.key = String::from_utf8_lossy(&key).into_owned();
-                while i < cmd.len() && is_delim(cmd[i]) {
-                    i += 1;
-                }
-                if i < cmd.len() && is_sep(cmd[i]) {
-                    i += 1;
-                    while i < cmd.len() && is_delim(cmd[i]) {
-                        i += 1;
-                    }
-                    if i >= cmd.len() && self.idx + 1 < self.cmds.len() {
-                        self.val = self.cmds[self.idx + 1].clone();
-                        self.advance(2);
-                    } else {
-                        self.val = String::from_utf8_lossy(&cmd[i..]).into_owned();
-                        self.advance(1);
-                    }
-                } else if i < cmd.len() {
-                    // Leave remainder of the current token to be parsed as an argument.
-                    while i < cmd.len() && is_delim(cmd[i]) {
-                        i += 1;
-                    }
-                    self.cmds[self.idx] = String::from_utf8_lossy(&cmd[i..]).into_owned();
-                } else {
-                    self.advance(1);
-                }
-            } else {
-                self.pos = i;
-                self.handle_short_option(&cmd);
-            }
-        } else {
-            self.kind = cmdArgument;
-            self.key = self.cmds[self.idx].clone();
-            self.advance(1);
-        }
-    }
-
-    /// The harness's `var v = p.val; if v.len == 0: p.next(); v = p.key`.
-    fn value(&mut self) -> String {
-        let mut v = self.val.clone();
-        if v.len() == 0 {
-            self.next();
-            v = self.key.clone();
-        }
-        v
-    }
-}
-
 // ==================== shared helpers ====================
 
 // BGR555 -> 8-bit greyscale, mapping DMG_COLORS to the mealybug expected values.
@@ -502,43 +229,11 @@ pub fn bgr555_to_grey(c: u16) -> u8 {
     }
 }
 
-// BGR555 -> RGB using CGB-acid2 convention: (c << 3) | (c >> 2)
-pub fn bgr555_to_rgb(c: u16) -> [u8; 3] {
-    let r5 = (c & 0x1F) as isize;
-    let g5 = ((c >> 5) & 0x1F) as isize;
-    let b5 = ((c >> 10) & 0x1F) as isize;
-    [((r5 << 3) | (r5 >> 2)) as u8, ((g5 << 3) | (g5 >> 2)) as u8, ((b5 << 3) | (b5 >> 2)) as u8]
-}
-
 pub fn write_ppm(path: &str, buf: &[u16], w: isize, h: isize, color: bool) {
-    let mut f: Vec<u8> = Vec::with_capacity(buf.len() * 3 + 32);
-    f.extend_from_slice(format!("P6\n{w} {h}\n255\n").as_bytes());
-    for &pixel in buf {
-        if color {
-            let rgb = bgr555_to_rgb(pixel);
-            f.push(rgb[0]);
-            f.push(rgb[1]);
-            f.push(rgb[2]);
-        } else {
-            let grey = bgr555_to_grey(pixel);
-            f.push(grey);
-            f.push(grey);
-            f.push(grey);
-        }
-    }
-    if let Err(e) = std::fs::write(path, &f) {
+    let rgb = |c| if color { image::bgr555_rgb(c) } else { [bgr555_to_grey(c); 3] };
+    if let Err(e) = std::fs::write(path, image::ppm(w as usize, h as usize, buf, rgb)) {
         die(&format!("cannot open: {path} ({e}) [IOError]"));
     }
-}
-
-/// FNV-1a over the framebuffer bytes
-pub fn fb_hash(fb: &[u16]) -> u32 {
-    let mut result = 0x811C9DC5u32;
-    for &v in fb {
-        result = (result ^ (v & 0xFF) as u32) * 0x01000193u32;
-        result = (result ^ (v >> 8) as u32) * 0x01000193u32;
-    }
-    result
 }
 
 /// `new_gba(actual_bios, rom, run_bios = false, use_hle = is_hle)` with a
@@ -598,25 +293,22 @@ fn main() {
     let mut serial_fail = String::new(); // serial mode: the ROM's own failure text, ends the run early
     let mut timed_inputs: Vec<TimedInput> = Vec::new(); // --input: exact-time key changes (gb_timed_input.rs)
 
-    let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
-    let mut p = OptParser::new(args);
+    let mut p = Opts::from_env();
     let mut positional = 0;
-    loop {
-        p.next();
-        match p.kind {
-            cmdEnd => break,
-            cmdArgument => {
+    while let Some(arg) = p.next() {
+        match arg {
+            Arg::Word(w) => {
                 if positional == 0 {
-                    rom_path = p.key.clone();
+                    rom_path = w;
                     positional += 1;
                 } else if positional == 1 {
-                    rom_path2 = p.key.clone();
+                    rom_path2 = w;
                     positional += 1;
                 }
             }
-            cmdLongOption | cmdShortOption => match p.key.as_str() {
+            Arg::Opt(key, val) => match key.as_str() {
                 "mode" => {
-                    let v = p.value();
+                    let v = p.value(val);
                     match v.to_ascii_lowercase().as_str() {
                         "serial" => mode = tmSerial,
                         "sram" => mode = tmSram,
@@ -652,15 +344,15 @@ fn main() {
                     }
                 }
                 "timeout" => {
-                    let v = p.value();
-                    timeout_frames = parse_int_or_die(&v);
+                    let v = p.value(val);
+                    timeout_frames = int_arg(&v);
                 }
                 "frames" => {
-                    let v = p.value();
-                    warmup_frames = parse_int_or_die(&v);
+                    let v = p.value(val);
+                    warmup_frames = int_arg(&v);
                 }
                 "screenshot" => {
-                    let v = p.value();
+                    let v = p.value(val);
                     screenshot_path = v;
                 }
                 "color" => color_mode = true,
@@ -673,13 +365,13 @@ fn main() {
                 "ed-breakpoint" => ed_breakpoint = true,
                 "bb-breakpoint" => bb_breakpoint = true,
                 "model" => {
-                    let v = p.value();
+                    let v = p.value(val);
                     model_override = v.to_ascii_lowercase();
                 }
                 "cgb-rev" => {
                     // Sugar over --model for the CGB axis: --cgb-rev=D is --model=cgbd.
                     // Same variable, so the two cannot disagree.
-                    let mut v = p.value();
+                    let mut v = p.value(val);
                     v = v.to_ascii_lowercase();
                     let vb = v.as_bytes();
                     if vb.len() == 1 && (vb[0] == b'0' || (b'a'..=b'e').contains(&vb[0])) {
@@ -689,11 +381,11 @@ fn main() {
                     }
                 }
                 "bios" => {
-                    let v = p.value();
+                    let v = p.value(val);
                     bios_path = v;
                 }
                 "sio" => {
-                    let v = p.value();
+                    let v = p.value(val);
                     match v.to_ascii_lowercase().as_str() {
                         "null" => sio_driver = "null".to_string(),
                         "loopback" => sio_driver = "loopback".to_string(),
@@ -704,19 +396,19 @@ fn main() {
                     }
                 }
                 "listen" => {
-                    let v = p.value();
-                    listen_port = parse_int_or_die(&v);
+                    let v = p.value(val);
+                    listen_port = int_arg(&v);
                 }
                 "connect" => {
-                    let v = p.value();
+                    let v = p.value(val);
                     connect_to = v;
                 }
                 "netlink-delay-ms" => {
-                    let v = p.value();
-                    netlink_delay = parse_int_or_die(&v);
+                    let v = p.value(val);
+                    netlink_delay = int_arg(&v);
                 }
                 "link-contract" => {
-                    let v = p.value();
+                    let v = p.value(val);
                     match v.to_ascii_lowercase().as_str() {
                         "multi" => link_contract = lcMulti,
                         "normal" => link_contract = lcNormal,
@@ -728,35 +420,35 @@ fn main() {
                     }
                 }
                 "attach-after" => {
-                    let v = p.value();
-                    attach_after = parse_int_or_die(&v);
+                    let v = p.value(val);
+                    attach_after = int_arg(&v);
                 }
                 "max-fails" => {
                     // fuzzarm: cap on reported failures; each costs two frames of
                     // button-ack.
-                    let v = p.value();
-                    max_fails = parse_int_or_die(&v);
+                    let v = p.value(val);
+                    max_fails = int_arg(&v);
                 }
                 "list" => {
-                    let v = p.value();
+                    let v = p.value(val);
                     list_path = v;
                 }
                 "out" => {
-                    let v = p.value();
+                    let v = p.value(val);
                     out_path = v;
                 }
                 "gambatte-frames" => {
-                    let v = p.value();
-                    gambatte_frames = parse_int_or_die(&v);
+                    let v = p.value(val);
+                    gambatte_frames = int_arg(&v);
                 }
                 "press" => {
                     // --press=F:BTN[+BTN],... holds the buttons from frame F for 6 frames
                     // (a ROM's menu or "press every key" prompt; the bundle's rtc3test and
                     // tellinglys howtos). Buttons: a b select start up down left right.
-                    let v = p.value();
+                    let v = p.value(val);
                     for item in v.split(',') {
                         let parts: Vec<&str> = item.split(':').collect();
-                        let f = parse_int_or_die(parts[0]);
+                        let f = int_arg(parts[0]);
                         // A missing `:BTN` part exits 1.
                         let Some(btns) = parts.get(1) else { die("index 1 not in 0 .. 0 [IndexDefect]") };
                         for b in btns.split('+') {
@@ -780,22 +472,22 @@ fn main() {
                     }
                 }
                 "mbc30-screen" => {
-                    let v = p.value();
+                    let v = p.value(val);
                     mbc30_screen = v.to_ascii_lowercase();
                 }
                 "serial-pass" => {
-                    let v = p.value();
+                    let v = p.value(val);
                     serial_pass = v;
                 }
                 "serial-fail" => {
-                    let v = p.value();
+                    let v = p.value(val);
                     serial_fail = v;
                 }
                 "input" => {
                     // --input=WHEN:KEY[+KEY]:press|release,... places each key change at
                     // an exact machine time (support/gb_timed_input.rs; README "Timed
                     // joypad input"). GB only; --press stays the between-frames form.
-                    let v = p.value();
+                    let v = p.value(val);
                     match parse_timed_inputs(&v) {
                         Ok(evs) => timed_inputs.extend(evs),
                         Err(e) => {
@@ -805,8 +497,8 @@ fn main() {
                     }
                 }
                 "dump-tiles" => {
-                    let v = p.value();
-                    dump_tiles = parse_int_or_die(&v);
+                    let v = p.value(val);
+                    dump_tiles = int_arg(&v);
                 }
                 _ => {}
             },
@@ -1178,10 +870,8 @@ fn main() {
             let expected = emu.memory.hram[1]; // $FF81
             let verdict = emu.memory.hram[2]; // $FF82
             println!(
-                "MICROTEST actual=0x{} expected=0x{} verdict=0x{}",
-                to_hex(actual as u64, 2),
-                to_hex(expected as u64, 2),
-                to_hex(verdict as u64, 2)
+                "MICROTEST actual=0x{:02X} expected=0x{:02X} verdict=0x{:02X}",
+                actual as u8, expected as u8, verdict as u8
             );
             if verdict == 0x01u8 {
                 println!("MICROTEST: PASS");

@@ -13,6 +13,8 @@
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
 use dingbat_core::gb::*;
+use dingbat_util::hash::fb_hash;
+use dingbat_util::image;
 use std::io::Write;
 use std::path::Path;
 
@@ -58,20 +60,8 @@ fn loadScript(path: &str) -> Result<Vec<(isize, u32)>, String> {
     Ok(result)
 }
 
-fn bgr555_to_rgb(c: u16) -> [u8; 3] {
-    let r5 = (c & 0x1F) as isize;
-    let g5 = ((c >> 5) & 0x1F) as isize;
-    let b5 = ((c >> 10) & 0x1F) as isize;
-    [((r5 << 3) | (r5 >> 2)) as u8, ((g5 << 3) | (g5 >> 2)) as u8, ((b5 << 3) | (b5 >> 2)) as u8]
-}
-
 fn write_ppm(path: &Path, buf: &[u16]) {
-    let mut f = std::io::BufWriter::new(std::fs::File::create(path).expect("open"));
-    f.write_all(format!("P6\n{} {}\n255\n", GB_WIDTH, GB_HEIGHT).as_bytes()).unwrap();
-    for &pixel in buf {
-        let rgb = bgr555_to_rgb(pixel);
-        f.write_all(&rgb).unwrap();
-    }
+    std::fs::write(path, image::ppm(GB_WIDTH as usize, GB_HEIGHT as usize, buf, image::bgr555_rgb)).expect("open");
 }
 
 #[derive(Clone, Default)]
@@ -103,15 +93,6 @@ fn apply(link: &mut GbLink, d: &mut [Driver], f: isize) {
 fn make_gb(rom: &str) -> Box<Gb> {
     let mut result = new_gb("", rom, true, false, false, false).expect("new_gb");
     result.post_init();
-    result
-}
-
-fn fb_hash(fb: &[u16]) -> u32 {
-    let mut result = 0x811C9DC5u32;
-    for &v in fb {
-        result = (result ^ ((v & 0xFF) as u32)) * 0x01000193u32;
-        result = (result ^ ((v >> 8) as u32)) * 0x01000193u32;
-    }
     result
 }
 

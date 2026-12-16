@@ -1,10 +1,10 @@
-//! ndsrun's helpers, shared by dingbat-tools/src/bin/ndsrun.rs (the program)
-//! and nds_2d_test: the PNG writer, the screens, the --press and --mic
+//! ndsrun's helpers, shared by dingbat-tools' ndsrun and ndsair and by
+//! nds_2d_test: the PNG writer, the screens, the --press and --mic
 //! parsers, the text-BG readers.
 
-use dingbat_core::common::zippy;
 use dingbat_core::nds::*;
-use std::cell::RefCell;
+use dingbat_util::image;
+use dingbat_util::num::int_arg;
 
 /// Always 0: macOS proc_pid_rusage needs an FFI call (unsafe, not allowed in
 /// this crate), so the "host instructions" line is not printed.
@@ -12,70 +12,9 @@ pub fn host_instructions() -> u64 {
     0
 }
 
-thread_local! {
-    static CRC_TABLE: RefCell<[u32; 256]> = const { RefCell::new([0u32; 256]) };
-}
-
-pub fn crc32(data: &[u8]) -> u32 {
-    CRC_TABLE.with(|t| {
-        let mut table = t.borrow_mut();
-        if table[1] == 0 {
-            for i in 0u32..=255 {
-                let mut c = i;
-                for _ in 0..=7 {
-                    c = if (c & 1) != 0 { 0xEDB88320u32 ^ (c >> 1) } else { c >> 1 };
-                }
-                table[i as usize] = c;
-            }
-        }
-        let mut result = 0xFFFFFFFFu32;
-        for &b in data {
-            result = table[((result ^ b as u32) & 0xFF) as usize] ^ (result >> 8);
-        }
-        !result
-    })
-}
-
-pub fn be32(s: &mut Vec<u8>, v: u32) {
-    s.push((v >> 24) as u8);
-    s.push((v >> 16) as u8);
-    s.push((v >> 8) as u8);
-    s.push(v as u8);
-}
-
-pub fn chunk(png: &mut Vec<u8>, kind: &str, data: &[u8]) {
-    be32(png, data.len() as u32);
-    let mut body: Vec<u8> = Vec::new();
-    for c in kind.bytes() {
-        body.push(c);
-    }
-    body.extend_from_slice(data);
-    png.extend_from_slice(&body);
-    be32(png, crc32(&body));
-}
-
+/// `dingbat_util::image::write_png`; a failed write panics.
 pub fn write_png(path: &str, w: isize, h: isize, rgba: &[u32]) {
-    let mut raw: Vec<u8> = Vec::new();
-    for y in 0..h {
-        raw.push(0);
-        for x in 0..w {
-            let p = rgba[(y * w + x) as usize];
-            raw.push(p as u8);
-            raw.push((p >> 8) as u8);
-            raw.push((p >> 16) as u8);
-        }
-    }
-    let mut png = vec![0x89u8, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
-    let mut ihdr: Vec<u8> = Vec::new();
-    be32(&mut ihdr, w as u32);
-    be32(&mut ihdr, h as u32);
-    ihdr.extend_from_slice(&[8u8, 2, 0, 0, 0]); // 8-bit RGB
-    chunk(&mut png, "IHDR", &ihdr);
-    let z = zippy::compress(&raw, zippy::DEFAULT_COMPRESSION, zippy::dfZlib).expect("zippy");
-    chunk(&mut png, "IDAT", &z);
-    chunk(&mut png, "IEND", &[]);
-    // A failed write panics.
-    std::fs::write(path, &png).unwrap_or_else(|e| panic!("{}: {}", path, e));
+    image::write_png(path, w as usize, h as usize, rgba).unwrap_or_else(|e| panic!("{}: {}", path, e));
 }
 
 /// Both HD screens (n.gpu.hd x the size), top above bottom.
@@ -105,34 +44,6 @@ pub fn quit_msg(msg: &str) -> ! {
     std::process::exit(1)
 }
 
-/// An optional `+`, digits, underscores skipped; an invalid number quits.
-pub fn parse_int(s: &str) -> isize {
-    let t = s.strip_prefix('+').unwrap_or(s);
-    t.replace('_', "").parse::<isize>().unwrap_or_else(|_| quit_msg(&format!("invalid integer: {}", s)))
-}
-
-/// An optional 0x/# prefix, underscores skipped; an invalid number quits.
-pub fn parse_hex_int(s: &str) -> isize {
-    let mut t = s;
-    if let Some(r) = t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")).or_else(|| t.strip_prefix('#')) {
-        t = r;
-    }
-    let mut result: isize = 0;
-    let mut any = false;
-    for c in t.chars() {
-        if c == '_' {
-            continue;
-        }
-        let d = c.to_digit(16).unwrap_or_else(|| quit_msg(&format!("invalid hex integer: {}", s)));
-        result = (result << 4) | d as isize;
-        any = true;
-    }
-    if !any {
-        quit_msg(&format!("invalid hex integer: {}", s));
-    }
-    result
-}
-
 #[derive(Clone, Default)]
 pub struct Press {
     pub button: NdsButton,
@@ -158,19 +69,19 @@ pub fn parse_presses(spec: &str) -> Vec<Press> {
         let mut p = Press::default();
         if at[1].contains('+') {
             let fd: Vec<&str> = at[1].split('+').collect();
-            p.first = parse_int(fd[0]);
-            p.last = p.first + parse_int(fd[1]);
+            p.first = int_arg(fd[0]);
+            p.last = p.first + int_arg(fd[1]);
         } else {
             let fl: Vec<&str> = at[1].split('-').collect();
-            p.first = parse_int(fl[0]);
-            p.last = if fl.len() > 1 { parse_int(fl[1]) } else { p.first + 2 };
+            p.first = int_arg(fl[0]);
+            p.last = if fl.len() > 1 { int_arg(fl[1]) } else { p.first + 2 };
         }
         let what = at[0].to_ascii_uppercase();
         if what.starts_with("TOUCH:") {
             let xy: Vec<&str> = what.split(':').collect();
             p.touch = true;
-            p.x = parse_int(xy[1]);
-            p.y = parse_int(xy[2]);
+            p.x = int_arg(xy[1]);
+            p.y = int_arg(xy[2]);
         } else if what == "LID" {
             p.lid = true;
         } else {

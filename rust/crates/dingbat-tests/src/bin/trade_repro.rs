@@ -31,6 +31,9 @@ use dingbat_core::common::input::Input::*;
 use dingbat_core::common::input::*;
 use dingbat_core::common::linkproto::crc32;
 use dingbat_core::gba::*;
+use dingbat_util::num::int_arg;
+use dingbat_util::opts::{Arg, Opts};
+use dingbat_util::unhandled;
 use std::io::Write;
 
 // ---------------------------------------------------------------- nav script --
@@ -70,19 +73,6 @@ fn parseButtons(toks: &[&str]) -> InputSet {
     result
 }
 
-/// The message, then exit 1.
-fn unhandled(msg: &str, kind: &str) -> ! {
-    eprintln!("Error: unhandled exception: {} [{}]", msg, kind);
-    std::process::exit(1);
-}
-
-fn parseInt(s: &str) -> isize {
-    match s.trim_start_matches('+').parse::<isize>() {
-        Ok(v) if !s.is_empty() => v,
-        _ => unhandled(&format!("invalid integer: {}", s), "ValueError"),
-    }
-}
-
 // Nav line: "<frame> <core> <tok...>" sets that core's HELD buttons from <frame>
 // onward (persists until the next line for that core). E.g. "120 0 A START".
 fn loadScript(path: &str) -> Result<Vec<Cmd>, String> {
@@ -100,7 +90,7 @@ fn loadScript(path: &str) -> Result<Vec<Cmd>, String> {
         if parts.len() < 3 {
             continue;
         }
-        result.push(Cmd { frame: parseInt(parts[0]), core: parseInt(parts[1]), held: parseButtons(&parts[2..]) });
+        result.push(Cmd { frame: int_arg(parts[0]), core: int_arg(parts[1]), held: parseButtons(&parts[2..]) });
     }
     Ok(result)
 }
@@ -554,26 +544,23 @@ fn main() {
     let mut shotEvery: isize = 300;
     let mut shots = true;
     let mut resyncAt: isize = -1;
-    for a in std::env::args().skip(1) {
-        if let Some(v) = a.strip_prefix("--path=") {
-            pathSel = v.to_string();
-        } else if let Some(v) = a.strip_prefix("--state0=") {
-            state0 = v.to_string();
-        } else if let Some(v) = a.strip_prefix("--state1=") {
-            state1 = v.to_string();
-        } else if let Some(v) = a.strip_prefix("--delay=") {
-            delay = parseInt(v);
-        } else if let Some(v) = a.strip_prefix("--shots=") {
-            shotEvery = parseInt(v);
-        } else if a == "--no-shots" {
-            shots = false;
-        } else if let Some(v) = a.strip_prefix("--resync-at=") {
-            resyncAt = parseInt(v);
-        } else if a.starts_with("--") {
-            println!("unknown flag: {}", a);
-            std::process::exit(1);
-        } else {
-            pos.push(a);
+    let mut p = Opts::from_env();
+    while let Some(a) = p.next() {
+        match a {
+            Arg::Opt(key, val) => match key.as_str() {
+                "path" => pathSel = val,
+                "state0" => state0 = val,
+                "state1" => state1 = val,
+                "delay" => delay = int_arg(&val),
+                "shots" => shotEvery = int_arg(&val),
+                "no-shots" => shots = false,
+                "resync-at" => resyncAt = int_arg(&val),
+                _ => {
+                    println!("unknown flag: --{}", key);
+                    std::process::exit(1);
+                }
+            },
+            Arg::Word(w) => pos.push(w),
         }
     }
 
@@ -589,7 +576,7 @@ fn main() {
         rom1: pos[1].clone(),
         state0,
         state1,
-        frames: parseInt(&pos[3]),
+        frames: int_arg(&pos[3]),
         shotdir: pos[4].clone(),
         shotEvery,
         shots,

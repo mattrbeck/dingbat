@@ -586,45 +586,6 @@ pub fn teardown(lc: &mut LinkCable, gba: &mut Option<Box<Gba>>, nl: &mut Option<
     lc.status = if why.len() > 0 { format!("Link ended: {}", why) } else { String::new() };
 }
 
-/// An optional sign, digits ('_' allowed after a digit), nothing else; None
-/// otherwise (also on overflow).
-pub fn parse_int(s: &str) -> Option<i64> {
-    let s = s.as_bytes();
-    let mut sign: i64 = -1;
-    let mut i = 0;
-    if i < s.len() {
-        if s[i] == b'+' {
-            i += 1;
-        } else if s[i] == b'-' {
-            i += 1;
-            sign = 1;
-        }
-    }
-    if !(i < s.len() && s[i].is_ascii_digit()) {
-        return None;
-    }
-    let mut b: i64 = 0;
-    while i < s.len() && s[i].is_ascii_digit() {
-        let c = (s[i] - b'0') as i64;
-        if b >= (i64::MIN + c) / 10 {
-            b = b * 10 - c;
-        } else {
-            return None;
-        }
-        i += 1;
-        while i < s.len() && s[i] == b'_' {
-            i += 1;
-        }
-    }
-    if sign == -1 && b == i64::MIN {
-        return None;
-    }
-    if i != s.len() {
-        return None;
-    }
-    Some(b * sign)
-}
-
 /// `--connect HOST:PORT`. ok = false for a missing colon or a port that is
 /// not a number in 1..65535.
 pub fn parse_host_port(s: &str) -> (String, isize, bool) {
@@ -633,7 +594,7 @@ pub fn parse_host_port(s: &str) -> (String, isize, bool) {
         Some(c) => c,
         None => return result,
     };
-    if let Some(port) = parse_int(&s[colon + 1..]) {
+    if let Ok(port) = dingbat_util::num::parse_int(&s[colon + 1..]) {
         if port >= 1 && port <= 65535 {
             result = (s[..colon].to_string(), port as isize, true);
         }

@@ -7,35 +7,10 @@
 
 use dingbat_core::gb::*;
 use dingbat_tools::cli::*;
-
-/// Shared four-shade DMG ramp (see the C runners).
-const GREY4: [u8; 4] = [0xFF, 0xAD, 0x52, 0x00];
+use dingbat_util::image;
 
 fn write_ppm(path: &str, buf: &[u16], dmg: bool) {
-    let mut f: Vec<u8> = Vec::new();
-    f.extend_from_slice(b"P6\n160 144\n255\n");
-    for &pixel in buf {
-        if dmg {
-            // An unknown value falls through to the generic path so it shows
-            // up as a difference rather than being silently quantised away.
-            let mut shade: isize = -1;
-            for (i, &c) in DMG_COLORS.iter().enumerate() {
-                if c == pixel {
-                    shade = i as isize;
-                    break;
-                }
-            }
-            if shade >= 0 {
-                let v = GREY4[shade as usize];
-                f.push(v);
-                f.push(v);
-                f.push(v);
-                continue;
-            }
-        }
-        bgr555_rgb(pixel, &mut f);
-    }
-    write_file(path, &f);
+    write_file(path, &image::ppm(160, 144, buf, if dmg { dmg_grey_rgb } else { image::bgr555_rgb }));
 }
 
 /// Companion to the SameBoy runner's GBFUZZ_DUMP: the PPU-visible memory
@@ -68,7 +43,7 @@ fn main() {
     let mut shots: Vec<isize> = Vec::new();
     for tok in args[4].split(',') {
         if tok.len() > 0 {
-            shots.push(parse_int(tok));
+            shots.push(int_arg(tok));
         }
     }
     let flags = &args[5..];

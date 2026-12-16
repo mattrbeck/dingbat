@@ -65,6 +65,8 @@ pub use dingbat_desktop::png;
 pub use dingbat_desktop::presenter as pr;
 pub use dingbat_desktop::rtc::net_init;
 pub use dingbat_desktop::{game_load, game_lock, gb_debug, gba_debug, held_input, nds_game, online_link, persist};
+use dingbat_util::num::{int_arg, parse_int};
+use dingbat_util::opts::{Arg, Opts};
 // `active` is OnlineLink's (lcd_response's is not used here).
 pub use dingbat_desktop::online_link::active;
 // The binding keycode mask: config.rs's (SDL's is the same value).
@@ -605,96 +607,6 @@ pub fn load_logo_texture() -> f32 {
     h as f32 / w as f32
 }
 
-// ---- the command line's options ----
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum CmdLineKind {
-    cmdEnd,
-    cmdShortOption,
-    cmdLongOption,
-    cmdArgument,
-}
-pub use CmdLineKind::*;
-
-/// `--key:val`, `--key=val`, `-abc` (three short options), `-k:val`; any
-/// other word is an argument.
-pub struct OptParser {
-    pub args: Vec<String>,
-    pub idx: usize,
-    pub pos: usize, // within a short-option word, past the '-'
-    pub kind: CmdLineKind,
-    pub key: String,
-    pub val: String,
-}
-
-pub fn init_opt_parser(args: Vec<String>) -> OptParser {
-    OptParser { args, idx: 0, pos: 0, kind: cmdEnd, key: String::new(), val: String::new() }
-}
-
-fn split_key_val(s: &str) -> (String, String) {
-    match s.find(|c| c == ':' || c == '=') {
-        Some(i) => (s[..i].to_string(), s[i + 1..].to_string()),
-        None => (s.to_string(), String::new()),
-    }
-}
-
-impl OptParser {
-    pub fn next(&mut self) {
-        self.val.clear();
-        if self.pos > 0 {
-            // more short options in the same word
-            let w: Vec<char> = self.args[self.idx].chars().collect();
-            if self.pos < w.len() {
-                self.kind = cmdShortOption;
-                self.key = w[self.pos].to_string();
-                self.pos += 1;
-                if self.pos < w.len() && (w[self.pos] == ':' || w[self.pos] == '=') {
-                    self.val = w[self.pos + 1..].iter().collect();
-                    self.pos = 0;
-                    self.idx += 1;
-                } else if self.pos >= w.len() {
-                    self.pos = 0;
-                    self.idx += 1;
-                }
-                return;
-            }
-            self.pos = 0;
-            self.idx += 1;
-        }
-        if self.idx >= self.args.len() {
-            self.kind = cmdEnd;
-            self.key.clear();
-            return;
-        }
-        let a = self.args[self.idx].clone();
-        if a.starts_with("--") {
-            self.kind = cmdLongOption;
-            let (k, v) = split_key_val(&a[2..]);
-            self.key = k;
-            self.val = v;
-            self.idx += 1;
-        } else if a.starts_with('-') && a.len() > 1 {
-            self.pos = 1;
-            self.next();
-        } else {
-            self.kind = cmdArgument;
-            self.key = a;
-            self.idx += 1;
-        }
-    }
-}
-
-/// A command-line number: a bad one ends the program.
-fn parse_int_or_die(v: &str) -> isize {
-    match parse_int_str(v) {
-        Ok(n) => n,
-        Err(()) => {
-            eprintln!("Error: unhandled exception: invalid integer: {} [ValueError]", v);
-            std::process::exit(1);
-        }
-    }
-}
-
 // ---- the widgets' hooks ----
 
 impl SaveStatesHost for App {
@@ -816,12 +728,10 @@ fn main() {
 
     // args() panics on an argument that is not UTF-8 (a Linux file name);
     // lossy, such a path is "not found" instead.
-    let mut p = init_opt_parser(std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect());
-    loop {
-        p.next();
-        match p.kind {
-            cmdEnd => break,
-            cmdShortOption | cmdLongOption => match p.key.as_str() {
+    let mut p = Opts::from_env();
+    while let Some(arg) = p.next() {
+        match arg {
+            Arg::Opt(key, val) => match key.as_str() {
                 "h" | "help" => {
                     print_help();
                     std::process::exit(0);
@@ -835,33 +745,20 @@ fn main() {
                 "run-bios" => boot_ov.run_bios = Some(true),
                 "skip-bios" => boot_ov.run_bios = Some(false),
                 "listen" => {
-                    // Accepts --listen:PORT or --listen PORT
-                    let mut v = p.val.clone();
-                    if v.len() == 0 {
-                        p.next();
-                        v = p.key.clone();
-                    }
-                    listen_port = parse_int_or_die(&v);
+                    let v = p.value(val);
+                    listen_port = int_arg(&v);
                 }
                 "connect" => {
-                    let mut v = p.val.clone();
-                    if v.len() == 0 {
-                        p.next();
-                        v = p.key.clone();
-                    }
+                    let v = p.value(val);
                     connect_to = v;
                 }
                 "netlink-delay-ms" => {
-                    let mut v = p.val.clone();
-                    if v.len() == 0 {
-                        p.next();
-                        v = p.key.clone();
-                    }
-                    netlink_delay = parse_int_or_die(&v);
+                    let v = p.value(val);
+                    netlink_delay = int_arg(&v);
                 }
                 "capture" => {
-                    let parts: Vec<&str> = p.val.splitn(2, ':').collect();
-                    app.capture_after = parse_int_or_die(parts[0]);
+                    let parts: Vec<&str> = val.splitn(2, ':').collect();
+                    app.capture_after = int_arg(parts[0]);
                     PANIC_BOX.store(false, std::sync::atomic::Ordering::Relaxed);
                     app.capture_path = if parts.len() > 1 { parts[1].to_string() } else { "capture.png".to_string() };
                 }
@@ -869,29 +766,19 @@ fn main() {
                     link_auto = true;
                 }
                 "signal" => {
-                    let mut v = p.val.clone();
-                    if v.len() == 0 {
-                        p.next();
-                        v = p.key.clone();
-                    }
+                    let v = p.value(val);
                     signal_url = v;
                 }
                 "online" => {
-                    let mut v = p.val.clone();
-                    if v.len() == 0 {
-                        p.next();
-                        v = p.key.clone();
-                    }
+                    let v = p.value(val);
                     online_code = v;
                 }
                 _ => {
-                    println!("{}", "Unknown option: --".to_string() + &p.key);
+                    println!("Unknown option: --{}", key);
                     std::process::exit(1);
                 }
             },
-            cmdArgument => {
-                pos_args.push(p.key.clone());
-            }
+            Arg::Word(w) => pos_args.push(w),
         }
     }
 
@@ -1260,8 +1147,8 @@ fn main() {
     // swapped. Needs a GBA ROM static until UP, responding next frame (tonc
     // m7_demo.gba).
     let mut lat_trials: isize = 0;
-    if let Ok(n) = parse_int_str(&std::env::var("DINGBAT_LATENCY_TEST").unwrap_or_else(|_| "0".to_string())) {
-        lat_trials = n;
+    if let Ok(n) = parse_int(&std::env::var("DINGBAT_LATENCY_TEST").unwrap_or_else(|_| "0".to_string())) {
+        lat_trials = n as isize;
     }
     let mut lat_state = 0; // 0 settle, 1 awaiting fb change, 2 awaiting present
     let mut lat_settle = 0;

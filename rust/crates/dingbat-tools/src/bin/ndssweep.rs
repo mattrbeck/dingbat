@@ -13,15 +13,17 @@
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
-#[path = "../../../dingbat-tests/src/support/json_lite.rs"]
-mod json_lite;
+#[path = "../../../dingbat-tests/src/support/ndsrun.rs"]
+mod ndsrun;
 
-use dingbat_core::common::zippy;
 use dingbat_core::nds::nds::{bgr555_to_rgba, load_nds};
 use dingbat_core::nds::sched::{FRAME_CYCLES, LINE_CYCLES};
 use dingbat_core::nds::*;
 use dingbat_tools::cli::*;
-use json_lite::*;
+use dingbat_util::image;
+use dingbat_util::json::{Json, obj};
+use dingbat_util::opts::{Arg, Opts};
+use ndsrun::{Press, parse_presses};
 use std::time::{Duration, Instant};
 
 const DEFAULT_PRESS: &str = "START@120,A@180,A@240,TOUCH:128:96@300+4,START@360,A@420,DOWN@450,A@480,B@540";
@@ -34,150 +36,19 @@ const SILENT: f64 = 2.0 / 32768.0;
 /// % of a screen: a crash/hang this far off is ours
 const BROKEN_DIFF: f64 = 25.0;
 
-// ---------------------------------------------------------------------------
-// PNG in/out (8-bit RGB / RGBA, non-interlaced: what ndsref and we write)
-
-fn crc32(data: &[u8]) -> u32 {
-    let mut table = [0u32; 256];
-    for i in 0u32..=255 {
-        let mut c = i;
-        for _ in 0..=7 {
-            c = if (c & 1) != 0 { 0xEDB88320u32 ^ (c >> 1) } else { c >> 1 };
-        }
-        table[i as usize] = c;
-    }
-    let mut result = 0xFFFFFFFFu32;
-    for &b in data {
-        result = table[((result ^ b as u32) & 0xFF) as usize] ^ (result >> 8);
-    }
-    !result
-}
-
-fn be32(s: &mut Vec<u8>, v: u32) {
-    s.push((v >> 24) as u8);
-    s.push((v >> 16) as u8);
-    s.push((v >> 8) as u8);
-    s.push(v as u8);
-}
-
 /// `rgb`: 0x00BBGGRR per pixel.
 fn write_png(path: &str, w: isize, h: isize, rgb: &[u32]) {
-    let mut raw: Vec<u8> = Vec::new();
-    for y in 0..h {
-        raw.push(0);
-        for x in 0..w {
-            let p = rgb[(y * w + x) as usize];
-            raw.push(p as u8);
-            raw.push((p >> 8) as u8);
-            raw.push((p >> 16) as u8);
-        }
-    }
-    let mut png: Vec<u8> = vec![0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
-    fn chunk(png: &mut Vec<u8>, kind: &str, data: &[u8]) {
-        be32(png, data.len() as u32);
-        let mut body: Vec<u8> = Vec::new();
-        body.extend_from_slice(kind.as_bytes());
-        body.extend_from_slice(data);
-        png.extend_from_slice(&body);
-        be32(png, crc32(&body));
-    }
-    let mut ihdr: Vec<u8> = Vec::new();
-    be32(&mut ihdr, w as u32);
-    be32(&mut ihdr, h as u32);
-    ihdr.extend_from_slice(&[8u8, 2, 0, 0, 0]);
-    chunk(&mut png, "IHDR", &ihdr);
-    chunk(&mut png, "IDAT", &zippy::compress(&raw, zippy::DEFAULT_COMPRESSION, zippy::dfZlib).expect("zippy"));
-    chunk(&mut png, "IEND", &[]);
-    write_file(path, &png);
+    write_file(path, &image::png_rgb(w as usize, h as usize, rgb));
 }
 
-/// 0x00BBGGRR per pixel; empty on any error.
-fn read_png(path: &str, w: &mut isize, h: &mut isize) -> Vec<u32> {
-    let mut result: Vec<u32> = Vec::new();
-    if !std::path::Path::new(path).is_file() {
-        return result;
-    }
-    let d = read_file(path);
-    if d.len() < 8 {
-        return result;
-    }
-    let mut pos: usize = 8;
-    let mut idat: Vec<u8> = Vec::new();
-    let mut ctype = 0;
-    let u32_ = |d: &[u8], i: usize| -> isize {
-        ((d[i] as isize) << 24) | ((d[i + 1] as isize) << 16) | ((d[i + 2] as isize) << 8) | d[i + 3] as isize
-    };
-    while pos + 8 <= d.len() {
-        let ln = u32_(&d, pos) as usize;
-        let kind = &d[pos + 4..pos + 8];
-        let body = pos + 8;
-        if kind == b"IHDR" {
-            *w = u32_(&d, body);
-            *h = u32_(&d, body + 4);
-            if d[body + 8] != 8 || d[body + 12] != 0 {
-                return result;
-            }
-            ctype = d[body + 9] as isize;
-        } else if kind == b"IDAT" {
-            idat.extend_from_slice(&d[body..body + ln]);
-        } else if kind == b"IEND" {
-            break;
+/// 0x00BBGGRR per pixel; empty when missing, unreadable or not in colour.
+fn read_png(path: &str) -> Vec<u32> {
+    match image::read_png(path) {
+        Ok(p) if p.channels == 3 => {
+            p.pixels.chunks(3).map(|c| c[0] as u32 | (c[1] as u32) << 8 | (c[2] as u32) << 16).collect()
         }
-        pos = body + ln + 4;
+        _ => Vec::new(),
     }
-    let bpp: usize = match ctype {
-        2 => 3,
-        6 => 4,
-        _ => return result,
-    };
-    // a bad zlib stream is fatal
-    let raw = match miniz_oxide::inflate::decompress_to_vec_zlib(&idat) {
-        Ok(r) => r,
-        Err(_) => unhandled("invalid zlib stream", "ZippyError"),
-    };
-    let (w_, h_) = (*w as usize, *h as usize);
-    let stride = w_ * bpp;
-    let mut prev = vec![0u8; stride];
-    let mut cur = vec![0u8; stride];
-    result = vec![0u32; w_ * h_];
-    let mut p: usize = 0;
-    for y in 0..h_ {
-        let f = raw[p];
-        p += 1;
-        for i in 0..stride {
-            let x = raw[p + i];
-            let a = if i >= bpp { cur[i - bpp] as isize } else { 0 };
-            let b = prev[i] as isize;
-            let c = if i >= bpp { prev[i - bpp] as isize } else { 0 };
-            cur[i] = match f {
-                0 => x,
-                1 => ((x as isize + a) & 0xFF) as u8,
-                2 => ((x as isize + b) & 0xFF) as u8,
-                3 => ((x as isize + (a + b) / 2) & 0xFF) as u8,
-                _ => {
-                    let pp = a + b - c;
-                    let pa = (pp - a).abs();
-                    let pb = (pp - b).abs();
-                    let pc = (pp - c).abs();
-                    let pr = if pa <= pb && pa <= pc {
-                        a
-                    } else if pb <= pc {
-                        b
-                    } else {
-                        c
-                    };
-                    ((x as isize + pr) & 0xFF) as u8
-                }
-            };
-        }
-        p += stride;
-        for x in 0..w_ {
-            result[y * w_ + x] =
-                (cur[x * bpp] as u32) | ((cur[x * bpp + 1] as u32) << 8) | ((cur[x * bpp + 2] as u32) << 16);
-        }
-        std::mem::swap(&mut prev, &mut cur);
-    }
-    result
 }
 
 /// Peak and RMS around the mean (SOUNDBIAS puts a DC level on the output).
@@ -221,70 +92,6 @@ fn wav_stats(path: &str) -> (f64, f64, isize) {
 
 // ---------------------------------------------------------------------------
 // Our side: one ROM
-
-#[derive(Clone, Copy, Default)]
-struct Press {
-    button: Option<NdsButton>,
-    touch: bool,
-    x: isize,
-    y: isize,
-    first: isize,
-    last: isize,
-}
-
-fn at<'a>(v: &'a [&'a str], i: usize) -> &'a str {
-    if i >= v.len() {
-        unhandled(&format!("index {} not in 0 .. {}", i, v.len() as isize - 1), "IndexDefect");
-    }
-    v[i]
-}
-
-/// ndsrun's syntax: KEY@F[+D|-L], TOUCH:x:y@F..
-fn parse_presses(spec: &str) -> Vec<Press> {
-    let mut result = Vec::new();
-    for item in spec.split(',') {
-        if item.len() == 0 {
-            continue;
-        }
-        let at_: Vec<&str> = item.split('@').collect();
-        let mut p = Press::default();
-        let when = at(&at_, 1);
-        if when.contains('+') {
-            let fd: Vec<&str> = when.split('+').collect();
-            p.first = parse_int(fd[0]);
-            p.last = p.first + parse_int(at(&fd, 1));
-        } else {
-            let fl: Vec<&str> = when.split('-').collect();
-            p.first = parse_int(fl[0]);
-            p.last = if fl.len() > 1 { parse_int(fl[1]) } else { p.first + 2 };
-        }
-        let what = at_[0].to_ascii_uppercase();
-        if what.starts_with("TOUCH:") {
-            let xy: Vec<&str> = what.split(':').collect();
-            p.touch = true;
-            p.x = parse_int(at(&xy, 1));
-            p.y = parse_int(at(&xy, 2));
-        } else {
-            p.button = Some(match what.as_str() {
-                "A" => nbA,
-                "B" => nbB,
-                "SELECT" => nbSelect,
-                "START" => nbStart,
-                "RIGHT" => nbRight,
-                "LEFT" => nbLeft,
-                "UP" => nbUp,
-                "DOWN" => nbDown,
-                "R" => nbR,
-                "L" => nbL,
-                "X" => nbX,
-                "Y" => nbY,
-                _ => quit_msg(&format!("unknown button {}", what)),
-            });
-        }
-        result.push(p);
-    }
-    result
-}
 
 fn frame_rgb(n: &Nds) -> Vec<u32> {
     let mut result = vec![0u32; 256 * 384];
@@ -330,15 +137,17 @@ fn run_one(rom: &str, outdir: &str, bios: &str, press: &str, frames: isize, shot
     let mut halted9_at: isize = -1; // last frame the ARM9 was seen halted
     let mut pcs: Vec<u32> = Vec::new();
     let (mut blank_top, mut blank_bottom) = (true, true);
-    let mut shot_info = JsonNode::Arr(Vec::new());
+    let mut shot_info = Json::Arr(Vec::new());
     let mut halts = 0;
     for f in 0..frames {
         for p in &presses {
             if f == p.first || f == p.last {
                 if p.touch {
                     n.set_touch(p.x, p.y, f == p.first);
+                } else if p.lid {
+                    n.set_lid(f == p.first);
                 } else {
-                    n.set_button(p.button.unwrap(), f == p.first);
+                    n.set_button(p.button, f == p.first);
                 }
             }
         }
@@ -389,7 +198,11 @@ fn run_one(rom: &str, outdir: &str, bios: &str, press: &str, frames: isize, shot
             let bb = one_colour(&px, 256 * 192, 256 * 384);
             blank_top = blank_top && bt;
             blank_bottom = blank_bottom && bb;
-            shot_info.add(jobj(vec![("frame", jint(f + 1)), ("blank_top", jbool(bt)), ("blank_bottom", jbool(bb))]));
+            shot_info.push(obj(vec![
+                ("frame", Json::from(f + 1)),
+                ("blank_top", Json::from(bt)),
+                ("blank_bottom", Json::from(bb)),
+            ]));
         }
     }
     let secs = t0.elapsed().as_secs_f64();
@@ -399,30 +212,37 @@ fn run_one(rom: &str, outdir: &str, bios: &str, press: &str, frames: isize, shot
         hang = pcs.iter().max().unwrap() - pcs.iter().min().unwrap() < 256;
     }
     let power_off = n.powered_off();
-    let j = jobj(vec![
-        ("rom", jstr(rom)),
-        ("frames", jint(frames)),
-        ("ms_per_frame", jfloat(secs * 1000.0 / frames as f64)),
-        ("exc9", jint(n.arm9.exc_count)),
-        ("exc9_pc", jstr(&to_hex(n.arm9.exc_pc as u64, 8))),
-        ("exc7", jint(n.arm7.exc_count)),
-        ("exc7_pc", jstr(&to_hex(n.arm7.exc_pc as u64, 8))),
-        ("mode9", jstr(&to_hex((n.arm9.cpsr & 0x1F) as u64, 2))),
-        ("mode7", jstr(&to_hex((n.arm7.cpsr & 0x1F) as u64, 2))),
-        ("pc9", jstr(&to_hex(n.arm9.next_pc as u64, 8))),
-        ("pc7", jstr(&to_hex(n.arm7.next_pc as u64, 8))),
-        ("instrs9", jint(n.arm9.instr_count as i64)),
-        ("instrs7", jint(n.arm7.instr_count as i64)),
-        ("unmapped", jint(n.unmapped_count)),
-        ("hang", jbool(hang)),
-        ("power_off", jbool(power_off)),
-        ("hang_pc", jstr(&if pcs.len() > 0 { to_hex(*pcs.last().unwrap() as u64, 8) } else { String::new() })),
-        ("frames_changed", jint(changed)),
-        ("last_change", jint(last_change)),
-        ("blank_top", jbool(blank_top)),
-        ("blank_bottom", jbool(blank_bottom)),
-        ("audio_peak", jfloat(peak)),
-        ("audio_rms", jfloat(rms)),
+    let j = obj(vec![
+        ("rom", Json::from(rom)),
+        ("frames", Json::from(frames)),
+        ("ms_per_frame", Json::from(secs * 1000.0 / frames as f64)),
+        ("exc9", Json::from(n.arm9.exc_count)),
+        ("exc9_pc", Json::from(&format!("{:08X}", n.arm9.exc_pc as u32))),
+        ("exc7", Json::from(n.arm7.exc_count)),
+        ("exc7_pc", Json::from(&format!("{:08X}", n.arm7.exc_pc as u32))),
+        ("mode9", Json::from(&format!("{:02X}", (n.arm9.cpsr & 0x1F) as u8))),
+        ("mode7", Json::from(&format!("{:02X}", (n.arm7.cpsr & 0x1F) as u8))),
+        ("pc9", Json::from(&format!("{:08X}", n.arm9.next_pc as u32))),
+        ("pc7", Json::from(&format!("{:08X}", n.arm7.next_pc as u32))),
+        ("instrs9", Json::from(n.arm9.instr_count as i64)),
+        ("instrs7", Json::from(n.arm7.instr_count as i64)),
+        ("unmapped", Json::from(n.unmapped_count)),
+        ("hang", Json::from(hang)),
+        ("power_off", Json::from(power_off)),
+        (
+            "hang_pc",
+            Json::from(&if pcs.len() > 0 {
+                format!("{:08X}", (*pcs.last().unwrap() as u64) as u32)
+            } else {
+                String::new()
+            }),
+        ),
+        ("frames_changed", Json::from(changed)),
+        ("last_change", Json::from(last_change)),
+        ("blank_top", Json::from(blank_top)),
+        ("blank_bottom", Json::from(blank_bottom)),
+        ("audio_peak", Json::from(peak)),
+        ("audio_rms", Json::from(rms)),
         ("shots", shot_info),
     ]);
     write_file(&join_path(outdir, "ours.json"), j.to_string().as_bytes());
@@ -513,24 +333,24 @@ fn fmt1(x: f64) -> String {
     fmt_dec(x, 2)
 }
 
-fn j_float(j: &JsonNode, key: &str) -> f64 {
+fn j_float(j: &Json, key: &str) -> f64 {
     match jidx(j, key) {
-        JsonNode::Float(f) => *f,
-        JsonNode::Int(i) => *i as f64,
+        Json::Float(f) => *f,
+        Json::Int(i) => *i as f64,
         _ => 0.0,
     }
 }
 
-fn j_bool(j: &JsonNode, key: &str) -> bool {
-    matches!(jidx(j, key), JsonNode::Bool(true))
+fn j_bool(j: &Json, key: &str) -> bool {
+    matches!(jidx(j, key), Json::Bool(true))
 }
 
-fn j_int(j: &JsonNode, key: &str) -> isize {
+fn j_int(j: &Json, key: &str) -> isize {
     jidx(j, key).get_int()
 }
 
 /// `node[key]`: KeyError when missing (uncaught).
-fn jidx<'a>(n: &'a JsonNode, key: &str) -> &'a JsonNode {
+fn jidx<'a>(n: &'a Json, key: &str) -> &'a Json {
     if !n.has_key(key) {
         unhandled(&format!("key not found: {}", key), "KeyError");
     }
@@ -641,7 +461,7 @@ fn sweep(
         let mut notes: Vec<String> = Vec::new();
         let mut ours_flags: Vec<String> = Vec::new();
         let mut ref_flags: Vec<String> = Vec::new();
-        let j: Option<JsonNode> = parse_file(&join_path(&d, "ours.json")).ok();
+        let j: Option<Json> = Json::read(&join_path(&d, "ours.json")).ok();
         let mut status = String::new();
         let mut diffs: Vec<String> = Vec::new();
         let mut dmax = 0.0f64;
@@ -651,9 +471,8 @@ fn sweep(
         let mut ref_loaded = false;
         let mut ours_blank_all = true;
         for &f in shots {
-            let (mut w, mut h, mut w2, mut h2) = (0isize, 0isize, 0isize, 0isize);
-            let a = read_png(&join_path(&d, &format!("ours_{}.png", f)), &mut w, &mut h);
-            let b = read_png(&join_path(&d, &format!("ref_{}.png", f)), &mut w2, &mut h2);
+            let a = read_png(&join_path(&d, &format!("ours_{}.png", f)));
+            let b = read_png(&join_path(&d, &format!("ref_{}.png", f)));
             if b.len() == 256 * 384 {
                 ref_loaded = true;
                 if !(one_colour(&b, 0, 256 * 192) && one_colour(&b, 256 * 192, 256 * 384)) {
@@ -687,8 +506,7 @@ fn sweep(
                     if k == 0 {
                         continue;
                     }
-                    let (mut w3, mut h3) = (0isize, 0isize);
-                    let c = read_png(&join_path(&d, &format!("ref_{}.png", f + k)), &mut w3, &mut h3);
+                    let c = read_png(&join_path(&d, &format!("ref_{}.png", f + k)));
                     let (t2, m2) = diff_pct(&a, &c);
                     if t2 >= 0.0 && t2 + m2 < best {
                         best = t2 + m2;
@@ -696,9 +514,7 @@ fn sweep(
                     }
                 }
                 if bestk != 0 {
-                    let (mut w3, mut h3) = (0isize, 0isize);
-                    let (t2, m2) =
-                        diff_pct(&a, &read_png(&join_path(&d, &format!("ref_{}.png", f + bestk)), &mut w3, &mut h3));
+                    let (t2, m2) = diff_pct(&a, &read_png(&join_path(&d, &format!("ref_{}.png", f + bestk))));
                     amax = amax.max(t2.max(m2));
                 } else {
                     amax = amax.max(t.max(m));
@@ -888,47 +704,36 @@ fn main() {
     let mut only: Vec<String> = Vec::new();
     let mut report_only = false;
     let mut no_ref = false;
-    // `--no-ref` and `--report` take no value; `--key=val`, `--key:val`, or
-    // `--key val` for every other long option.
-    let long_no_val = ["no-ref", "report"];
-    let params = command_line_params();
-    let mut idx = 0;
-    while idx < params.len() {
-        let cmd = &params[idx];
-        if cmd.starts_with('-') && cmd.len() > 1 {
-            let long = cmd.starts_with("--");
-            let body = if long { &cmd[2..] } else { &cmd[1..] };
-            let (key, mut val, has_sep) = match body.find([':', '=']) {
-                Some(k) => (body[..k].to_string(), body[k + 1..].to_string(), true),
-                None => (body.to_string(), String::new(), false),
-            };
-            idx += 1;
-            if long && !has_sep && !long_no_val.contains(&key.as_str()) && idx < params.len() {
-                val = params[idx].clone();
-                idx += 1;
+    // Every option but these takes a value, in the same word or the next.
+    let flags = ["no-ref", "report"];
+    let mut p = Opts::from_env();
+    while let Some(a) = p.next() {
+        let (key, val) = match a {
+            Arg::Word(w) => {
+                roms.push(w);
+                continue;
             }
-            match key.as_str() {
-                "one" => one = val,
-                "out" => outdir = val,
-                "frames" => frames = parse_int(&val),
-                "shots" => shots_s = val,
-                "press" => press = val,
-                "core" => core = val,
-                "no-ref" => no_ref = true,
-                "ndsref" => ndsref = val,
-                "bios" => bios = val,
-                "jobs" => width = parse_int(&val),
-                "timeout" => timeout = parse_float(&val),
-                "only" => only = val.split(',').map(|s| s.to_string()).collect(),
-                "report" => report_only = true,
-                _ => quit_msg(&format!("unknown option --{}", key)),
-            }
-        } else {
-            roms.push(cmd.clone());
-            idx += 1;
+            Arg::Opt(key, val) => (key, val),
+        };
+        let val = if flags.contains(&key.as_str()) { val } else { p.value(val) };
+        match key.as_str() {
+            "one" => one = val,
+            "out" => outdir = val,
+            "frames" => frames = int_arg(&val),
+            "shots" => shots_s = val,
+            "press" => press = val,
+            "core" => core = val,
+            "no-ref" => no_ref = true,
+            "ndsref" => ndsref = val,
+            "bios" => bios = val,
+            "jobs" => width = int_arg(&val),
+            "timeout" => timeout = float_arg(&val),
+            "only" => only = val.split(',').map(|s| s.to_string()).collect(),
+            "report" => report_only = true,
+            _ => quit_msg(&format!("unknown option --{}", key)),
         }
     }
-    let shots: Vec<isize> = shots_s.split(',').map(|it| parse_int(it)).collect();
+    let shots: Vec<isize> = shots_s.split(',').map(|it| int_arg(it)).collect();
     if one.len() > 0 {
         run_one(&one, &outdir, &bios, &press, frames, &shots);
         std::process::exit(0);

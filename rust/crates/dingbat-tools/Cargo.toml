@@ -7,7 +7,7 @@ version.workspace = true
 # The programs tools/ runs that drive a core: one binary each (src/bin/).
 [dependencies]
 dingbat-core = { path = "../dingbat-core", features = ["test_harness"] }
-miniz_oxide = "0.8"
+dingbat-util = { path = "../dingbat-util" }
 
 [features]
 # The GB dot counter (dingbat_gb_fps); build into its own --target-dir.

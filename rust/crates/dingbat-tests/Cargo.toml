@@ -5,10 +5,12 @@ license.workspace = true
 version.workspace = true
 
 # The test suite: one binary per test (src/bin/<name>.rs, found by cargo
-# without a [[bin]] entry), each exiting non-zero on failure. Shared helpers live in src/support/ and are
-# pulled in with #[path] by the bins that need them.
+# without a [[bin]] entry), each exiting non-zero on failure. Helpers only
+# tests share live in src/support/, pulled in with #[path]; those tools share
+# too are dingbat-util.
 [dependencies]
 dingbat-core = { path = "../dingbat-core", features = ["test_harness"] }
+dingbat-util = { path = "../dingbat-util" }
 dingbat-applepack = { path = "../dingbat-applepack" }
 miniz_oxide = "0.8"
 dingbat-ios = { path = "../dingbat-ios", features = ["test_harness"] }

@@ -160,7 +160,8 @@ fn write_wav(name: &str, s: Vec<f32>) {
     let dir = wav_dir.with(|d| d.borrow().clone());
     if dir.len() > 0 {
         let path = std::path::Path::new(&dir).join(format!("{}.wav", name));
-        std::fs::write(&path, spu::wav_bytes(&s)).unwrap_or_else(|e| panic!("{}: {}", path.display(), e));
+        std::fs::write(&path, dingbat_util::wav::stereo16_f32(&s, SAMPLE_RATE as u32))
+            .unwrap_or_else(|e| panic!("{}: {}", path.display(), e));
     }
 }
 

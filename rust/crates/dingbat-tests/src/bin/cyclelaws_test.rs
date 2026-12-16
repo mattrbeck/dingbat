@@ -12,16 +12,12 @@
 //! DINGBAT_GBA_BIOS (or tests/roms/gba_bios.bin) is there -- it never is in CI.
 //! Run from the repo root.
 //!
-//! JSON and SHA-1 are hand-written (support/json_lite.rs and `sha1_hex`
-//! below); no crate.
+//! SHA-1 is hand-written (`sha1_hex` below); no crate.
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
-#[path = "../support/json_lite.rs"]
-mod json_lite;
-
 use dingbat_core::gba::*;
-use json_lite::*;
+use dingbat_util::json::Json;
 use std::path::Path;
 
 const Dir: &str = "tests/roms/cyclelaws";
@@ -106,7 +102,7 @@ fn run(failures: &mut isize, bios: &str) {
     let label = if bios.len() == 0 { "HLE" } else { "real BIOS" };
     let mut total = 0isize;
     let mut bad = 0isize;
-    let laws = parse_file(&format!("{}/laws.json", Dir)).expect("laws.json");
+    let laws = Json::read(&format!("{}/laws.json", Dir)).expect("laws.json");
     for law in laws.items() {
         let rom = format!("{}/{}", Dir, law.get("rom").get_str());
         let data = std::fs::read(&rom).expect("read rom");
@@ -139,9 +135,9 @@ fn run(failures: &mut isize, bios: &str) {
                 if !races.iter().any(|(k, _)| *k == id) {
                     let mut console: Vec<String> = Vec::new();
                     for w in cell.get("console").items() {
-                        console.push(w.get_str());
+                        console.push(w.get_str().to_string());
                     }
-                    races.push((id.clone(), (console, Vec::new())));
+                    races.push((id.to_string(), (console, Vec::new())));
                 }
                 races.iter_mut().find(|(k, _)| *k == id).unwrap().1.1.push(got);
                 continue;

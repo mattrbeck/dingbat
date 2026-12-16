@@ -134,11 +134,6 @@ pub fn parse_float_str(s: &str) -> Result<f64, ()> {
     s.parse::<f64>().map_err(|_| ())
 }
 
-/// The whole string: an optional sign and digits (`_` allowed).
-pub fn parse_int_str(s: &str) -> Result<isize, ()> {
-    s.replace('_', "").parse::<isize>().map_err(|_| ())
-}
-
 pub fn apply_ui_scale(app: &mut App, s: f32) {
     // Scale ImGui's style, font and ui_px sizes by s. Scaled from the 100% style
     // each time, as ScaleAllSizes rounds down. The built-in 13 px pixel font is

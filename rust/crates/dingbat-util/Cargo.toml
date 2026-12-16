@@ -1,0 +1,15 @@
+[package]
+name = "dingbat-util"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+# What the test, tool and desktop programs share: the command line, number
+# parsing, PNG/PPM/WAV/JSON files, hashes, a seeded generator. Nothing a core
+# uses.
+[dependencies]
+# zippy (the PNG writer's deflate, so pictures keep their bytes) and crc32
+dingbat-core = { path = "../dingbat-core" }
+miniz_oxide = "0.8"
+serde = "1"
+serde_json = "1"

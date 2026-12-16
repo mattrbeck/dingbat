@@ -13,6 +13,7 @@
 
 use dingbat_core::common::input::Input::*;
 use dingbat_core::gba::*;
+use dingbat_util::image;
 use std::path::Path;
 
 const Tests: [&str; 7] = [
@@ -44,14 +45,7 @@ fn settle(emu: &mut Gba) {
 }
 
 fn write_ppm(path: &Path, fb: &[u16]) {
-    let mut s: Vec<u8> = b"P6\n240 160\n255\n".to_vec();
-    for &c in fb {
-        for sh in [0, 5, 10] {
-            let v = ((c >> sh) & 0x1F) as isize;
-            s.push(((v << 3) | (v >> 2)) as u8);
-        }
-    }
-    std::fs::write(path, s).expect("write ppm");
+    std::fs::write(path, image::ppm(240, 160, fb, image::bgr555_rgb)).expect("write ppm");
 }
 
 fn ranges(xs: &[isize]) -> String {

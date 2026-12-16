@@ -50,6 +50,8 @@ use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::io::Write;
 
+use dingbat_util::num::{parse_hex_int, parse_int};
+
 use crate::presenter as pr;
 #[cfg(target_os = "macos")]
 use crate::sys::objc::*;
@@ -128,68 +130,8 @@ fn split_lines(s: &str) -> Vec<String> {
     out
 }
 
-/// An optional sign, digits, `_` between digits.
-fn parse_int(s: &str) -> Result<isize, String> {
-    let err = || format!("invalid integer: {}", s);
-    let b = s.as_bytes();
-    let mut i = 0;
-    let neg = !b.is_empty() && b[0] == b'-';
-    if !b.is_empty() && (b[0] == b'-' || b[0] == b'+') {
-        i = 1;
-    }
-    if i >= b.len() || !b[i].is_ascii_digit() {
-        return Err(err());
-    }
-    let mut v: i64 = 0;
-    while i < b.len() {
-        if b[i] == b'_' {
-            i += 1;
-            continue;
-        }
-        if !b[i].is_ascii_digit() {
-            return Err(err());
-        }
-        v = v.checked_mul(10).and_then(|v| v.checked_add((b[i] - b'0') as i64)).ok_or_else(err)?;
-        i += 1;
-    }
-    Ok((if neg { -v } else { v }) as isize)
-}
-
-/// An optional 0x/0X/# prefix, hex digits, `_`.
-fn parse_hex_int(s: &str) -> Result<isize, String> {
-    let err = || format!("invalid hex integer: {}", s);
-    let b = s.as_bytes();
-    let mut i = 0;
-    if b.len() >= 2 && b[0] == b'0' && (b[1] == b'x' || b[1] == b'X') {
-        i = 2;
-    } else if !b.is_empty() && b[0] == b'#' {
-        i = 1;
-    }
-    let mut v: u64 = 0;
-    let mut any = false;
-    while i < b.len() {
-        let d = match b[i] {
-            b'_' => {
-                i += 1;
-                continue;
-            }
-            c @ b'0'..=b'9' => c - b'0',
-            c @ b'a'..=b'f' => c - b'a' + 10,
-            c @ b'A'..=b'F' => c - b'A' + 10,
-            _ => return Err(err()),
-        };
-        v = (v << 4) | d as u64;
-        any = true;
-        i += 1;
-    }
-    if !any {
-        return Err(err());
-    }
-    Ok(v as isize)
-}
-
 /// A range-checked conversion: out of range panics.
-fn conv<T: TryFrom<isize>>(v: isize) -> T {
+fn conv<T: TryFrom<i64>>(v: i64) -> T {
     T::try_from(v).ok().expect("value out of range")
 }
 
@@ -489,7 +431,7 @@ fn run(window: &Window, s: &Step) -> Result<bool, String> {
             push(&mut e)?;
         }
         "frames" => {
-            wait_frames.set(parse_int(&w[1])?);
+            wait_frames.set(parse_int(&w[1])? as isize);
             return Ok(false);
         }
         "sleep" => {

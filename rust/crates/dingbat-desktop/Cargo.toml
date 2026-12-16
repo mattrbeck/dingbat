@@ -39,6 +39,7 @@ test_harness = ["dingbat-core/test_harness"]
 
 [dependencies]
 dingbat-core = { path = "../dingbat-core" }
+dingbat-util = { path = "../dingbat-util" }
 dingbat-applepack = { path = "../dingbat-applepack" }
 # SDL 3's raw C API. Links the system SDL 3 found by
 # pkg-config (Homebrew's 3.4 on a Mac; the packaged builds' static one, built

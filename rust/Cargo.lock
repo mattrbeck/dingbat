@@ -59,6 +59,7 @@ dependencies = [
  "cc",
  "dingbat-applepack",
  "dingbat-core",
+ "dingbat-util",
  "getrandom",
  "libc",
  "miniz_oxide",
@@ -111,6 +112,7 @@ dependencies = [
  "dingbat-core",
  "dingbat-desktop",
  "dingbat-ios",
+ "dingbat-util",
  "miniz_oxide",
 ]
 
@@ -119,7 +121,17 @@ name = "dingbat-tools"
 version = "0.1.0"
 dependencies = [
  "dingbat-core",
+ "dingbat-util",
+]
+
+[[package]]
+name = "dingbat-util"
+version = "0.1.0"
+dependencies = [
+ "dingbat-core",
  "miniz_oxide",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

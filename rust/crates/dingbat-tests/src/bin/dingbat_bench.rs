@@ -16,16 +16,12 @@ use dingbat_core::gb;
 use dingbat_core::gb::Gb;
 use dingbat_core::gba;
 use dingbat_core::gba::Gba;
+use dingbat_util::num::int_arg;
+use dingbat_util::unhandled;
 use std::io::Write;
 use std::time::Instant;
 
 type InputEvent = (isize, Input, bool); // (frame, key, pressed)
-
-/// A file or argument error: print the message and exit 1.
-fn die(msg: &str, kind: &str) -> ! {
-    eprintln!("Error: unhandled exception: {} [{}]", msg, kind);
-    std::process::exit(1)
-}
 
 /// The variable, or `default` only when it is unset.
 fn get_env(key: &str, default: &str) -> String {
@@ -33,36 +29,6 @@ fn get_env(key: &str, default: &str) -> String {
         Ok(v) => v,
         Err(_) => default.to_string(),
     }
-}
-
-/// A decimal integer: optional sign, digits, `_` between digits; else die.
-fn parse_int(s: &str) -> i64 {
-    let b = s.as_bytes();
-    let mut i = 0;
-    let mut neg = false;
-    if i < b.len() && (b[i] == b'+' || b[i] == b'-') {
-        neg = b[i] == b'-';
-        i += 1;
-    }
-    if i >= b.len() || !b[i].is_ascii_digit() {
-        die(&format!("invalid integer: {}", s), "ValueError");
-    }
-    let mut v: i64 = 0;
-    while i < b.len() {
-        if b[i] == b'_' && i + 1 < b.len() && b[i + 1].is_ascii_digit() {
-            i += 1;
-            continue;
-        }
-        if !b[i].is_ascii_digit() {
-            die(&format!("invalid integer: {}", s), "ValueError");
-        }
-        v = match v.checked_mul(10).and_then(|x| x.checked_add((b[i] - b'0') as i64)) {
-            Some(x) => x,
-            None => die(&format!("invalid integer: {}", s), "ValueError"),
-        };
-        i += 1;
-    }
-    if neg { -v } else { v }
 }
 
 /// An Input by name: first character exact, the rest case- and
@@ -84,20 +50,20 @@ fn parse_input(s: &str) -> Input {
             return v;
         }
     }
-    die(&format!("Invalid enum value: {}", s), "ValueError")
+    unhandled(&format!("Invalid enum value: {}", s), "ValueError")
 }
 
 fn read_file(path: &str) -> Vec<u8> {
     match std::fs::read(path) {
         Ok(d) => d,
-        Err(e) => die(&format!("cannot open: {}", path), "IOError"),
+        Err(e) => unhandled(&format!("cannot open: {}", path), "IOError"),
     }
 }
 
 fn create_file(path: &str) -> std::fs::File {
     match std::fs::File::create(path) {
         Ok(f) => f,
-        Err(e) => die(&format!("cannot open: {}", path), "IOError"),
+        Err(e) => unhandled(&format!("cannot open: {}", path), "IOError"),
     }
 }
 
@@ -130,8 +96,8 @@ fn seq_dump_init(gba: bool, cgb: bool, sgb: bool) -> SeqDump {
         return result;
     }
     let parts: Vec<&str> = spec.split(':').collect();
-    result.first = parse_int(parts[0]) as isize;
-    result.count = if parts.len() > 1 { parse_int(parts[1]) as isize } else { 1 };
+    result.first = int_arg(parts[0]);
+    result.count = if parts.len() > 1 { int_arg(parts[1]) } else { 1 };
     result.fh = Some(create_file(&get_env("DINGBAT_BENCH_DUMP_PATH", "/tmp/fbseq.bin")));
     result.open = true;
     result.lcd.set_panel(parse_panel(&get_env("DINGBAT_BENCH_LCD", "off"), gba, cgb, sgb), 0.0);
@@ -167,9 +133,9 @@ fn parse_script(script: &str) -> Vec<InputEvent> {
             continue;
         }
         let parts: Vec<&str> = entry.split(':').collect();
-        let frame = parse_int(parts[0]) as isize;
+        let frame = int_arg(parts[0]);
         let key = parse_input(&parts[1].to_ascii_uppercase());
-        let hold = if parts.len() > 2 { parse_int(parts[2]) as isize } else { 10 };
+        let hold = if parts.len() > 2 { int_arg(parts[2]) } else { 10 };
         result.push((frame, key, true));
         result.push((frame + hold, key, false));
     }
@@ -219,8 +185,8 @@ mod bench_rewind {
         if rewind_mode() == "off" {
             return None;
         }
-        let cap = parse_int(&get_env("DINGBAT_BENCH_REWIND_CAP", &REWIND_CAP_BYTES.to_string())) as isize;
-        let iv = parse_int(&get_env("DINGBAT_BENCH_REWIND_INTERVAL", &REWIND_INTERVAL.to_string())) as isize;
+        let cap = int_arg(&get_env("DINGBAT_BENCH_REWIND_CAP", &REWIND_CAP_BYTES.to_string()));
+        let iv = int_arg(&get_env("DINGBAT_BENCH_REWIND_INTERVAL", &REWIND_INTERVAL.to_string()));
         Some(new_rewind(cap, iv, REWIND_KEY_EVERY))
     }
 
@@ -273,7 +239,7 @@ mod bench_rewind {
     fn pop(rw: &mut Rewind) -> Vec<u8> {
         match rw.pop() {
             Ok(s) => s,
-            Err(e) => die(&e, "ValueError"),
+            Err(e) => unhandled(&e, "ValueError"),
         }
     }
 
@@ -291,7 +257,7 @@ mod bench_rewind {
                         break;
                     }
                     if let Err(e) = emu.apply_state_payload(&snap) {
-                        die(&e.to_string(), "StateError");
+                        unhandled(&e.to_string(), "StateError");
                     }
                     if emu.state_payload() != snap {
                         bad += 1;
@@ -319,7 +285,7 @@ mod bench_rewind {
                         break;
                     }
                     if let Err(e) = emu.apply_state_payload(&snap) {
-                        die(&e.to_string(), "StateError");
+                        unhandled(&e.to_string(), "StateError");
                     }
                     if emu.state_payload() != snap {
                         bad += 1;
@@ -376,16 +342,16 @@ fn main_gba(rom_path: &str, frames: isize, warmup: isize, script: &[InputEvent])
     let bios = get_env("DINGBAT_BENCH_BIOS", "");
     let mut emu = match gba::new_gba(&bios, rom_path, false, bios.len() == 0, false) {
         Ok(e) => e,
-        Err(e) => die(&e.to_string(), "IOError"),
+        Err(e) => unhandled(&e.to_string(), "IOError"),
     };
     emu.test_output = Some(Box::new(test_out));
     if let Err(e) = emu.post_init() {
-        die(&e.to_string(), "IOError");
+        unhandled(&e.to_string(), "IOError");
     }
     // DINGBAT_BENCH_RTC_EPOCH freezes a cartridge RTC's clock (unix seconds),
     // so two runs of an RTC game can be compared state for state
     if get_env("DINGBAT_BENCH_RTC_EPOCH", "").len() > 0 {
-        emu.enable_deterministic_rtc(parse_int(&get_env("DINGBAT_BENCH_RTC_EPOCH", "")));
+        emu.enable_deterministic_rtc(int_arg(&get_env("DINGBAT_BENCH_RTC_EPOCH", "")) as i64);
     }
     // DINGBAT_BENCH_STATE loads a .state image before the warmup, to measure
     // a specific in-game scene; it must come from the same ROM.
@@ -480,7 +446,7 @@ fn main_gba(rom_path: &str, frames: isize, warmup: isize, script: &[InputEvent])
         if get_env("DINGBAT_BENCH_STATE_OUT", "").len() > 0 {
             let path = get_env("DINGBAT_BENCH_STATE_OUT", "");
             if std::fs::write(&path, emu.state_payload()).is_err() {
-                die(&format!("cannot open: {}", path), "IOError");
+                unhandled(&format!("cannot open: {}", path), "IOError");
             }
         }
         return;
@@ -498,7 +464,7 @@ fn main_gba(rom_path: &str, frames: isize, warmup: isize, script: &[InputEvent])
     }
     let dump_frame = get_env("DINGBAT_BENCH_DUMP", "");
     if dump_frame.len() > 0 {
-        for f in 0..=parse_int(&dump_frame) as isize {
+        for f in 0..=int_arg(&dump_frame) {
             run_scripted_gba(&mut emu, script, f);
         }
         let mut fh = create_file(&get_env("DINGBAT_BENCH_DUMP_PATH", "/tmp/fb.bin"));
@@ -557,13 +523,13 @@ fn main_gb(rom_path: &str, frames: isize, warmup: isize, script: &[InputEvent]) 
     // DINGBAT_BENCH_RTC_EPOCH freezes an MBC3/HuC3/TAMA5 clock, as on the GBA
     // path, so a cartridge clock cannot make two runs differ.
     if get_env("DINGBAT_BENCH_RTC_EPOCH", "").len() > 0 {
-        gb::enable_deterministic_gb_rtc(parse_int(&get_env("DINGBAT_BENCH_RTC_EPOCH", "")));
+        gb::enable_deterministic_gb_rtc(int_arg(&get_env("DINGBAT_BENCH_RTC_EPOCH", "")) as i64);
     }
     // DINGBAT_BENCH_GB_DMG=1 runs a CGB-flagged cart on DMG hardware (a
     // dual-mode cart as a DMG would run it).
     let mut emu = match gb::new_gb("", rom_path, true, false, false, get_env("DINGBAT_BENCH_GB_DMG", "") == "1") {
         Ok(e) => e,
-        Err(e) => die(&e.to_string(), "IOError"),
+        Err(e) => unhandled(&e.to_string(), "IOError"),
     };
     emu.test_output = Some(Box::new(test_out));
     // DINGBAT_BENCH_SGB=1 plugs an SGB-flagged cart into the adapter (the
@@ -649,7 +615,7 @@ fn main_gb(rom_path: &str, frames: isize, warmup: isize, script: &[InputEvent]) 
     }
     let dump_frame = get_env("DINGBAT_BENCH_DUMP", "");
     if dump_frame.len() > 0 {
-        for f in 0..=parse_int(&dump_frame) as isize {
+        for f in 0..=int_arg(&dump_frame) {
             run_scripted(&mut emu, &mut total_cycles, f);
         }
         let mut fh = create_file(&get_env("DINGBAT_BENCH_DUMP_PATH", "/tmp/fb.bin"));
@@ -694,8 +660,8 @@ fn main() {
         std::process::exit(1);
     }
     let rom_path = args[0].clone();
-    let frames = if args.len() > 1 { parse_int(&args[1]) as isize } else { 600 };
-    let warmup = if args.len() > 2 { parse_int(&args[2]) as isize } else { 120 };
+    let frames = if args.len() > 1 { int_arg(&args[1]) } else { 600 };
+    let warmup = if args.len() > 2 { int_arg(&args[2]) } else { 120 };
     let script = if args.len() > 3 { parse_script(&args[3]) } else { Vec::new() };
 
     let ext = match std::path::Path::new(&rom_path).extension() {

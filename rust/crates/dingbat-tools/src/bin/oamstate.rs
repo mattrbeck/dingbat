@@ -14,7 +14,7 @@ fn main() {
         println!("usage: oamstate <rom> [frames] [model]");
         std::process::exit(1);
     }
-    let frames = if args.len() > 1 { parse_int(&args[1]) } else { 120 };
+    let frames = if args.len() > 1 { int_arg(&args[1]) } else { 120 };
     let model = if args.len() > 2 { args[2].clone() } else { "mgb".to_string() };
     let mut emu = or_die(new_gb("", &args[0], true, false, false, false));
     let (rev, _) = gb_revision_from_name(&model);
@@ -46,7 +46,7 @@ fn main() {
         vec!["0x30".to_string(), "0x38".to_string(), "0x3A".to_string()]
     };
     for t in &tiles {
-        let n = parse_hex_int(&t.replace("0x", ""));
+        let n = hex_arg(&t.replace("0x", ""));
         let mut rows: Vec<String> = Vec::new();
         for r in 0..8 {
             let lo = emu.ppu.vram[0][(n * 16 + r * 2) as usize];

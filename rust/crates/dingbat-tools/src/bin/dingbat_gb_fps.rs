@@ -20,10 +20,10 @@ fn main() {
     }
     let rom_path = &args[0];
     let bootdir = &args[1];
-    let want = parse_int(&args[2]);
-    let skip = if args.len() > 3 { parse_int(&args[3]) } else { 0 };
+    let want = int_arg(&args[2]);
+    let skip = if args.len() > 3 { int_arg(&args[3]) } else { 0 };
     let script = if args.len() > 4 { parse_script(&args[4]) } else { Vec::new() };
-    let window = if args.len() > 5 { parse_int(&args[5]) } else { 0 };
+    let window = if args.len() > 5 { int_arg(&args[5]) } else { 0 };
     let run_bios = get_env("GBFUZZ_SKIP_BIOS") == "" && bootdir != "none";
     let mut bootrom = String::new();
     if run_bios {

@@ -51,12 +51,9 @@
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
-#[path = "../support/json_lite.rs"]
-mod json_lite;
-
 use dingbat_core::common::input::Input::*;
 use dingbat_core::gba::*;
-use json_lite::*;
+use dingbat_util::json::{Json, obj};
 use std::io::Write;
 
 const SI_MAGIC: u32 = 0x00;
@@ -72,32 +69,8 @@ const SC_SIZE: u32 = 64;
 const IDENT_IDLE: u32 = 0x68736D53;
 const IDENT_LOCK: u32 = 0x68736D54;
 
-/// The low n hex digits of x, upper case.
-fn hexn(v: u64, n: usize) -> String {
-    let s = format!("{:016X}", v);
-    s[16 - n..].to_string()
-}
-
 fn write_wav(path: &str, samples: &[i16]) {
-    let n = samples.len();
-    let mut f: Vec<u8> = Vec::new();
-    f.extend_from_slice(b"RIFF");
-    f.extend_from_slice(&((36 + n * 2) as u32).to_le_bytes());
-    f.extend_from_slice(b"WAVE");
-    f.extend_from_slice(b"fmt ");
-    f.extend_from_slice(&16u32.to_le_bytes());
-    f.extend_from_slice(&1u16.to_le_bytes());
-    f.extend_from_slice(&2u16.to_le_bytes());
-    f.extend_from_slice(&32768u32.to_le_bytes());
-    f.extend_from_slice(&(32768u32 * 4).to_le_bytes());
-    f.extend_from_slice(&4u16.to_le_bytes());
-    f.extend_from_slice(&16u16.to_le_bytes());
-    f.extend_from_slice(b"data");
-    f.extend_from_slice(&((n * 2) as u32).to_le_bytes());
-    for v in samples {
-        f.extend_from_slice(&v.to_le_bytes());
-    }
-    std::fs::write(path, f).unwrap();
+    std::fs::write(path, dingbat_util::wav::stereo16(samples, 32768)).unwrap();
 }
 
 fn env(k: &str) -> String {
@@ -135,7 +108,7 @@ fn si_field(k: &str) -> u32 {
     }
 }
 
-fn apply_script(emu: &mut Gba, script: &[JsonNode], f: isize) {
+fn apply_script(emu: &mut Gba, script: &[Json], f: isize) {
     let sip = emu.read_word_internal(0x03007FF0u32);
     for n in script {
         if n.get("f").get_int() != f {
@@ -203,10 +176,10 @@ fn main() {
     }
 
     // Script (see the header): writes keyed by frame
-    let mut script: Vec<JsonNode> = Vec::new();
+    let mut script: Vec<Json> = Vec::new();
     let script_path = env("DINGBAT_PROBE_SCRIPT");
     if script_path.len() > 0 {
-        for n in parse_file(&script_path).expect("parseJson").items() {
+        for n in Json::read(&script_path).expect("parseJson").items() {
             script.push(n.clone());
         }
     }
@@ -355,7 +328,7 @@ fn main() {
                 engB.push(curB[i]);
             }
         }
-        let mut chans = JsonNode::Arr(Vec::new());
+        let mut chans = Json::Arr(Vec::new());
         let maxc = (emu.read_byte_internal(sip + SI_MAX_CHANS) as isize).min(12);
         for i in 0..maxc {
             let b = sip + SI_CHANNELS + (i as u32) * SC_SIZE;
@@ -365,32 +338,32 @@ fn main() {
                 continue;
             }
             let wave = emu.read_word_internal(b + 0x24);
-            let mut wj = JsonNode::Null;
+            let mut wj = Json::Null;
             if (wave >> 24) >= 0x08u32 && (wave >> 24) <= 0x0Du32 {
-                wj = jobj(vec![
-                    ("type", jint(emu.read_half_internal(wave))),
-                    ("flags", jint(emu.read_half_internal(wave + 2))),
-                    ("freq", jint(emu.read_word_internal(wave + 4))),
-                    ("loop", jint(emu.read_word_internal(wave + 8))),
-                    ("size", jint(emu.read_word_internal(wave + 12))),
+                wj = obj(vec![
+                    ("type", Json::from(emu.read_half_internal(wave))),
+                    ("flags", Json::from(emu.read_half_internal(wave + 2))),
+                    ("freq", Json::from(emu.read_word_internal(wave + 4))),
+                    ("loop", Json::from(emu.read_word_internal(wave + 8))),
+                    ("size", Json::from(emu.read_word_internal(wave + 12))),
                 ]);
             }
-            chans.add(jobj(vec![
-                ("i", jint(i)),
-                ("st", jint(st)),
-                ("ty", jint(emu.read_byte_internal(b + 1))),
-                ("vr", jint(emu.read_byte_internal(b + 2))),
-                ("vl", jint(emu.read_byte_internal(b + 3))),
-                ("atk", jint(emu.read_byte_internal(b + 4))),
-                ("dec", jint(emu.read_byte_internal(b + 5))),
-                ("sus", jint(emu.read_byte_internal(b + 6))),
-                ("rel", jint(emu.read_byte_internal(b + 7))),
-                ("ev", jint(emu.read_byte_internal(b + 9))),
-                ("evr", jint(emu.read_byte_internal(b + 0x0A))),
-                ("evl", jint(emu.read_byte_internal(b + 0x0B))),
-                ("ct", jint(emu.read_word_internal(b + 0x18))),
-                ("freq", jint(emu.read_word_internal(b + 0x20))),
-                ("wave", jstr(&hexn(wave as u64, 8))),
+            chans.push(obj(vec![
+                ("i", Json::from(i)),
+                ("st", Json::from(st)),
+                ("ty", Json::from(emu.read_byte_internal(b + 1))),
+                ("vr", Json::from(emu.read_byte_internal(b + 2))),
+                ("vl", Json::from(emu.read_byte_internal(b + 3))),
+                ("atk", Json::from(emu.read_byte_internal(b + 4))),
+                ("dec", Json::from(emu.read_byte_internal(b + 5))),
+                ("sus", Json::from(emu.read_byte_internal(b + 6))),
+                ("rel", Json::from(emu.read_byte_internal(b + 7))),
+                ("ev", Json::from(emu.read_byte_internal(b + 9))),
+                ("evr", Json::from(emu.read_byte_internal(b + 0x0A))),
+                ("evl", Json::from(emu.read_byte_internal(b + 0x0B))),
+                ("ct", Json::from(emu.read_word_internal(b + 0x18))),
+                ("freq", Json::from(emu.read_word_internal(b + 0x20))),
+                ("wave", Json::from(&format!("{:08X}", wave as u32))),
                 ("wd", wj),
             ]));
         }
@@ -401,7 +374,7 @@ fn main() {
             _ => -1,
         });
         let last_hex = |v: &std::cell::RefCell<Vec<u32>>| match v.borrow().last() {
-            Some(&s) => hexn(s as u64, 8),
+            Some(&s) => format!("{:08X}", s as u32),
             None => String::new(),
         };
         let src1 = DBG_HOOK_DMA_SRC.with(last_hex);
@@ -443,53 +416,53 @@ fn main() {
         let reverb = emu.read_byte_internal(sip + SI_REVERB);
         let master = emu.read_byte_internal(sip + SI_MASTER_VOL);
         let sndh = emu.read_half_internal(0x04000082u32);
-        let line = jobj(vec![
-            ("f", jint(f)),
-            ("pass", jint(passes)),
-            ("cnt", jint(cnt)),
-            ("slot", jint(slot)),
-            ("chslot", jint(chslot)),
-            ("changed", jint(changed)),
-            ("hle_slot", jint(hle_slot)),
-            ("hle_fires", jint(hle_fires)),
-            ("hook_at", jint(hook_at)),
-            ("dma_at", jint(dma_at)),
-            ("half", jint(half)),
-            ("cnt_hook", jint(cnt_hook)),
-            ("slot_bytes", jint(sb)),
-            ("src1", jstr(&src1)),
-            ("src2", jstr(&src2)),
-            ("sad1", jstr(&sad1)),
-            ("sad2", jstr(&sad2)),
-            ("dad1", jstr(&hexn(emu.dma.dmadad[1] as u64, 8))),
-            ("dad2", jstr(&hexn(emu.dma.dmadad[2] as u64, 8))),
-            ("en1", jbool(emu.dma.dmacnt_h[1].enable())),
-            ("en2", jbool(emu.dma.dmacnt_h[2].enable())),
-            ("fifo_level", jint(fifo_level)),
-            ("predict", jbool(predict)),
-            ("pred_ok", jint(pred_ok)),
-            ("pred_bad", jint(pred_bad)),
-            ("seq_late", jint(seq_late)),
-            ("fifo_target", jint(fifo_target)),
-            ("lat_avg", jint(lat_avg)),
-            ("slot_off", jint(slot_off)),
-            ("slot_locked", jbool(slot_locked)),
-            ("lat_count", jint(lat_count)),
-            ("cap_n", jint(cap_n)),
-            ("engaged", jbool(engaged)),
-            ("rate", jint(rate)),
-            ("spv", jint(spv)),
-            ("period", jint(period)),
-            ("reverb", jint(reverb)),
-            ("master", jint(master)),
-            ("baseA", jstr(&hexn(baseA as u64, 8))),
-            ("baseB", jstr(&hexn(baseB as u64, 8))),
-            ("unfed_b", jbool(unfed_b)),
-            ("sndh", jstr(&hexn(sndh as u64, 4))),
-            ("tm0", jint(emu.timer.tmd[0])),
-            ("tm1", jint(emu.timer.tmd[1])),
-            ("dma1_cnt", jint(emu.dma.dmacnt_l[1])),
-            ("dma2_cnt", jint(emu.dma.dmacnt_l[2])),
+        let line = obj(vec![
+            ("f", Json::from(f)),
+            ("pass", Json::from(passes)),
+            ("cnt", Json::from(cnt)),
+            ("slot", Json::from(slot)),
+            ("chslot", Json::from(chslot)),
+            ("changed", Json::from(changed)),
+            ("hle_slot", Json::from(hle_slot)),
+            ("hle_fires", Json::from(hle_fires)),
+            ("hook_at", Json::from(hook_at)),
+            ("dma_at", Json::from(dma_at)),
+            ("half", Json::from(half)),
+            ("cnt_hook", Json::from(cnt_hook)),
+            ("slot_bytes", Json::from(sb)),
+            ("src1", Json::from(&src1)),
+            ("src2", Json::from(&src2)),
+            ("sad1", Json::from(&sad1)),
+            ("sad2", Json::from(&sad2)),
+            ("dad1", Json::from(&format!("{:08X}", emu.dma.dmadad[1] as u32))),
+            ("dad2", Json::from(&format!("{:08X}", emu.dma.dmadad[2] as u32))),
+            ("en1", Json::from(emu.dma.dmacnt_h[1].enable())),
+            ("en2", Json::from(emu.dma.dmacnt_h[2].enable())),
+            ("fifo_level", Json::from(fifo_level)),
+            ("predict", Json::from(predict)),
+            ("pred_ok", Json::from(pred_ok)),
+            ("pred_bad", Json::from(pred_bad)),
+            ("seq_late", Json::from(seq_late)),
+            ("fifo_target", Json::from(fifo_target)),
+            ("lat_avg", Json::from(lat_avg)),
+            ("slot_off", Json::from(slot_off)),
+            ("slot_locked", Json::from(slot_locked)),
+            ("lat_count", Json::from(lat_count)),
+            ("cap_n", Json::from(cap_n)),
+            ("engaged", Json::from(engaged)),
+            ("rate", Json::from(rate)),
+            ("spv", Json::from(spv)),
+            ("period", Json::from(period)),
+            ("reverb", Json::from(reverb)),
+            ("master", Json::from(master)),
+            ("baseA", Json::from(&format!("{:08X}", baseA as u32))),
+            ("baseB", Json::from(&format!("{:08X}", baseB as u32))),
+            ("unfed_b", Json::from(unfed_b)),
+            ("sndh", Json::from(&format!("{:04X}", sndh as u16))),
+            ("tm0", Json::from(emu.timer.tmd[0])),
+            ("tm1", Json::from(emu.timer.tmd[1])),
+            ("dma1_cnt", Json::from(emu.dma.dmacnt_l[1])),
+            ("dma2_cnt", Json::from(emu.dma.dmacnt_l[2])),
             ("ch", chans),
         ]);
         writeln!(fj, "{}", line).unwrap();
@@ -508,14 +481,14 @@ fn main() {
         if emu.mp2k.is_some() { (emu.mp2k_ref().engaged, emu.mp2k_ref().seq_late) } else { (false, 0) };
     println!(
         "{}",
-        jobj(vec![
-            ("frames", jint(frames)),
-            ("passes", jint(passes)),
-            ("eng_samples", jint(engA.len())),
-            ("hle_n", jint(hle.len() / 2)),
-            ("real_n", jint(real.len() / 2)),
-            ("engaged", jbool(engaged)),
-            ("seq_late", jint(seq_late)),
+        obj(vec![
+            ("frames", Json::from(frames)),
+            ("passes", Json::from(passes)),
+            ("eng_samples", Json::from(engA.len())),
+            ("hle_n", Json::from(hle.len() / 2)),
+            ("real_n", Json::from(real.len() / 2)),
+            ("engaged", Json::from(engaged)),
+            ("seq_late", Json::from(seq_late)),
         ])
     );
 }

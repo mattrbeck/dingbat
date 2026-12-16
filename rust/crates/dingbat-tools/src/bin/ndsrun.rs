@@ -88,56 +88,16 @@
 #[path = "../../../dingbat-tests/src/support/ndsrun.rs"]
 mod ndsrun;
 
+use dingbat_core::common::linkproto::crc32;
 use dingbat_core::common::rewind::REWIND_CAP_BYTES;
 use dingbat_core::common::calendar::to_calendar_seconds;
 use dingbat_core::nds::rewinding::{nds_rewind_frame, nds_rewind_tick, new_nds_rewind};
 use dingbat_core::nds::*;
+use dingbat_tools::cli::{extract_filename, strip_ext};
+use dingbat_util::num::{hex_arg, int_arg};
+use dingbat_util::opts::{Arg, Opts};
 use ndsrun::*;
 use std::time::Instant;
-
-/// The low `len` hex digits of x, upper case.
-fn to_hex(x: u64, len: usize) -> String {
-    let s = format!("{:016X}", x);
-    s[16 - len..].to_string()
-}
-
-/// `path` without its extension (a leading dot of the file name is not one).
-fn strip_ext(path: &str) -> String {
-    let b = path.as_bytes();
-    let mut i = b.len() as isize - 1;
-    while i >= 1 {
-        if b[i as usize] == b'.' {
-            break;
-        } else if b[i as usize] == b'/' {
-            return path.to_string();
-        }
-        i -= 1;
-    }
-    let mut ext_pos: isize = -1;
-    let mut j = i - 1;
-    while j >= 0 {
-        if b[j as usize] == b'/' {
-            ext_pos = -1;
-            break;
-        } else if b[j as usize] != b'.' {
-            ext_pos = i;
-            break;
-        }
-        j -= 1;
-    }
-    if ext_pos < 0 { path.to_string() } else { path[..ext_pos as usize].to_string() }
-}
-
-/// The part after the last `/` ("" for a path ending in `/`).
-fn extract_filename(path: &str) -> String {
-    if path.is_empty() || path.ends_with('/') {
-        return String::new();
-    }
-    match path.rfind('/') {
-        Some(k) => path[k + 1..].to_string(),
-        None => path.to_string(),
-    }
-}
 
 fn bytes_u16(s: &[u16]) -> Vec<u8> {
     let mut r = Vec::with_capacity(s.len() * 2);
@@ -165,52 +125,6 @@ fn read_file(path: &str) -> Vec<u8> {
 
 fn file_exists(path: &str) -> bool {
     std::path::Path::new(path).is_file()
-}
-
-enum Opt {
-    Argument(String),
-    Option(String, String),
-}
-
-/// The command line as options:
-/// `--key:val`, `--key=val`, or `--key val` for a long option not in
-/// `long_no_val`; a short option is only ever an unknown one here.
-fn getopt(args: &[String], long_no_val: &[&str]) -> Vec<Opt> {
-    let mut result = Vec::new();
-    let mut idx = 0usize;
-    while idx < args.len() {
-        let cmd = args[idx].trim_start_matches(|c| c == ' ' || c == '\t');
-        if let Some(rest) = cmd.strip_prefix("--") {
-            let end = rest.find(|c| c == ':' || c == '=' || c == ' ' || c == '\t').unwrap_or(rest.len());
-            let key = rest[..end].to_string();
-            let mut after = rest[end..].trim_start_matches(|c| c == ' ' || c == '\t');
-            if after.starts_with(':') || after.starts_with('=') {
-                after = after[1..].trim_start_matches(|c| c == ' ' || c == '\t');
-                if after.is_empty() && idx + 1 < args.len() {
-                    result.push(Opt::Option(key, args[idx + 1].clone()));
-                    idx += 2;
-                } else {
-                    result.push(Opt::Option(key, after.to_string()));
-                    idx += 1;
-                }
-            } else if !long_no_val.contains(&key.as_str()) && idx + 1 < args.len() {
-                result.push(Opt::Option(key, args[idx + 1].clone()));
-                idx += 2;
-            } else {
-                result.push(Opt::Option(key, String::new()));
-                idx += 1;
-            }
-        } else if let Some(rest) = cmd.strip_prefix('-') {
-            // every short option is unknown to ndsrun (it quits on the first)
-            let key = rest.chars().next().map(|c| c.to_string()).unwrap_or_default();
-            result.push(Opt::Option(key, String::new()));
-            idx += 1;
-        } else {
-            result.push(Opt::Argument(cmd.to_string()));
-            idx += 1;
-        }
-    }
-    result
 }
 
 fn main() {
@@ -262,153 +176,156 @@ fn main() {
     let mut state_hash: isize = 0;
     let mut screen_hash: isize = 0;
     let mut perf_t0 = Instant::now();
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let opts = getopt(
-        &args,
-        &[
-            "help",
-            "iolog",
-            "pcs",
-            "spilog",
-            "rumble-log",
-            "cartlog",
-            "state-layout",
-            "text-shots",
-            "gpu",
-            "gpu-skip",
-            "gpu-handback",
-            "rewind",
-        ],
-    );
-    for o in opts {
-        match o {
-            Opt::Argument(key) => rom = key,
-            Opt::Option(key, val) => match key.as_str() {
-                "frames" => frames = parse_int(&val),
-                "out" => outp = val,
-                "bios" => bios = val,
-                "boot" => {
-                    boot = match val.as_str() {
-                        "firmware" => NdsBoot::Firmware,
-                        "direct" => NdsBoot::Direct,
-                        _ => quit_msg("--boot firmware|direct"),
-                    }
+    // Every option but these takes a value, in the same word or the next.
+    let flags = [
+        "help",
+        "iolog",
+        "pcs",
+        "spilog",
+        "rumble-log",
+        "cartlog",
+        "state-layout",
+        "text-shots",
+        "gpu",
+        "gpu-skip",
+        "gpu-handback",
+        "rewind",
+    ];
+    let mut p = Opts::from_env();
+    while let Some(a) = p.next() {
+        let (key, val) = match a {
+            Arg::Word(w) => {
+                rom = w;
+                continue;
+            }
+            Arg::Opt(key, val) => (key, val),
+        };
+        let val = if flags.contains(&key.as_str()) { val } else { p.value(val) };
+        match key.as_str() {
+            "frames" => frames = int_arg(&val),
+            "out" => outp = val,
+            "bios" => bios = val,
+            "boot" => {
+                boot = match val.as_str() {
+                    "firmware" => NdsBoot::Firmware,
+                    "direct" => NdsBoot::Direct,
+                    _ => quit_msg("--boot firmware|direct"),
                 }
-                "trace9" => trace9 = parse_int(&val),
-                "trace7" => trace7 = parse_int(&val),
-                "trace-at" => trace_at = parse_int(&val),
-                "wav" => wav = val,
-                "save" => save = val,
-                "firmware-out" => fw_out = val,
-                "slot2" => slot2 = val,
-                "rumble-log" => rumble_log = true,
-                "rtc" => rtc_at = val,
-                "hd" => hd = parse_int(&val),
-                "hd-hash" => hd_hash = parse_int(&val),
-                "gpu" => gpu = true,
-                "gpu-skip" => gpu_skip = true,
-                "gpu-handback" => gpu_handback = true,
-                "rewind" => rewind_on = true,
-                "gpu-dump" => {
-                    let at: Vec<&str> = match val.rfind('@') {
-                        Some(k) => vec![&val[..k], &val[k + 1..]],
-                        None => vec![&val[..]],
+            }
+            "trace9" => trace9 = int_arg(&val),
+            "trace7" => trace7 = int_arg(&val),
+            "trace-at" => trace_at = int_arg(&val),
+            "wav" => wav = val,
+            "save" => save = val,
+            "firmware-out" => fw_out = val,
+            "slot2" => slot2 = val,
+            "rumble-log" => rumble_log = true,
+            "rtc" => rtc_at = val,
+            "hd" => hd = int_arg(&val),
+            "hd-hash" => hd_hash = int_arg(&val),
+            "gpu" => gpu = true,
+            "gpu-skip" => gpu_skip = true,
+            "gpu-handback" => gpu_handback = true,
+            "rewind" => rewind_on = true,
+            "gpu-dump" => {
+                let at: Vec<&str> = match val.rfind('@') {
+                    Some(k) => vec![&val[..k], &val[k + 1..]],
+                    None => vec![&val[..]],
+                };
+                gpu = true;
+                gpu_dir = at[0].to_string();
+                for f in at[1].split(',') {
+                    gpu_dumps.push(int_arg(f));
+                }
+            }
+            "mic" => {
+                let m: Vec<&str> = val.split('@').collect();
+                mic_path = m[0].to_string();
+                if m.len() > 1 {
+                    mic_at = int_arg(m[1]);
+                }
+            }
+            "perf-from" => perf_from = int_arg(&val),
+            "state-save" => {
+                for item in val.split(',') {
+                    let at: Vec<&str> = match item.rfind('@') {
+                        Some(k) => vec![&item[..k], &item[k + 1..]],
+                        None => vec![item],
                     };
-                    gpu = true;
-                    gpu_dir = at[0].to_string();
-                    for f in at[1].split(',') {
-                        gpu_dumps.push(parse_int(f));
+                    if at.len() != 2 {
+                        quit_msg("--state-save wants FILE@FRAME");
                     }
+                    state_saves.push((at[0].to_string(), int_arg(at[1])));
                 }
-                "mic" => {
-                    let m: Vec<&str> = val.split('@').collect();
-                    mic_path = m[0].to_string();
-                    if m.len() > 1 {
-                        mic_at = parse_int(m[1]);
-                    }
+            }
+            "state-load" => {
+                let at: Vec<&str> = match val.rfind('@') {
+                    Some(k) => vec![&val[..k], &val[k + 1..]],
+                    None => vec![&val[..]],
+                };
+                if at.len() == 2 && at[1].chars().all(|c| c.is_ascii_digit()) {
+                    state_load = at[0].to_string();
+                    state_load_frame = int_arg(at[1]);
+                } else {
+                    state_load = val.clone();
                 }
-                "perf-from" => perf_from = parse_int(&val),
-                "state-save" => {
-                    for item in val.split(',') {
-                        let at: Vec<&str> = match item.rfind('@') {
-                            Some(k) => vec![&item[..k], &item[k + 1..]],
-                            None => vec![item],
-                        };
-                        if at.len() != 2 {
-                            quit_msg("--state-save wants FILE@FRAME");
-                        }
-                        state_saves.push((at[0].to_string(), parse_int(at[1])));
-                    }
+            }
+            "state-layout" => state_layout = true,
+            "press" => presses.extend(parse_presses(&val)),
+            "peek9" => {
+                for a in val.split(',') {
+                    peek9.push(hex_arg(a) as u32);
                 }
-                "state-load" => {
-                    let at: Vec<&str> = match val.rfind('@') {
-                        Some(k) => vec![&val[..k], &val[k + 1..]],
-                        None => vec![&val[..]],
-                    };
-                    if at.len() == 2 && at[1].chars().all(|c| c.is_ascii_digit()) {
-                        state_load = at[0].to_string();
-                        state_load_frame = parse_int(at[1]);
-                    } else {
-                        state_load = val.clone();
-                    }
+            }
+            "dump9" | "dump7" => {
+                let d: Vec<&str> = val.split(':').collect();
+                dumps.push((key == "dump7", hex_arg(d[0]) as u32, hex_arg(d[1]), d[2].to_string()));
+            }
+            "peek7" => {
+                for a in val.split(',') {
+                    peek7.push(hex_arg(a) as u32);
                 }
-                "state-layout" => state_layout = true,
-                "press" => presses.extend(parse_presses(&val)),
-                "peek9" => {
-                    for a in val.split(',') {
-                        peek9.push(parse_hex_int(a) as u32);
-                    }
+            }
+            "shots" => {
+                for f in val.split(',') {
+                    shots.push(int_arg(f));
                 }
-                "dump9" | "dump7" => {
-                    let d: Vec<&str> = val.split(':').collect();
-                    dumps.push((key == "dump7", parse_hex_int(d[0]) as u32, parse_hex_int(d[1]), d[2].to_string()));
+            }
+            "ram-poke" => {
+                for item in val.split(',') {
+                    let at: Vec<&str> = item.split('@').collect();
+                    let av: Vec<&str> = at[0].split('=').collect();
+                    ram_pokes.push((hex_arg(av[0]) as u32, hex_arg(av[1]) as u32, int_arg(at[1])));
                 }
-                "peek7" => {
-                    for a in val.split(',') {
-                        peek7.push(parse_hex_int(a) as u32);
-                    }
+            }
+            "ram-peek" => {
+                for a in val.split(',') {
+                    ram_peek.push(hex_arg(a) as u32);
                 }
-                "shots" => {
-                    for f in val.split(',') {
-                        shots.push(parse_int(f));
-                    }
+            }
+            "ram-shots" => {
+                for f in val.split(',') {
+                    ram_shots.push(int_arg(f));
                 }
-                "ram-poke" => {
-                    for item in val.split(',') {
-                        let at: Vec<&str> = item.split('@').collect();
-                        let av: Vec<&str> = at[0].split('=').collect();
-                        ram_pokes.push((parse_hex_int(av[0]) as u32, parse_hex_int(av[1]) as u32, parse_int(at[1])));
-                    }
-                }
-                "ram-peek" => {
-                    for a in val.split(',') {
-                        ram_peek.push(parse_hex_int(a) as u32);
-                    }
-                }
-                "ram-shots" => {
-                    for f in val.split(',') {
-                        ram_shots.push(parse_int(f));
-                    }
-                }
-                "iolog" => iolog = true,
-                "spilog" => spilog = true,
-                "cartlog" => cartlog = true,
-                "prof" => {
-                    let r: Vec<&str> = val.split('-').collect();
-                    prof_from = parse_int(r[0]);
-                    prof_to = parse_int(r[1]);
-                }
-                "iolog-from" => iolog_from = parse_int(&val),
-                "pcs" => pcs = true,
-                "state-hash" => state_hash = parse_int(&val),
-                "screen-hash" => screen_hash = parse_int(&val),
-                "watch" => watch = parse_hex_int(&val) as u32,
-                "text" => text = val,
-                "text-offset" => text_offset = parse_int(&val),
-                "text-shots" => text_shots = true,
-                "bgshot" => shot = val,
-                _ => quit_msg(&format!("unknown option --{}", key)),
-            },
+            }
+            "iolog" => iolog = true,
+            "spilog" => spilog = true,
+            "cartlog" => cartlog = true,
+            "prof" => {
+                let r: Vec<&str> = val.split('-').collect();
+                prof_from = int_arg(r[0]);
+                prof_to = int_arg(r[1]);
+            }
+            "iolog-from" => iolog_from = int_arg(&val),
+            "pcs" => pcs = true,
+            "state-hash" => state_hash = int_arg(&val),
+            "screen-hash" => screen_hash = int_arg(&val),
+            "watch" => watch = hex_arg(&val) as u32,
+            "text" => text = val,
+            "text-offset" => text_offset = int_arg(&val),
+            "text-shots" => text_shots = true,
+            "bgshot" => shot = val,
+            _ => quit_msg(&format!("unknown option --{}", key)),
         }
     }
     if rom.len() == 0 && boot != NdsBoot::Firmware {
@@ -424,7 +341,7 @@ fn main() {
         let d: Vec<&str> = d0.split('-').collect();
         let mut f = [0isize; 6];
         for i in 0..core::cmp::min(6, d.len()) {
-            f[i] = parse_int(d[i]);
+            f[i] = int_arg(d[i]);
         }
         let secs = to_calendar_seconds(f[0], f[1], f[2], f[3], f[4], f[5]);
         n.rtc.set_fixed_clock(&mut n.sched, secs);
@@ -545,11 +462,11 @@ fn main() {
         }
         if pcs {
             println!(
-                "frame {} arm9 pc={}{} arm7 pc={}{}",
+                "frame {} arm9 pc={:08X}{} arm7 pc={:08X}{}",
                 f,
-                to_hex(n.arm9.next_pc as u64, 8),
+                n.arm9.next_pc as u32,
                 if n.arm9.halted { " H" } else { "  " },
-                to_hex(n.arm7.next_pc as u64, 8),
+                n.arm7.next_pc as u32,
                 if n.sleeping {
                     " S"
                 } else if n.arm7.halted {
@@ -564,17 +481,17 @@ fn main() {
         }
         if state_hash > 0 && (f + 1) % state_hash == 0 {
             let st = n.state_payload(false);
-            println!("statehash {} {}", f + 1, to_hex(crc32(&st) as u64, 8));
+            println!("statehash {} {:08X}", f + 1, crc32(&st) as u32);
         }
         if screen_hash > 0 && (f + 1) % screen_hash == 0 {
             let tb = bytes_u16(&n.gpu.top[..256 * 192]);
             let bb = bytes_u16(&n.gpu.bottom[..256 * 192]);
-            println!("screenhash {} {} {}", f + 1, to_hex(crc32(&tb) as u64, 8), to_hex(crc32(&bb) as u64, 8));
+            println!("screenhash {} {:08X} {:08X}", f + 1, crc32(&tb) as u32, crc32(&bb) as u32);
         }
         if hd_hash > 0 && hd > 1 && (f + 1) % hd_hash == 0 {
             let tb = bytes_u16(&n.gpu.hd_top);
             let bb = bytes_u16(&n.gpu.hd_bottom);
-            println!("hdhash {} {} {}", f + 1, to_hex(crc32(&tb) as u64, 8), to_hex(crc32(&bb) as u64, 8));
+            println!("hdhash {} {:08X} {:08X}", f + 1, crc32(&tb) as u32, crc32(&bb) as u32);
         }
         if gpu_dumps.contains(&(f + 1)) {
             // <gpu_dir>/f<frame>_
@@ -620,7 +537,7 @@ fn main() {
                     | ((n.main_ram[i + 1] as u32) << 8)
                     | ((n.main_ram[i + 2] as u32) << 16)
                     | ((n.main_ram[i + 3] as u32) << 24);
-                line.push_str(&format!(" {}={}", to_hex(a as u64, 8), to_hex(v as u64, 8)));
+                line.push_str(&format!(" {:08X}={:08X}", a as u32, v as u32));
             }
             println!("{}", line);
         }
@@ -679,7 +596,7 @@ fn main() {
         write_png(&format!("{}_shots.png", strip_ext(&outp)), w as isize, (rows * 194) as isize, &sheet);
     }
     if wav.len() > 0 {
-        write_file(&wav, &spu::wav_bytes(&audio));
+        write_file(&wav, &dingbat_util::wav::stereo16_f32(&audio, spu::SAMPLE_RATE as u32));
         println!("audio: {} frames -> {}", audio.len() / 2, wav);
     }
     if save.len() > 0 {
@@ -720,13 +637,8 @@ fn main() {
         write_png(&outp, 256, 384, &px);
     }
     println!(
-        "frames={} arm9 instrs={} pc=0x{} arm7 instrs={} pc=0x{} -> {}",
-        frames,
-        n.arm9.instr_count,
-        to_hex(n.arm9.next_pc as u64, 8),
-        n.arm7.instr_count,
-        to_hex(n.arm7.next_pc as u64, 8),
-        outp
+        "frames={} arm9 instrs={} pc=0x{:08X} arm7 instrs={} pc=0x{:08X} -> {}",
+        frames, n.arm9.instr_count, n.arm9.next_pc as u32, n.arm7.instr_count, n.arm7.next_pc as u32, outp
     );
     // speed-up statistics (docs/nds/perf.md)
     println!(
@@ -747,16 +659,16 @@ fn main() {
         }
     }
     if pcs {
-        let regions: Vec<String> = n.cp15.prot_regions.iter().map(|&it| to_hex(it as u64, 8)).collect();
+        let regions: Vec<String> = n.cp15.prot_regions.iter().map(|&it| format!("{:08X}", it as u32)).collect();
         println!(
-            "cp15 control={} icache={} dcache={} regions={} ic={} dc={} wb={} dc_lines_apart={}",
-            to_hex(n.cp15.control as u64, 8),
+            "cp15 control={:08X} icache={} dcache={} regions={} ic={:02X} dc={:02X} wb={:02X} dc_lines_apart={}",
+            n.cp15.control as u32,
             n.tm.ic_on,
             n.tm.dc_on,
             regions.join(","),
-            to_hex(n.cp15.icache_cfg as u64, 2),
-            to_hex(n.cp15.dcache_cfg as u64, 2),
-            to_hex(n.cp15.wbuf_cfg as u64, 2),
+            n.cp15.icache_cfg as u8,
+            n.cp15.dcache_cfg as u8,
+            n.cp15.wbuf_cfg as u8,
             n.tm.shadows
         );
     }
@@ -774,9 +686,9 @@ fn main() {
         write_file(file, &bytes);
     }
     for &a in &peek9 {
-        println!("arm9 [{}] = {}", to_hex(a as u64, 8), to_hex(<Arm9Bus as ArmBus>::read32(&mut n, a) as u64, 8));
+        println!("arm9 [{:08X}] = {:08X}", a as u32, (<Arm9Bus as ArmBus>::read32(&mut n, a) as u64) as u32);
     }
     for &a in &peek7 {
-        println!("arm7 [{}] = {}", to_hex(a as u64, 8), to_hex(<Arm7Bus as ArmBus>::read32(&mut n, a) as u64, 8));
+        println!("arm7 [{:08X}] = {:08X}", a as u32, (<Arm7Bus as ArmBus>::read32(&mut n, a) as u64) as u32);
     }
 }

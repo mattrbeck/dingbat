@@ -20,6 +20,7 @@ mod ndsrun;
 
 use dingbat_core::nds::engine2d::COMPOSITE_BY_SEARCH;
 use dingbat_core::nds::*;
+use dingbat_util::rng::Rand;
 use ndsrun::write_png;
 use std::cell::{Cell, RefCell};
 
@@ -43,63 +44,6 @@ fn hex4(v: u16) -> String {
 fn expect_px(g: &Nds, top: bool, x: isize, y: isize, want: u16, name: &str) {
     let got = if top { g.gpu.top[(y * 256 + x) as usize] } else { g.gpu.bottom[(y * 256 + x) as usize] };
     check(got == want, name, &format!("({},{}) got {} want {}", x, y, hex4(got), hex4(want)));
-}
-
-/// A xoroshiro128+ generator: the scenes it draws are fixed by the seed.
-struct Xoroshiro {
-    a0: u64,
-    a1: u64,
-}
-
-impl Xoroshiro {
-    fn next(&mut self) -> u64 {
-        let s0 = self.a0;
-        let mut s1 = self.a1;
-        let result = s0.wrapping_add(s1);
-        s1 = s1 ^ s0;
-        self.a0 = s0.rotate_left(55) ^ s1 ^ (s1 << 14);
-        self.a1 = s1.rotate_left(36);
-        result
-    }
-    fn init(seed: i64) -> Xoroshiro {
-        let seed = if seed != 0 { seed } else { i32::MAX as i64 };
-        let mut s = Xoroshiro { a0: (seed >> 16) as u64, a1: (seed & 0xffff) as u64 };
-        // the xoroshiro128+ jump
-        let helper = [0xbeac0467eba5facbu64, 0xd86b048b86aa9922u64];
-        let mut s0 = 0u64;
-        let mut s1 = 0u64;
-        for i in 0..helper.len() {
-            for b in 0..64u64 {
-                if (helper[i] & (1u64 << b)) != 0 {
-                    s0 = s0 ^ s.a0;
-                    s1 = s1 ^ s.a1;
-                }
-                let _ = s.next();
-            }
-        }
-        s.a0 = s0;
-        s.a1 = s1;
-        s
-    }
-    fn rand(&mut self, max: isize) -> isize {
-        let max = max as u64;
-        if max == 0 {
-            return 0;
-        }
-        if max == u64::MAX {
-            return self.next() as isize;
-        }
-        let rand_max = u64::MAX;
-        let mut iters = 0;
-        loop {
-            let x = self.next();
-            if x <= rand_max - (rand_max % max) || iters > 20 {
-                return (x % (max + 1)) as isize;
-            } else {
-                iters += 1;
-            }
-        }
-    }
 }
 
 // --- setup helpers ------------------------------------------------------------
@@ -766,7 +710,7 @@ fn scene_mmem_dma() {
 /// priorities, windows, effects and mosaic, every line drawn both ways.
 fn scene_composite_fuzz() {
     println!("compositing: painted layers equal the per-pixel search");
-    let mut r = Xoroshiro::init(0x2D2D);
+    let mut r = Rand::jumped(0x2D2D);
     let mut line3d = [0u32; 256];
     let mut lines: isize = 0;
     let mut diffs: isize = 0;

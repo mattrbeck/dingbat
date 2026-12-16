@@ -7,14 +7,10 @@
 
 use dingbat_core::gba::*;
 use dingbat_tools::cli::*;
+use dingbat_util::image;
 
 fn write_ppm(path: &str, buf: &[u16]) {
-    let mut f: Vec<u8> = Vec::new();
-    f.extend_from_slice(b"P6\n240 160\n255\n");
-    for &pixel in buf {
-        bgr555_rgb(pixel, &mut f);
-    }
-    write_file(path, &f);
+    write_file(path, &image::ppm(240, 160, buf, image::bgr555_rgb));
 }
 
 fn main() {
@@ -31,7 +27,7 @@ fn main() {
     let mut shots: Vec<isize> = Vec::new();
     for tok in args[4].split(',') {
         if tok.len() > 0 {
-            shots.push(parse_int(tok));
+            shots.push(int_arg(tok));
         }
     }
     let want_state = args.len() > 5 && args[5] == "--state";
@@ -49,7 +45,7 @@ fn main() {
     // RTC carts read the host wall clock: freeze it for reproducible states.
     let rtc_epoch = get_env("ROMFUZZ_RTC_EPOCH");
     if rtc_epoch.len() > 0 {
-        emu.enable_deterministic_rtc(parse_int(&rtc_epoch) as i64);
+        emu.enable_deterministic_rtc(int_arg(&rtc_epoch) as i64);
     }
 
     let mut max_frame: isize = 0;

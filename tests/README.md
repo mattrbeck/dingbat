@@ -353,7 +353,7 @@ Screenshot notes:
 
 - Reference PNGs already match `write_ppm` (DMG `#000000/#555555/#AAAAAA/#FFFFFF`, CGB
   channels `(X<<3)|(X>>2)`). A suite comparing at ~0% is a frame count, a device, or a PNG
-  format problem — `support/png_reader.rs` fails on anything it cannot decode.
+  format problem — `dingbat-util`'s PNG reader (`src/image/png_read.rs`) fails on anything it cannot decode.
 - CGB-compatibility-mode references (a CGB booting a non-CGB cart) use mealybug's
   documented palette: background `#000000/#0063C6/#7BFF31/#FFFFFF`, objects
   `#000000/#943939/#FF8484/#FFFFFF`. Every mealybug cart is DMG-flagged, so its `_cgb_c`

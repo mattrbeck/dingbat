@@ -7,22 +7,12 @@
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
 use dingbat_core::gb::*;
+use dingbat_util::image;
 use std::io::Write;
 use std::path::Path;
 
-fn bgr_rgb(c: u16) -> [u8; 3] {
-    let r = (c & 0x1F) as isize;
-    let g = ((c >> 5) & 0x1F) as isize;
-    let b = ((c >> 10) & 0x1F) as isize;
-    [((r << 3) | (r >> 2)) as u8, ((g << 3) | (g >> 2)) as u8, ((b << 3) | (b >> 2)) as u8]
-}
 fn write_ppm(path: &Path, buf: &[u16]) {
-    let mut f = std::io::BufWriter::new(std::fs::File::create(path).expect("open"));
-    f.write_all(format!("P6\n{} {}\n255\n", GB_WIDTH, GB_HEIGHT).as_bytes()).unwrap();
-    for &px in buf {
-        let c = bgr_rgb(px);
-        f.write_all(&c).unwrap();
-    }
+    std::fs::write(path, image::ppm(GB_WIDTH as usize, GB_HEIGHT as usize, buf, image::bgr555_rgb)).expect("open");
 }
 
 fn load(rom: &str, state: &str) -> Box<Gb> {

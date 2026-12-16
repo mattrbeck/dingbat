@@ -12,20 +12,18 @@
 #![allow(non_snake_case, non_upper_case_globals, non_camel_case_types, unused)]
 
 mod builders;
-mod json;
-mod util;
-#[path = "../../support/png_reader.rs"]
-mod png_reader;
 mod results;
 mod suites;
+mod util;
 mod zip;
 
 pub use builders::*;
-pub use json::*;
-pub use util::*;
-pub use png_reader::*;
+pub use dingbat_util::image::{PngImage, read_png};
+pub use dingbat_util::json::Json;
+use dingbat_util::opts::{Arg, Opts};
 pub use results::*;
 pub use suites::*;
+pub use util::*;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -530,12 +528,9 @@ pub fn run_test(test: &TestDef, harness_path: &str) -> TestResult {
         if test.expected_hash.len() > 0 {
             // No reference image ships with these ROMs; the gate is a pinned frame
             // hash (build_jsmolka_tests).
-            let mut h = 0xCBF29CE484222325u64;
-            for c in read_file_bytes(&tmp_ppm) {
-                h = (h ^ (c as u64)).wrapping_mul(0x100000001B3u64);
-            }
+            let h = dingbat_util::hash::fnv1a64(&read_file_bytes(&tmp_ppm));
             remove_file(&tmp_ppm);
-            let got = to_hex(h, 16);
+            let got = format!("{:016X}", h);
             if test.expected_hash == "unpinned" {
                 return TestResult {
                     name: test.name.clone(),
@@ -758,75 +753,6 @@ pub fn run_test(test: &TestDef, harness_path: &str) -> TestResult {
     }
 }
 
-/// The command line, as far as main() reads it: `--key[=|:]val` long options,
-/// `-abc` short ones (one per character), everything else an argument.
-#[derive(PartialEq)]
-enum CmdLineKind {
-    cmdEnd,
-    cmdArgument,
-    cmdLongOption,
-    cmdShortOption,
-}
-use CmdLineKind::*;
-
-struct OptParser {
-    cmds: Vec<String>,
-    idx: usize,
-    short_rest: String,
-    kind: CmdLineKind,
-    key: String,
-    val: String,
-}
-
-impl OptParser {
-    fn next(&mut self) {
-        if self.short_rest.len() > 0 {
-            let rest = std::mem::take(&mut self.short_rest);
-            self.short(&rest);
-            return;
-        }
-        if self.idx >= self.cmds.len() {
-            self.kind = cmdEnd;
-            return;
-        }
-        let cmd = self.cmds[self.idx].clone();
-        self.idx += 1;
-        self.key.clear();
-        self.val.clear();
-        if let Some(body) = cmd.strip_prefix("--") {
-            self.kind = cmdLongOption;
-            match body.find(|c| c == ':' || c == '=') {
-                Some(p) => {
-                    self.key = body[..p].to_string();
-                    self.val = body[p + 1..].to_string();
-                }
-                None => self.key = body.to_string(),
-            }
-        } else if cmd.len() > 1 && cmd.starts_with('-') {
-            self.short(&cmd[1..]);
-        } else {
-            self.kind = cmdArgument;
-            self.key = cmd;
-        }
-    }
-
-    fn short(&mut self, s: &str) {
-        self.kind = cmdShortOption;
-        self.key.clear();
-        self.val.clear();
-        let mut chars = s.chars();
-        if let Some(c) = chars.next() {
-            self.key.push(c);
-        }
-        let rest = chars.as_str();
-        if rest.starts_with(':') || rest.starts_with('=') {
-            self.val = rest[1..].to_string();
-        } else {
-            self.short_rest = rest.to_string();
-        }
-    }
-}
-
 fn main() {
     let harness_name = "dingbat_test";
     // DINGBAT_TEST_HARNESS, else the harness beside this executable.
@@ -849,36 +775,19 @@ fn main() {
     let mut gba_only = false;
     let mut sst_only = false;
     let mut docboy_only = false;
-    let mut p = OptParser {
-        cmds: std::env::args().skip(1).collect(),
-        idx: 0,
-        short_rest: String::new(),
-        kind: cmdEnd,
-        key: String::new(),
-        val: String::new(),
-    };
-    loop {
-        p.next();
-        match p.kind {
-            cmdEnd => break,
-            cmdArgument => {}
-            cmdLongOption | cmdShortOption => match p.key.as_str() {
+    let mut p = Opts::from_env();
+    while let Some(arg) = p.next() {
+        match arg {
+            Arg::Word(_) => {}
+            Arg::Opt(key, val) => match key.as_str() {
                 "bios" => {
-                    let mut v = p.val.clone();
-                    if v.len() == 0 {
-                        p.next();
-                        v = p.key.clone();
-                    }
+                    let v = p.value(val);
                     bios_path = v.clone();
                     screenshot_bios.with(|b| *b.borrow_mut() = v);
                 }
                 "apu" => apu_only = true,
                 "suite" => {
-                    let mut v = p.val.clone();
-                    if v.len() == 0 {
-                        p.next();
-                        v = p.key.clone();
-                    }
+                    let v = p.value(val);
                     if v == "apu" {
                         apu_only = true;
                     } else if v == "gba" {

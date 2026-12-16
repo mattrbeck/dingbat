@@ -61,8 +61,8 @@ fn twin_run<T: SoakCore, F: Fn() -> Box<T>>(
             ));
             return;
         }
-        if distinct_seen.len() < 64 && !distinct_seen.contains(&fnv(&a)) {
-            distinct_seen.push(fnv(&a));
+        if distinct_seen.len() < 64 && !distinct_seen.contains(&fnv1a64(&a)) {
+            distinct_seen.push(fnv1a64(&a));
         }
     }
     if distinct_seen.len() < 8 {

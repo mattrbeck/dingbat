@@ -62,7 +62,7 @@ pub fn netlink_test(
             return 1;
         };
         let host = &connect_to[..colon];
-        let port = parse_int_or_die(&connect_to[colon + 1..]) as u16;
+        let port = int_arg(&connect_to[colon + 1..]) as u16;
         let mut connected = None;
         for _attempt in 0..40 {
             // the listener may still be starting up
@@ -290,12 +290,8 @@ pub fn spec_link_test(rom: &str, bios_path: &str, contract: LinkContract, delay:
     require!(base.done0 && base.done1, "reference (spec OFF) never finished");
     require!(base.fail0 == 0 && base.fail1 == 0, "reference contract checks failed");
     println!(
-        "SPECLINK reference (OFF, delay {delay}): unit0 hash {}, unit1 hash {}, {} steps, {}+{} stalls",
-        to_hex(base.hash0 as u64, 8),
-        to_hex(base.hash1 as u64, 8),
-        base.steps,
-        base.stalls0,
-        base.stalls1
+        "SPECLINK reference (OFF, delay {delay}): unit0 hash {:08X}, unit1 hash {:08X}, {} steps, {}+{} stalls",
+        base.hash0 as u32, base.hash1 as u32, base.steps, base.stalls0, base.stalls1
     );
 
     for d in [0, delay] {
@@ -305,11 +301,8 @@ pub fn spec_link_test(rom: &str, bios_path: &str, contract: LinkContract, delay:
         require!(
             on.hash0 == base.hash0 && on.hash1 == base.hash1,
             format!(
-                "spec ON (delay {d}) EWRAM log differs from blocking path (unit0 {} vs {}, unit1 {} vs {})",
-                to_hex(on.hash0 as u64, 8),
-                to_hex(base.hash0 as u64, 8),
-                to_hex(on.hash1 as u64, 8),
-                to_hex(base.hash1 as u64, 8)
+                "spec ON (delay {d}) EWRAM log differs from blocking path (unit0 {:08X} vs {:08X}, unit1 {:08X} vs {:08X})",
+                on.hash0 as u32, base.hash0 as u32, on.hash1 as u32, base.hash1 as u32
             )
         );
         println!(

@@ -26,92 +26,11 @@ use dingbat_core::nds::types::Nds;
 use dingbat_core::util::float_str;
 use dingbat_core::{gb, gba, nds};
 use dingbat_tools::cli::*;
+use dingbat_util::rng::Rand;
 use std::cell::{Cell, RefCell};
 use std::io::Write;
 use std::os::unix::process::ExitStatusExt;
 use std::time::{Duration, Instant};
-
-// ---------------------------------------------------------------------------
-// xoroshiro128+ with its seeding and range reduction pinned: a seed always
-// gives the same mutants
-
-#[derive(Clone, Copy)]
-struct Rand {
-    a0: u64,
-    a1: u64,
-}
-
-fn rotl(x: u64, k: u64) -> u64 {
-    (x << k) | (x >> (64 - k))
-}
-
-impl Rand {
-    fn next(&mut self) -> u64 {
-        let s0 = self.a0;
-        let mut s1 = self.a1;
-        let result = s0.wrapping_add(s1);
-        s1 = s1 ^ s0;
-        self.a0 = rotl(s0, 55) ^ s1 ^ (s1 << 14);
-        self.a1 = rotl(s1, 36);
-        result
-    }
-
-    fn skip_random_numbers(&mut self) {
-        const helper: [u64; 2] = [0xbeac0467eba5facbu64, 0xd86b048b86aa9922u64];
-        let (mut s0, mut s1) = (0u64, 0u64);
-        for i in 0..helper.len() {
-            for b in 0..64 {
-                if (helper[i] & (1u64 << b)) != 0 {
-                    s0 = s0 ^ self.a0;
-                    s1 = s1 ^ self.a1;
-                }
-                self.next();
-            }
-        }
-        self.a0 = s0;
-        self.a1 = s1;
-    }
-
-    /// A value in 0..=max
-    fn rand_u64(&mut self, max: u64) -> u64 {
-        if max == 0 {
-            return 0;
-        }
-        if max == u64::MAX {
-            return self.next();
-        }
-        let rand_max = u64::MAX;
-        let mut iters = 0;
-        loop {
-            let x = self.next();
-            // avoid `mod` bias
-            if x <= rand_max - (rand_max % max) || iters > 20 {
-                return x % (max + 1);
-            } else {
-                iters += 1;
-            }
-        }
-    }
-
-    /// A value in 0..=max
-    fn rand_max(&mut self, max: isize) -> isize {
-        self.rand_u64(max as u64) as isize
-    }
-
-    /// A value in a..=b
-    fn rand_range(&mut self, a: isize, b: isize) -> isize {
-        assert!(a <= b);
-        (self.rand_u64((b as u64).wrapping_sub(a as u64)).wrapping_add(a as u64)) as isize
-    }
-}
-
-fn init_rand(seed: i64) -> Rand {
-    let seed = if seed != 0 { seed } else { i32::MAX as i64 };
-    let mut result = Rand { a0: (seed >> 16) as u64, a1: (seed & 0xffff) as u64 };
-    result.skip_random_numbers();
-    result.next();
-    result
-}
 
 // ---------------------------------------------------------------------------
 
@@ -147,7 +66,7 @@ fn mutate(base: &[u8], rng: &mut Rand, aggressive: bool, fields: &[isize]) -> Ve
     let n = if aggressive { rng.rand_range(1, 64) } else { rng.rand_range(1, 4) };
     for _ in 0..n {
         let i = if fields.len() > 0 {
-            payload_lo + fields[rng.rand_max(fields.len() as isize - 1) as usize]
+            payload_lo + fields[rng.rand(fields.len() as isize - 1) as usize]
         } else {
             rng.rand_range(payload_lo, result.len() as isize - 1)
         } as usize;
@@ -224,7 +143,7 @@ thread_local! {
 fn child_core(args: &[String]) -> ! {
     let rom = &args[0];
     let mutant = read_file(&args[1]);
-    let post = parse_int(&args[2]);
+    let post = int_arg(&args[2]);
     let (load_label, run_label) = (args[3].clone(), args[4].clone());
     let ext = split_file(rom).2.to_ascii_lowercase();
     let is_gba = ext == ".gba" || ext == ".bin";
@@ -348,7 +267,7 @@ fn child_nds(args: &[String]) -> ! {
     let rom = read_file(&args[0]);
     let base_image = read_file(&args[1]);
     let mutant = read_file(&args[2]);
-    let post = parse_int(&args[3]);
+    let post = int_arg(&args[3]);
     let what = args[4].clone();
     let mut m = nds_machine(rom);
     if !m.load_state_bytes(&base_image) {
@@ -392,7 +311,7 @@ fn nds_main(args: &[String]) -> ! {
     // The base state: a frame count or a state file (STATEFUZZ_BASE)
     let base_arg = std::env::var("STATEFUZZ_BASE").unwrap_or("120".to_string());
     if base_arg.bytes().all(|c| c.is_ascii_digit()) {
-        for _ in 0..parse_int(&base_arg) {
+        for _ in 0..int_arg(&base_arg) {
             m.run_frame();
         }
     } else if !m.load_state_bytes(&read_file(&base_arg)) {
@@ -441,7 +360,7 @@ fn nds_main(args: &[String]) -> ! {
         // Name the field at each payload offset (a sweep's finding)
         let all = m.state_blocks(1, false);
         for a in &args[2..] {
-            let off = parse_int(a);
+            let off = int_arg(a);
             let mut section = String::new();
             for b in &all {
                 if b.1 == b.2 {
@@ -471,16 +390,16 @@ fn nds_main(args: &[String]) -> ! {
     }
 
     let sweep_mode = args[1] == "sweep";
-    let iters = if sweep_mode || args[1] == "poke" { 0 } else { parse_int(&args[1]) };
-    let seed = if args.len() > 2 { parse_int(&args[2]) } else { 12345 };
-    let post = if args.len() > 3 { parse_int(&args[3]) } else { 4 };
+    let iters = if sweep_mode || args[1] == "poke" { 0 } else { int_arg(&args[1]) };
+    let seed = if args.len() > 2 { int_arg(&args[2]) } else { 12345 };
+    let post = if args.len() > 3 { int_arg(&args[3]) } else { 4 };
 
     if args[1] == "poke" {
         let off = (hs + seed) as usize;
         let mut mutant = base.clone();
         mutant[off] = (post & 0xFF) as u8;
         reseal(&mut mutant);
-        println!("poking payload offset {} := 0x{}", seed, to_hex((post & 0xFF) as u64, 2));
+        println!("poking payload offset {} := 0x{:02X}", seed, (post & 0xFF) as u8);
         let loaded = m.load_state_bytes(&mutant);
         println!("  load -> {} {}", loaded, last_state_error());
         for i in 0..8 {
@@ -547,15 +466,15 @@ fn nds_main(args: &[String]) -> ! {
         let mut hi: isize = total;
         if args.len() > 4 && args[4].contains('/') {
             let kn: Vec<&str> = args[4].split('/').collect();
-            let (k, nn) = (parse_int(kn[0]), parse_int(kn[1]));
+            let (k, nn) = (int_arg(kn[0]), int_arg(kn[1]));
             let a = fields.len() as isize * k / nn;
             let b = fields.len() as isize * (k + 1) / nn;
             lo = if a < fields.len() as isize { fields[a as usize] } else { total };
             hi = if b < fields.len() as isize { fields[b as usize] } else { total };
         } else if args.len() > 4 {
-            lo = parse_int(&args[4]);
+            lo = int_arg(&args[4]);
             if args.len() > 5 {
-                hi = parse_int(&args[5]).min(total);
+                hi = int_arg(&args[5]).min(total);
             }
         }
         let (mut bad, mut refused, mut tried) = (0isize, 0isize, 0isize);
@@ -573,7 +492,7 @@ fn nds_main(args: &[String]) -> ! {
             tried += 1;
             try_one(
                 &mutant,
-                &format!("payload offset {} (0x{}) := 0x{}", poff, to_hex(poff as u64, 6), to_hex(bval as u64, 2)),
+                &format!("payload offset {} (0x{:06X}) := 0x{:02X}", poff, poff as u64 & 0xFFFFFF, bval as u8),
                 &mut refused,
                 &mut bad,
             );
@@ -582,21 +501,14 @@ fn nds_main(args: &[String]) -> ! {
             }
         }
         println!(
-            "\nSWEEP {} byte=0x{} offsets {}..<{} of {}: {} bytes tried, refused {}, UNCONTAINED {}",
-            args[0],
-            to_hex(bval as u64, 2),
-            lo,
-            hi,
-            total,
-            tried,
-            refused,
-            bad
+            "\nSWEEP {} byte=0x{:02X} offsets {}..<{} of {}: {} bytes tried, refused {}, UNCONTAINED {}",
+            args[0], bval as u8, lo, hi, total, tried, refused, bad
         );
         let _ = std::fs::remove_file(&base_path);
         std::process::exit(if bad > 0 { 1 } else { 0 });
     }
 
-    let mut rng = init_rand(seed as i64);
+    let mut rng = Rand::new(seed as i64);
     let (mut bad, mut refused) = (0isize, 0isize);
     for it in 0..iters {
         let mutant = mutate(&base, &mut rng, it % 3 == 0, &fields);
@@ -607,7 +519,7 @@ fn nds_main(args: &[String]) -> ! {
             let mut changed: Vec<String> = Vec::new();
             for i in hs as usize..base.len().min(mutant.len()) {
                 if base[i] != mutant[i] {
-                    changed.push(format!("{}:=0x{}", i as isize - hs, to_hex(mutant[i] as u64, 2)));
+                    changed.push(format!("{}:=0x{:02X}", i as isize - hs, mutant[i] as u8));
                 }
             }
             println!(
@@ -715,7 +627,7 @@ fn main() {
             println!("usage: statefuzz <rom> dump <out.state> [frames]");
             std::process::exit(2);
         }
-        let frames = if args.len() > 3 { parse_int(&args[3]) } else { 120 };
+        let frames = if args.len() > 3 { int_arg(&args[3]) } else { 120 };
         let mut e = new_core(&rom, is_gba);
         for _ in 0..frames {
             e.step_frame();
@@ -727,10 +639,10 @@ fn main() {
     }
 
     let sweep_mode = args[1] == "sweep";
-    let iters = if sweep_mode || args[1] == "poke" { 0 } else { parse_int(&args[1]) };
-    let seed = if args.len() > 2 { parse_int(&args[2]) } else { 12345 };
-    let post = if args.len() > 3 { parse_int(&args[3]) } else { 4 };
-    let mut rng = init_rand(seed as i64);
+    let iters = if sweep_mode || args[1] == "poke" { 0 } else { int_arg(&args[1]) };
+    let seed = if args.len() > 2 { int_arg(&args[2]) } else { 12345 };
+    let post = if args.len() > 3 { int_arg(&args[3]) } else { 4 };
+    let mut rng = Rand::new(seed as i64);
     let hs = STATE_HEADER_SIZE;
 
     // A pristine state to mutate.
@@ -748,7 +660,7 @@ fn main() {
         let mut mutant = base.clone();
         mutant[off] = (post & 0xFF) as u8;
         reseal(&mut mutant);
-        println!("poking payload offset {} := 0x{}", seed, to_hex((post & 0xFF) as u64, 2));
+        println!("poking payload offset {} := 0x{:02X}", seed, (post & 0xFF) as u8);
         let mut e = new_core(&rom, is_gba);
         println!("  load -> {}", e.load_state_bytes(&mutant));
         for i in 0..8 {
@@ -767,8 +679,8 @@ fn main() {
         let mut refused = 0;
         let total = base.len() as isize - hs;
         // Optional payload offset range [lo, hi), to shard a sweep
-        let lo = if args.len() > 4 { parse_int(&args[4]) } else { 0 };
-        let hi = if args.len() > 5 { parse_int(&args[5]).min(total) } else { total };
+        let lo = if args.len() > 4 { int_arg(&args[4]) } else { 0 };
+        let hi = if args.len() > 5 { int_arg(&args[5]).min(total) } else { total };
         for off in hs + lo..hs + hi {
             if base[off as usize] == bval {
                 continue;
@@ -778,10 +690,10 @@ fn main() {
             reseal(&mut mutant);
             let poff = off - hs;
             let label = format!(
-                "[UNCONTAINED] payload offset {} (0x{}) := 0x{}",
+                "[UNCONTAINED] payload offset {} (0x{:06X}) := 0x{:02X}",
                 poff,
-                to_hex(poff as u64, 6),
-                to_hex(bval as u64, 2)
+                poff as u64 & 0xFFFFFF,
+                bval as u8
             );
             match run_core_child(&rom, &mutant, post, &label, &label) {
                 Some(0) => {}
@@ -793,14 +705,8 @@ fn main() {
             }
         }
         println!(
-            "\nSWEEP {} byte=0x{} offsets {}..<{} of {}, refused {}, UNCONTAINED {}",
-            rom,
-            to_hex(bval as u64, 2),
-            lo,
-            hi,
-            total,
-            refused,
-            bad
+            "\nSWEEP {} byte=0x{:02X} offsets {}..<{} of {}, refused {}, UNCONTAINED {}",
+            rom, bval as u8, lo, hi, total, refused, bad
         );
         std::process::exit(if bad > 0 { 1 } else { 0 });
     }

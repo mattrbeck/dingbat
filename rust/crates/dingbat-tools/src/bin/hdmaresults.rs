@@ -32,7 +32,7 @@ fn main() {
         println!("usage: hdmaresults <rom> [frames] [model]");
         std::process::exit(1);
     }
-    let frames = if args.len() > 1 { parse_int(&args[1]) } else { 400 };
+    let frames = if args.len() > 1 { int_arg(&args[1]) } else { 400 };
     let model = if args.len() > 2 { args[2].clone() } else { "cgbc".to_string() };
 
     let mut emu = or_die(new_gb("", &args[0], true, false, false, false));

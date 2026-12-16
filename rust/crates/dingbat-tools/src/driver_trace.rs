@@ -50,11 +50,11 @@ fn log_io(emu: &mut Gba, address: u32, value: u8) {
         write_line(
             &APULOG,
             format!(
-                "{} {} {} {}",
+                "{} {} {:08X} {:02X}",
                 FRAME.with(|c| c.get()),
                 now - emu.frame_start_cycles as i64,
-                to_hex((0x04000000u32 | a) as u64, 8),
-                to_hex(value as u64, 2)
+                (0x04000000u32 | a) as u32,
+                value as u8
             ),
         );
     }
@@ -94,7 +94,7 @@ fn swilog_swi(emu: &mut Gba, n: u32) {
         NUM.with(|c| c.set(n));
         let mut regs = String::new();
         for k in 0..=3 {
-            regs.push_str(&format!(" {}", to_hex(emu.cpu.r[k] as u64, 8)));
+            regs.push_str(&format!(" {:08X}", emu.cpu.r[k] as u32));
         }
         REGS.with_borrow_mut(|r| *r = regs);
     }
@@ -107,10 +107,10 @@ fn swilog_pc(emu: &mut Gba, pc: u32) {
         write_line(
             &SWILOG,
             format!(
-                "{} {} {} {} {}{}",
+                "{} {:02X} {:08X} {} {}{}",
                 FRAME.with(|c| c.get()),
-                to_hex(NUM.with(|c| c.get()) as u64, 2),
-                to_hex(ret as u64, 8),
+                NUM.with(|c| c.get()) as u8,
+                ret as u32,
                 t0,
                 absnow(emu) - t0,
                 REGS.with_borrow(|r| r.clone())
@@ -132,7 +132,7 @@ impl Trace {
     pub fn rundigest(&self, emu: &mut Gba, arg: &str, frame: &mut isize) -> Result<Vec<String>, String> {
         BD_PC_HOOK.with(|c| c.set(Some(digest_pc)));
         // parsed after the hook goes in: a bad count leaves it in
-        let n = try_parse_int(arg)? as isize;
+        let n = parse_int(arg)? as isize;
         let mut outs: Vec<String> = Vec::new();
         for _ in 1..=n {
             CNT.with(|c| c.set(0));
@@ -141,11 +141,11 @@ impl Trace {
             emu.step_frame();
             super::next_frame(frame);
             outs.push(format!(
-                "{}:{}:{}:{}",
-                to_hex(super::fb_hash(&emu.ppu.framebuffer), 16),
+                "{:016X}:{}:{:016X}:{:016X}",
+                super::fb_hash(&emu.ppu.framebuffer) as u64,
                 CNT.with(|c| c.get()),
-                to_hex(PH.with(|c| c.get()), 16),
-                to_hex(TH.with(|c| c.get()), 16)
+                PH.with(|c| c.get()) as u64,
+                TH.with(|c| c.get()) as u64
             ));
         }
         BD_PC_HOOK.with(|c| c.set(None));
@@ -187,9 +187,9 @@ impl Trace {
     /// "ok COUNT FIRST_PC FIRST_FRAME"
     pub fn pcwatch_report(&self) -> String {
         format!(
-            "ok {} {} {}",
+            "ok {} {:08X} {}",
             WILD_COUNT.with(|c| c.get()),
-            to_hex(WILD_FIRST.with(|c| c.get()) as u64, 8),
+            WILD_FIRST.with(|c| c.get()) as u32,
             WILD_FRAME.with(|c| c.get())
         )
     }

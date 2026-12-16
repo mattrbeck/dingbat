@@ -20,10 +20,10 @@
 //!   not compared: dingbat does not drive an address on internal M-cycles
 //!   (the OAM bug's IDU address is modelled apart, oam_bug_if).
 //!
-//! The JSON reader is the small one at the bottom (`JsonNode`, `parse_file`).
 //! The hooks get the machine as their `gb` parameter (gb.rs).
 
 use dingbat_core::gb::*;
+use dingbat_util::json::Json;
 use std::cell::{Cell, RefCell};
 
 #[derive(Clone, Copy, Default)]
@@ -92,26 +92,15 @@ pub fn new_test_gb(scratch: &str) -> Box<Gb> {
     result
 }
 
-fn reg(j: &JsonNode, k: &str) -> isize {
+fn reg(j: &Json, k: &str) -> isize {
     j[k].get_int()
 }
 
-fn to_hex(x: isize, len: usize) -> String {
-    // The low `len` hex digits, upper case.
-    let mut s = vec![b'0'; len];
-    let mut n = x as u64;
-    for j in (0..len).rev() {
-        s[j] = b"0123456789ABCDEF"[(n & 0xF) as usize];
-        n >>= 4;
-    }
-    String::from_utf8(s).unwrap()
-}
-
-pub fn run_case(gb: &mut Gb, t: &JsonNode) -> CaseResult {
+pub fn run_case(gb: &mut Gb, t: &Json) -> CaseResult {
     let mut result = CaseResult::default();
     let ini = &t["initial"];
     let fin = &t["final"];
-    for cell in ini["ram"].elems() {
+    for cell in ini["ram"].items() {
         mem.with_borrow_mut(|m| m[cell[0].get_int() as usize] = cell[1].get_int() as u8);
     }
     // A fresh CPU: whatever the last case left (HALT, STOP, a lockup, a
@@ -139,7 +128,7 @@ pub fn run_case(gb: &mut Gb, t: &JsonNode) -> CaseResult {
     let mut diffs: Vec<String> = Vec::new();
     let mut chk = |label: &str, got: isize, want: isize| {
         if got != want {
-            diffs.push(format!("{}={}/{}", label, to_hex(got, 2), to_hex(want, 2)));
+            diffs.push(format!("{}={:02X}/{:02X}", label, got as u8, want as u8));
         }
     };
     chk("a", gb.cpu.a() as isize, reg(fin, "a"));
@@ -155,7 +144,7 @@ pub fn run_case(gb: &mut Gb, t: &JsonNode) -> CaseResult {
     chk("ime", gb.cpu.ime as isize, reg(fin, "ime"));
     let ei_want = if fin.has_key("ei") { reg(fin, "ei") } else { 0 };
     chk("ei", gb.scheduler.has_event(EventType::Ime) as isize, ei_want);
-    for cell in fin["ram"].elems() {
+    for cell in fin["ram"].items() {
         let got = mem.with_borrow(|m| m[cell[0].get_int() as usize]) as isize;
         chk(&format!("[{:04X}]", cell[0].get_int()), got, cell[1].get_int());
     }
@@ -205,10 +194,10 @@ pub fn run_case(gb: &mut Gb, t: &JsonNode) -> CaseResult {
         result.why.push_str(&format!("bus {}", bus_why));
     }
     mem.with_borrow_mut(|m| {
-        for cell in fin["ram"].elems() {
+        for cell in fin["ram"].items() {
             m[cell[0].get_int() as usize] = 0;
         }
-        for cell in ini["ram"].elems() {
+        for cell in ini["ram"].items() {
             m[cell[0].get_int() as usize] = 0;
         }
         for a in &accs {
@@ -240,258 +229,7 @@ pub fn known_divergence(stem: &str, r: &CaseResult) -> String {
     }
 }
 
-// ---- std/json, the part these vectors use ----
-
-#[allow(dead_code)]
-pub enum JsonNode {
-    JNull,
-    JBool(bool),
-    JInt(i64),
-    JFloat(f64),
-    JString(String),
-    JObject(Vec<(String, JsonNode)>),
-    JArray(Vec<JsonNode>),
-}
-
-static JNULL: JsonNode = JsonNode::JNull;
-
-impl JsonNode {
-    /// 0 for a node that is not an integer.
-    pub fn get_int(&self) -> isize {
-        match self {
-            JsonNode::JInt(v) => *v as isize,
-            _ => 0,
-        }
-    }
-    /// "" for a node that is not a string.
-    pub fn get_str(&self) -> &str {
-        match self {
-            JsonNode::JString(s) => s,
-            _ => "",
-        }
-    }
-    pub fn has_key(&self, key: &str) -> bool {
-        match self {
-            JsonNode::JObject(f) => f.iter().any(|(k, _)| k == key),
-            _ => false,
-        }
-    }
-    pub fn len(&self) -> usize {
-        match self {
-            JsonNode::JArray(a) => a.len(),
-            JsonNode::JObject(f) => f.len(),
-            _ => 0,
-        }
-    }
-    /// An array's items; panics on anything else.
-    pub fn elems(&self) -> &[JsonNode] {
-        match self {
-            JsonNode::JArray(a) => a,
-            _ => panic!("not a JArray"),
-        }
-    }
-}
-
-impl std::ops::Index<&str> for JsonNode {
-    type Output = JsonNode;
-    fn index(&self, key: &str) -> &JsonNode {
-        match self {
-            // The last of duplicate keys wins.
-            JsonNode::JObject(f) => match f.iter().rev().find(|(k, _)| k == key) {
-                Some((_, v)) => v,
-                None => die(&format!("key not found: {} [KeyError]", key)),
-            },
-            _ => &JNULL,
-        }
-    }
-}
-
-impl std::ops::Index<usize> for JsonNode {
-    type Output = JsonNode;
-    fn index(&self, i: usize) -> &JsonNode {
-        &self.elems()[i]
-    }
-}
-
-struct JsonParser<'a> {
-    s: &'a [u8],
-    p: usize,
-    path: &'a str,
-}
-
-impl<'a> JsonParser<'a> {
-    fn fail(&self, what: &str) -> ! {
-        die(&format!("{}({}) {} [JsonParsingError]", self.path, self.p, what))
-    }
-    fn ws(&mut self) {
-        while self.p < self.s.len() && matches!(self.s[self.p], b' ' | b'\t' | b'\n' | b'\r') {
-            self.p += 1;
-        }
-    }
-    fn eat(&mut self, c: u8) {
-        self.ws();
-        if self.p >= self.s.len() || self.s[self.p] != c {
-            self.fail(&format!("'{}' expected", c as char));
-        }
-        self.p += 1;
-    }
-    fn lit(&mut self, word: &[u8]) {
-        if self.s[self.p..].starts_with(word) {
-            self.p += word.len();
-        } else {
-            self.fail("literal expected");
-        }
-    }
-    fn hex4(&mut self) -> u32 {
-        if self.p + 4 > self.s.len() {
-            self.fail("\\u escape expected");
-        }
-        let h = std::str::from_utf8(&self.s[self.p..self.p + 4]).ok().and_then(|x| u32::from_str_radix(x, 16).ok());
-        self.p += 4;
-        h.unwrap_or_else(|| self.fail("\\u escape expected"))
-    }
-    fn string(&mut self) -> String {
-        self.eat(b'"');
-        let mut out: Vec<u8> = Vec::new();
-        loop {
-            if self.p >= self.s.len() {
-                self.fail("'\"' expected");
-            }
-            let c = self.s[self.p];
-            self.p += 1;
-            match c {
-                b'"' => break,
-                b'\\' => {
-                    if self.p >= self.s.len() {
-                        self.fail("escape expected");
-                    }
-                    let e = self.s[self.p];
-                    self.p += 1;
-                    match e {
-                        b'"' => out.push(b'"'),
-                        b'\\' => out.push(b'\\'),
-                        b'/' => out.push(b'/'),
-                        b'b' => out.push(8),
-                        b'f' => out.push(12),
-                        b'n' => out.push(b'\n'),
-                        b'r' => out.push(b'\r'),
-                        b't' => out.push(b'\t'),
-                        b'u' => {
-                            let mut cp = self.hex4();
-                            if (0xD800..0xDC00).contains(&cp) && self.s[self.p..].starts_with(b"\\u") {
-                                self.p += 2;
-                                let lo = self.hex4();
-                                cp = 0x10000 + ((cp - 0xD800) << 10) + (lo.wrapping_sub(0xDC00) & 0x3FF);
-                            }
-                            let ch = char::from_u32(cp).unwrap_or('\u{FFFD}');
-                            let mut buf = [0u8; 4];
-                            out.extend_from_slice(ch.encode_utf8(&mut buf).as_bytes());
-                        }
-                        _ => self.fail("invalid escape"),
-                    }
-                }
-                _ => out.push(c),
-            }
-        }
-        String::from_utf8_lossy(&out).into_owned()
-    }
-    fn number(&mut self) -> JsonNode {
-        let start = self.p;
-        let mut float = false;
-        while self.p < self.s.len() {
-            match self.s[self.p] {
-                b'0'..=b'9' | b'-' | b'+' => {}
-                b'.' | b'e' | b'E' => float = true,
-                _ => break,
-            }
-            self.p += 1;
-        }
-        let text = std::str::from_utf8(&self.s[start..self.p]).unwrap();
-        if !float {
-            if let Ok(v) = text.parse::<i64>() {
-                return JsonNode::JInt(v);
-            }
-        }
-        match text.parse::<f64>() {
-            Ok(v) => JsonNode::JFloat(v),
-            Err(_) => self.fail("number expected"),
-        }
-    }
-    fn value(&mut self) -> JsonNode {
-        self.ws();
-        if self.p >= self.s.len() {
-            self.fail("value expected");
-        }
-        match self.s[self.p] {
-            b'{' => {
-                self.p += 1;
-                let mut fields = Vec::new();
-                self.ws();
-                if self.p < self.s.len() && self.s[self.p] == b'}' {
-                    self.p += 1;
-                    return JsonNode::JObject(fields);
-                }
-                loop {
-                    let k = self.string();
-                    self.eat(b':');
-                    let v = self.value();
-                    fields.push((k, v));
-                    self.ws();
-                    if self.p < self.s.len() && self.s[self.p] == b',' {
-                        self.p += 1;
-                        continue;
-                    }
-                    self.eat(b'}');
-                    break;
-                }
-                JsonNode::JObject(fields)
-            }
-            b'[' => {
-                self.p += 1;
-                let mut items = Vec::new();
-                self.ws();
-                if self.p < self.s.len() && self.s[self.p] == b']' {
-                    self.p += 1;
-                    return JsonNode::JArray(items);
-                }
-                loop {
-                    items.push(self.value());
-                    self.ws();
-                    if self.p < self.s.len() && self.s[self.p] == b',' {
-                        self.p += 1;
-                        continue;
-                    }
-                    self.eat(b']');
-                    break;
-                }
-                JsonNode::JArray(items)
-            }
-            b'"' => JsonNode::JString(self.string()),
-            b't' => {
-                self.lit(b"true");
-                JsonNode::JBool(true)
-            }
-            b'f' => {
-                self.lit(b"false");
-                JsonNode::JBool(false)
-            }
-            b'n' => {
-                self.lit(b"null");
-                JsonNode::JNull
-            }
-            _ => self.number(),
-        }
-    }
-}
-
-/// Reads and parses a JSON file; a failure ends the run.
-pub fn parse_file(path: &str) -> JsonNode {
-    let s = std::fs::read(path).unwrap_or_else(|e| die(&format!("cannot read from file: {} ({})", path, e)));
-    let mut p = JsonParser { s: &s, p: 0, path };
-    let v = p.value();
-    p.ws();
-    if p.p != s.len() {
-        p.fail("EOF expected");
-    }
-    v
+/// The vectors file; a failure ends the run.
+pub fn parse_file(path: &str) -> Json {
+    Json::read(path).unwrap_or_else(|e| die(&e))
 }

@@ -28,6 +28,9 @@ mod singlestep_arm7;
 #[path = "../support/singlestep_sm83.rs"]
 mod singlestep_sm83;
 
+use dingbat_util::num::int_arg;
+use dingbat_util::opts::{Arg, Opts};
+
 struct Tally {
     cases: isize,
     pass: isize,
@@ -97,29 +100,17 @@ fn main() {
     let mut only = String::new();
     let mut show: isize = 0;
     let mut match_ = String::new();
-    // `--key=val` / `--key:val`; anything else not starting with `-` is an
-    // argument; unknown options are ignored.
-    for a in std::env::args().skip(1) {
-        if let Some(long) = a.strip_prefix("--") {
-            let (key, val) = match long.find(|c| c == '=' || c == ':') {
-                Some(i) => (&long[..i], &long[i + 1..]),
-                None => (long, ""),
-            };
-            match key {
-                "only" => only = val.to_string(),
-                "show" => {
-                    show = val.parse().unwrap_or_else(|_| {
-                        eprintln!("Error: unhandled exception: invalid integer: {} [ValueError]", val);
-                        std::process::exit(1)
-                    })
-                }
-                "match" => match_ = val.to_string(),
+    // Unknown options are ignored.
+    let mut p = Opts::from_env();
+    while let Some(a) = p.next() {
+        match a {
+            Arg::Opt(key, val) => match key.as_str() {
+                "only" => only = val,
+                "show" => show = int_arg(&val),
+                "match" => match_ = val,
                 _ => {}
-            }
-        } else if a.len() > 1 && a.starts_with('-') {
-            // short options: none are used
-        } else {
-            args.push(a);
+            },
+            Arg::Word(w) => args.push(w),
         }
     }
     if args.len() < 2 {
@@ -152,7 +143,7 @@ fn main() {
                 }
                 let mut t = new_tally();
                 let cases = parse_file(f);
-                for c in cases.elems() {
+                for c in cases.items() {
                     let r = run_case(&mut gb, c);
                     t.cases += 1;
                     if r.state_ok {

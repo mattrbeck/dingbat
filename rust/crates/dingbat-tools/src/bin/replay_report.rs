@@ -13,14 +13,13 @@
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
-#[path = "../../../dingbat-tests/src/support/json_lite.rs"]
-mod json_lite;
-
 use dingbat_core::common::input::Input;
 use dingbat_core::common::serialize::{StateError, last_state_error};
 use dingbat_core::{gb, gba};
 use dingbat_tools::cli::*;
-use json_lite::*;
+use dingbat_util::hash::fnv1a64;
+use dingbat_util::image;
+use dingbat_util::json::Json;
 use std::cell::RefCell;
 
 fn usage() -> ! {
@@ -29,18 +28,11 @@ fn usage() -> ! {
 }
 
 fn write_ppm(path: &str, fb: &[u16], w: isize, h: isize) {
-    let mut f: Vec<u8> = format!("P6\n{} {}\n255\n", w, h).into_bytes();
-    for &p in fb {
-        for sh in [0, 5, 10] {
-            let c = ((p >> sh) & 0x1F) as isize;
-            f.push(((c << 3) | (c >> 2)) as u8);
-        }
-    }
-    write_file(path, &f);
+    write_file(path, &image::ppm(w as usize, h as usize, fb, image::bgr555_rgb));
 }
 
 /// `n[key]`, None when missing or not an object.
-fn jget<'a>(n: Option<&'a JsonNode>, key: &str) -> Option<&'a JsonNode> {
+fn jget<'a>(n: Option<&'a Json>, key: &str) -> Option<&'a Json> {
     match n {
         Some(x) if x.has_key(key) => Some(x.get(key)),
         _ => None,
@@ -48,23 +40,23 @@ fn jget<'a>(n: Option<&'a JsonNode>, key: &str) -> Option<&'a JsonNode> {
 }
 
 /// `n[key]`; missing is fatal (KeyError).
-fn jidx<'a>(n: &'a JsonNode, key: &str) -> &'a JsonNode {
+fn jidx<'a>(n: &'a Json, key: &str) -> &'a Json {
     if !n.has_key(key) {
         unhandled(&format!("key not found: {}", key), "KeyError");
     }
     n.get(key)
 }
 
-fn get_str(n: Option<&JsonNode>) -> String {
-    n.map(|x| x.get_str()).unwrap_or_default()
+fn get_str(n: Option<&Json>) -> String {
+    n.map(|x| x.get_str().to_string()).unwrap_or_default()
 }
 
-fn get_int(n: Option<&JsonNode>) -> isize {
+fn get_int(n: Option<&Json>) -> isize {
     n.map(|x| x.get_int()).unwrap_or(0)
 }
 
-fn get_bool(n: Option<&JsonNode>) -> bool {
-    matches!(n, Some(JsonNode::Bool(true)))
+fn get_bool(n: Option<&Json>) -> bool {
+    matches!(n, Some(Json::Bool(true)))
 }
 
 /// Base64 decode (standard and URL alphabets, trailing whitespace and
@@ -137,14 +129,6 @@ fn decode(s: &str) -> Vec<u8> {
     result
 }
 
-fn fnv64(s: &[u8]) -> u64 {
-    let mut result = 14695981039346656037u64;
-    for &c in s {
-        result = (result ^ c as u64).wrapping_mul(1099511628211u64);
-    }
-    result
-}
-
 /// What the fault path prints: the check tally, where the replay is, and
 /// the last finished frame for --shot (see the header).
 #[derive(Default)]
@@ -212,7 +196,7 @@ fn main() {
         usage();
     }
     let rom_path = args[0].clone();
-    let report = match parse_json(&String::from_utf8_lossy(&read_file(&args[1]))) {
+    let report = match Json::parse(&String::from_utf8_lossy(&read_file(&args[1]))) {
         Ok(j) => j,
         Err(e) => unhandled(&e, "JsonParsingError"),
     };
@@ -226,7 +210,7 @@ fn main() {
                 if i + 1 >= args.len() {
                     unhandled(&format!("index {} not in 0 .. {}", i + 1, args.len() - 1), "IndexDefect");
                 }
-                after = parse_int(&args[i + 1]);
+                after = int_arg(&args[i + 1]);
                 i += 2;
             }
             "--shot" => {
@@ -249,7 +233,7 @@ fn main() {
         eprintln!("SIGSEGV: Illegal storage access. (Attempt to read from nil?)");
         std::process::exit(139);
     }
-    if !matches!(state_node, Some(JsonNode::Str(_))) && !power_on {
+    if !matches!(state_node, Some(Json::Str(_))) && !power_on {
         quit_msg("the report has nothing to start from");
     }
     let image = if power_on { Vec::new() } else { decode(&jidx(&report, "state").get_str()) };
@@ -276,7 +260,7 @@ fn main() {
         for item in jidx(jidx(&report, "replay"), "checks").get_str().split(',') {
             let kv: Vec<&str> = item.split(':').collect();
             if kv.len() == 2 {
-                checks.push((parse_int(kv[0]), kv[1].to_string()));
+                checks.push((int_arg(kv[0]), kv[1].to_string()));
             }
         }
     }
@@ -377,7 +361,7 @@ fn main() {
                 Core::Gb(c) => c.state_payload(),
                 Core::Gba(c) => c.state_payload(),
             };
-            if to_hex(fnv64(&p), 16) == checks[ci].1 {
+            if format!("{:016X}", fnv1a64(&p)) == checks[ci].1 {
                 PROGRESS.with_borrow_mut(|pr| {
                     pr.matched += 1;
                     pr.last_match = frame;

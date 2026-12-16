@@ -4,13 +4,8 @@
 //! scripts and existing reference outputs read them.
 
 use dingbat_core::common::input::Input;
-
-/// A fatal error: `Error: unhandled exception: <msg> [<kind>]` on stderr,
-/// exit code 1.
-pub fn unhandled(msg: &str, kind: &str) -> ! {
-    eprintln!("Error: unhandled exception: {} [{}]", msg, kind);
-    std::process::exit(1)
-}
+pub use dingbat_util::num::{float_arg, hex_arg, int_arg, parse_float, parse_hex_int, parse_int};
+pub use dingbat_util::unhandled;
 
 /// The message on stderr, exit code 1.
 pub fn quit_msg(msg: &str) -> ! {
@@ -26,115 +21,14 @@ pub fn or_die<T>(r: std::io::Result<T>) -> T {
     }
 }
 
-/// A decimal integer: an optional sign, digits, `_` between digits; the
-/// whole string must be used.
-pub fn try_parse_int(s: &str) -> Result<i64, String> {
-    let b = s.as_bytes();
-    let mut i = 0usize;
-    let mut sign: i64 = -1;
-    if i < b.len() {
-        if b[i] == b'+' {
-            i += 1;
-        } else if b[i] == b'-' {
-            i += 1;
-            sign = 1;
-        }
+/// The DMG palette's four greys as the C runners' shared ramp, anything else
+/// as BGR555 (so an unknown colour shows as a difference).
+pub fn dmg_grey_rgb(c: u16) -> [u8; 3] {
+    const GREY4: [u8; 4] = [0xFF, 0xAD, 0x52, 0x00];
+    match dingbat_core::gb::DMG_COLORS.iter().position(|&d| d == c) {
+        Some(i) => [GREY4[i]; 3],
+        None => dingbat_util::image::bgr555_rgb(c),
     }
-    if i < b.len() && b[i].is_ascii_digit() {
-        let mut v: i64 = 0;
-        while i < b.len() && b[i].is_ascii_digit() {
-            let c = (b[i] - b'0') as i64;
-            if v >= (i64::MIN + c) / 10 {
-                v = v * 10 - c;
-            } else {
-                return Err("Parsed integer outside of valid range".to_string());
-            }
-            i += 1;
-            while i < b.len() && b[i] == b'_' {
-                i += 1;
-            }
-        }
-        if sign == -1 && v == i64::MIN {
-            return Err("Parsed integer outside of valid range".to_string());
-        }
-        if i == b.len() {
-            return Ok(v * sign);
-        }
-    }
-    Err(format!("invalid integer: {}", s))
-}
-
-/// `try_parse_int`; an error is fatal (ValueError).
-pub fn parse_int(s: &str) -> isize {
-    match try_parse_int(s) {
-        Ok(v) => v as isize,
-        Err(e) => unhandled(&e, "ValueError"),
-    }
-}
-
-/// A hex integer: an optional `0x`/`#`, `_` ignored, wraps past 64 bits.
-pub fn try_parse_hex_int(s: &str) -> Result<i64, String> {
-    let b = s.as_bytes();
-    let mut i = 0usize;
-    let mut out: i64 = 0;
-    let mut found = false;
-    if i + 1 < b.len() && b[i] == b'0' && (b[i + 1] == b'x' || b[i + 1] == b'X') {
-        i += 2;
-    } else if i < b.len() && b[i] == b'#' {
-        i += 1;
-    }
-    while i < b.len() {
-        let d = match b[i] {
-            b'_' => {
-                i += 1;
-                continue;
-            }
-            b'0'..=b'9' => b[i] - b'0',
-            b'a'..=b'f' => b[i] - b'a' + 10,
-            b'A'..=b'F' => b[i] - b'A' + 10,
-            _ => break,
-        };
-        out = (out << 4) | d as i64;
-        found = true;
-        i += 1;
-    }
-    if found && i == b.len() { Ok(out) } else { Err(format!("invalid hex integer: {}", s)) }
-}
-
-pub fn parse_hex_int(s: &str) -> isize {
-    match try_parse_hex_int(s) {
-        Ok(v) => v as isize,
-        Err(e) => unhandled(&e, "ValueError"),
-    }
-}
-
-/// A float: decimal, or `inf`, `infinity`, `nan` in any case and signed;
-/// `_` ignored.
-pub fn try_parse_float(s: &str) -> Result<f64, String> {
-    let t: String = s.chars().filter(|c| *c != '_').collect();
-    let l = t.to_ascii_lowercase();
-    let r = match l.trim_start_matches(['+', '-']) {
-        "inf" | "infinity" | "nan" => l.replace("infinity", "inf").parse::<f64>().ok(),
-        x if x.starts_with(|c: char| c.is_ascii_digit() || c == '.') => t.parse::<f64>().ok(),
-        _ => None,
-    };
-    match r {
-        Some(v) if !s.is_empty() => Ok(v),
-        _ => Err(format!("invalid float: {}", s)),
-    }
-}
-
-pub fn parse_float(s: &str) -> f64 {
-    match try_parse_float(s) {
-        Ok(v) => v,
-        Err(e) => unhandled(&e, "ValueError"),
-    }
-}
-
-/// The low `len` hex digits of x, upper case.
-pub fn to_hex(x: u64, len: usize) -> String {
-    let s = format!("{:016X}", x);
-    if len <= 16 { s[16 - len..].to_string() } else { format!("{:0>w$}", s, w = len) }
 }
 
 /// The first character as is, the rest lower case without `_`: two names
@@ -187,6 +81,33 @@ pub fn extract_filename(path: &str) -> String {
     }
 }
 
+/// `path` without its extension (a leading dot of the file name is not one).
+pub fn strip_ext(path: &str) -> String {
+    let b = path.as_bytes();
+    let mut i = b.len() as isize - 1;
+    while i >= 1 {
+        if b[i as usize] == b'.' {
+            break;
+        } else if b[i as usize] == b'/' {
+            return path.to_string();
+        }
+        i -= 1;
+    }
+    let mut ext_pos: isize = -1;
+    let mut j = i - 1;
+    while j >= 0 {
+        if b[j as usize] == b'/' {
+            ext_pos = -1;
+            break;
+        } else if b[j as usize] != b'.' {
+            ext_pos = i;
+            break;
+        }
+        j -= 1;
+    }
+    if ext_pos < 0 { path.to_string() } else { path[..ext_pos as usize].to_string() }
+}
+
 /// (dir, name, ext) of a path; ext keeps its dot, a leading dot is part of
 /// the name.
 pub fn split_file(path: &str) -> (String, String, String) {
@@ -235,17 +156,6 @@ pub fn command_line_params() -> Vec<String> {
     std::env::args().skip(1).collect()
 }
 
-/// A BGR555 frame widened to 8-bit RGB as every PPM writer here does
-/// (`(c << 3) | (c >> 2)` per channel).
-pub fn bgr555_rgb(pixel: u16, out: &mut Vec<u8>) {
-    let r5 = pixel & 0x1F;
-    let g5 = (pixel >> 5) & 0x1F;
-    let b5 = (pixel >> 10) & 0x1F;
-    out.push(((r5 << 3) | (r5 >> 2)) as u8);
-    out.push(((g5 << 3) | (g5 >> 2)) as u8);
-    out.push(((b5 << 3) | (b5 >> 2)) as u8);
-}
-
 /// Writes `data` to `path`; failure is fatal (IOError "cannot open: path").
 pub fn write_file(path: &str, data: &[u8]) {
     if std::fs::write(path, data).is_err() {
@@ -269,9 +179,9 @@ pub fn parse_script(script: &str) -> Vec<(isize, Input, bool)> {
             continue;
         }
         let parts: Vec<&str> = entry.split(':').collect();
-        let frame = parse_int(parts[0]);
+        let frame = int_arg(parts[0]);
         let key = parse_input(&parts[1].to_ascii_uppercase());
-        let hold = if parts.len() > 2 { parse_int(parts[2]) } else { 10 };
+        let hold = if parts.len() > 2 { int_arg(parts[2]) } else { 10 };
         result.push((frame, key, true));
         result.push((frame + hold, key, false));
     }

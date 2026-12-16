@@ -17,6 +17,7 @@ exports, the desktop app, the signaling server, the tests and the tools.
 | `dingbat-web` | the tracers built for wasm (`node rust/web/trace.mjs <rom> <frames>`) |
 | `dingbat-tests` | one binary per test (`src/bin/<name>.rs`), the ROM-suite runner (`dingbat_test_runner`) and harness (`dingbat_test`), the fuzz targets |
 | `dingbat-tools` | the programs `tools/` drives a core through (playtest's `dingbat_driver`, `dingbat_shot`, `statefuzz`, ...) |
+| `dingbat-util` | what the tests, tools and desktop app share: the option parser, number parsing, PNG/PPM/WAV/JSON files, FNV hashes, the seeded generator. `#![forbid(unsafe_code)]` |
 
 ## Conventions in the cores
 

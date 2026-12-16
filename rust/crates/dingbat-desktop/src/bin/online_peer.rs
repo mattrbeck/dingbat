@@ -21,6 +21,8 @@ use dingbat_core::common::serialize::fnv1a;
 use dingbat_core::gb::{self, Gb};
 use dingbat_core::gba::{self, Gba};
 use dingbat_desktop::online_link::*;
+use dingbat_util::num::int_arg;
+use dingbat_util::opts::{Arg, Opts};
 use std::io::Write;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
@@ -47,14 +49,6 @@ fn quit(m: &str, code: i32) -> ! {
 fn die(e: impl std::fmt::Display) -> ! {
     eprintln!("Error: unhandled exception: {}", e);
     std::process::exit(1);
-}
-
-/// An integer; junk is an unhandled error.
-fn parse_int(s: &str) -> isize {
-    match s.parse::<isize>() {
-        Ok(v) => v,
-        Err(_) => die(format!("invalid integer: {} [ValueError]", s)),
-    }
 }
 
 /// A list printed as `@[1, 2]`.
@@ -154,23 +148,18 @@ fn main() {
     let mut timeout: isize = 90;
     let mut warmup: isize = 0;
     let mut drift: isize = 0;
-    // Long options (`--key=val`, `--key:val`, `--key`).
-    for a in std::env::args().skip(1) {
-        if let Some(opt) = a.strip_prefix("--").or_else(|| a.strip_prefix('-')).filter(|_| a.len() > 1) {
-            let (key, val) = match opt.find(|c| c == '=' || c == ':') {
-                Some(i) => (&opt[..i], &opt[i + 1..]),
-                None => (opt, ""),
-            };
-            match key {
-                "signal" => signal = val.to_string(),
-                "frames" => frames = parse_int(val),
-                "timeout" => timeout = parse_int(val),
-                "warmup" => warmup = parse_int(val),
-                "drift" => drift = parse_int(val),
+    let mut p = Opts::from_env();
+    while let Some(a) = p.next() {
+        match a {
+            Arg::Opt(key, val) => match key.as_str() {
+                "signal" => signal = p.value(val),
+                "frames" => frames = int_arg(&p.value(val)),
+                "timeout" => timeout = int_arg(&p.value(val)),
+                "warmup" => warmup = int_arg(&p.value(val)),
+                "drift" => drift = int_arg(&p.value(val)),
                 _ => quit(&format!("unknown option --{}", key), 2),
-            }
-        } else {
-            args.push(a);
+            },
+            Arg::Word(w) => args.push(w),
         }
     }
     if args.len() != 2 {

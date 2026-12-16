@@ -27,15 +27,10 @@
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
 use dingbat_core::gba::*;
+use dingbat_util::num::hex_arg;
 use std::cell::RefCell;
 use std::fs::File;
 use std::io::{BufWriter, Write};
-
-/// The low n hex digits of x, upper case.
-fn hexn(v: u64, n: usize) -> String {
-    let s = format!("{:016X}", v);
-    s[16 - n..].to_string()
-}
 
 /// The 64-bit frame hash frames.txt records: each u16 Wang-Yi mixed and
 /// combined one-at-a-time, then finished.
@@ -147,13 +142,13 @@ fn io_hook(emu: &mut Gba, address: u32, value: u8) {
         || (a >= 0x200u32 && a <= 0x20Bu32)
     {
         let line = format!(
-            "{} {} pc={}{}{}={}\n",
+            "{} {} pc={:08X}{}{:03X}={:02X}\n",
             P.with(|p| p.borrow().frame),
             now(emu),
-            hexn(emu.cpu.r[15] as u64, 8),
+            emu.cpu.r[15] as u32,
             if emu.bus.dma_active { " D " } else { " - " },
-            hexn(a as u64, 3),
-            hexn(value as u64, 2)
+            a as u64 & 0xFFF,
+            value as u8
         );
         P.with(|p| p.borrow_mut().io.as_mut().unwrap().write_all(line.as_bytes()).unwrap());
     } else if a == 0xFF0u32 {
@@ -165,13 +160,14 @@ fn mem_hook(emu: &mut Gba, address: u32, width: isize, value: u32) {
     let mtall = P.with(|p| p.borrow().mtall);
     if (mtall || emu.cpu.r[15] < 0x4000u32) && !emu.bus.dma_active && (address >> 24) != 4 {
         let line = format!(
-            "{} {} pc={} {}:{}={}\n",
+            "{} {} pc={:04X} {:08X}:{}={:0w$X}\n",
             P.with(|p| p.borrow().frame),
             now(emu),
-            hexn((emu.cpu.r[15] & 0xFFFFu32) as u64, 4),
-            hexn(address as u64, 8),
+            (emu.cpu.r[15] & 0xFFFFu32) as u16,
+            address as u32,
             width,
-            hexn(value as u64, (width * 2) as usize)
+            value & (u32::MAX >> (32 - 8 * width)),
+            w = (width * 2) as usize
         );
         P.with(|p| p.borrow_mut().mt.as_mut().unwrap().write_all(line.as_bytes()).unwrap());
     }
@@ -180,11 +176,11 @@ fn mem_hook(emu: &mut Gba, address: u32, width: isize, value: u32) {
 fn io_read_hook(emu: &mut Gba, address: u32) {
     if emu.cpu.r[15] < 0x4000u32 && !emu.bus.dma_active {
         let line = format!(
-            "{} {} pc={} {} vc={}\n",
+            "{} {} pc={:04X} {:08X} vc={}\n",
             P.with(|p| p.borrow().frame),
             now(emu),
-            hexn(emu.cpu.r[15] as u64, 4),
-            hexn(address as u64, 8),
+            emu.cpu.r[15] as u16,
+            address as u32,
             emu.ppu.vcount
         );
         P.with(|p| p.borrow_mut().ir.as_mut().unwrap().write_all(line.as_bytes()).unwrap());
@@ -200,36 +196,23 @@ fn read_hook(emu: &mut Gba, address: u32, width: isize) {
     if mrhi != 0 {
         let pc = emu.cpu.r[15];
         if pc >= mrlo && pc < mrhi && !emu.bus.dma_active {
-            line = Some(format!(
-                "{} {} pc={} {}:{}\n",
-                frame,
-                now(emu),
-                hexn(pc as u64, 8),
-                hexn(address as u64, 8),
-                width
-            ));
+            line = Some(format!("{} {} pc={:08X} {:08X}:{}\n", frame, now(emu), pc as u32, address as u32, width));
         }
     } else if mrbios {
         if emu.cpu.r[15] >= 0x4000u32 && address < 0x4000u32 && !emu.bus.dma_active {
             line = Some(format!(
-                "{} {} pc={} {}:{} latch={}\n",
+                "{} {} pc={:08X} {:08X}:{} latch={:08X}\n",
                 frame,
                 now(emu),
-                hexn(emu.cpu.r[15] as u64, 8),
-                hexn(address as u64, 8),
+                emu.cpu.r[15] as u32,
+                address as u32,
                 width,
-                hexn(emu.bus.bios_latch as u64, 8)
+                emu.bus.bios_latch as u32
             ));
         }
     } else if emu.cpu.r[15] < 0x4000u32 && !emu.bus.dma_active && (address >> 24) != 4 {
-        line = Some(format!(
-            "{} {} pc={} {}:{}\n",
-            frame,
-            now(emu),
-            hexn(emu.cpu.r[15] as u64, 4),
-            hexn(address as u64, 8),
-            width
-        ));
+        line =
+            Some(format!("{} {} pc={:04X} {:08X}:{}\n", frame, now(emu), emu.cpu.r[15] as u16, address as u32, width));
     }
     if let Some(l) = line {
         P.with(|p| p.borrow_mut().mr.as_mut().unwrap().write_all(l.as_bytes()).unwrap());
@@ -241,16 +224,16 @@ fn swi_hook(emu: &mut Gba, n: u32) {
     if slall || (n >= 0x19u32 && n <= 0x2Au32) {
         let pc = emu.cpu.r[15] - (if emu.cpu.cpsr.thumb() { 4u32 } else { 8u32 });
         let line = format!(
-            "{} {} swi {} pc={} r0={} r1={} r2={} r3={} cpsr={} ime={}\n",
+            "{} {} swi {:02X} pc={:08X} r0={:08X} r1={:08X} r2={:08X} r3={:08X} cpsr={:08X} ime={}\n",
             P.with(|p| p.borrow().frame),
             now(emu),
-            hexn(n as u64, 2),
-            hexn(pc as u64, 8),
-            hexn(emu.cpu.r[0] as u64, 8),
-            hexn(emu.cpu.r[1] as u64, 8),
-            hexn(emu.cpu.r[2] as u64, 8),
-            hexn(emu.cpu.r[3] as u64, 8),
-            hexn(emu.cpu.cpsr.0 as u64, 8),
+            n as u8,
+            pc as u32,
+            emu.cpu.r[0] as u32,
+            emu.cpu.r[1] as u32,
+            emu.cpu.r[2] as u32,
+            emu.cpu.r[3] as u32,
+            emu.cpu.cpsr.0 as u32,
             emu.interrupts.ime
         );
         P.with(|p| p.borrow_mut().sl.as_mut().unwrap().write_all(line.as_bytes()).unwrap());
@@ -265,20 +248,20 @@ fn pc_hook(emu: &mut Gba, pc: u32) {
     let mut line: Option<String> = None;
     if pc < 0x4000u32 && prev_pc >= 0x4000u32 && pc >= 0x40u32 {
         line = Some(format!(
-            "{} {} call {} from={} lr={} r0={} r1={} r2={} r3={}\n",
+            "{} {} call {:04X} from={:08X} lr={:08X} r0={:08X} r1={:08X} r2={:08X} r3={:08X}\n",
             frame,
             now(emu),
-            hexn(pc as u64, 4),
-            hexn(prev_pc as u64, 8),
-            hexn(emu.cpu.r[14] as u64, 8),
-            hexn(emu.cpu.r[0] as u64, 8),
-            hexn(emu.cpu.r[1] as u64, 8),
-            hexn(emu.cpu.r[2] as u64, 8),
-            hexn(emu.cpu.r[3] as u64, 8)
+            pc as u16,
+            prev_pc as u32,
+            emu.cpu.r[14] as u32,
+            emu.cpu.r[0] as u32,
+            emu.cpu.r[1] as u32,
+            emu.cpu.r[2] as u32,
+            emu.cpu.r[3] as u32
         ));
     } else if pc >= 0x4000u32 && prev_pc < 0x4000u32 && prev_pc >= 0x40u32 {
         // back out of BIOS code (a return, or an IRQ handler's entry)
-        line = Some(format!("{} {} exit {} from={}\n", frame, now(emu), hexn(pc as u64, 8), hexn(prev_pc as u64, 4)));
+        line = Some(format!("{} {} exit {:08X} from={:04X}\n", frame, now(emu), pc as u32, prev_pc as u16));
     }
     P.with(|p| {
         let p = &mut *p.borrow_mut();
@@ -291,11 +274,6 @@ fn pc_hook(emu: &mut Gba, pc: u32) {
 
 fn env(k: &str) -> String {
     std::env::var(k).unwrap_or_default()
-}
-
-fn parse_hex_int(s: &str) -> isize {
-    let t = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")).unwrap_or(s);
-    isize::from_str_radix(t, 16).expect("parseHexInt")
 }
 
 fn main() {
@@ -329,7 +307,7 @@ fn main() {
             continue;
         }
         let kv: Vec<&str> = part.split(':').collect();
-        regions.push((parse_hex_int(kv[0]) as u32, parse_hex_int(kv[1])));
+        regions.push((hex_arg(kv[0]) as u32, hex_arg(kv[1])));
     }
     P.with(|p| {
         let p = &mut *p.borrow_mut();
@@ -376,8 +354,8 @@ fn main() {
     if env("BD_MEMREAD").starts_with("range:") {
         let v = env("BD_MEMREAD");
         let parts: Vec<&str> = v.split(':').collect();
-        mrlo = parse_hex_int(parts[1]) as u32;
-        mrhi = parse_hex_int(parts[2]) as u32;
+        mrlo = hex_arg(parts[1]) as u32;
+        mrhi = hex_arg(parts[2]) as u32;
     }
     P.with(|p| {
         let p = &mut *p.borrow_mut();
@@ -420,7 +398,7 @@ fn main() {
     for f in 0..frames {
         P.with(|p| p.borrow_mut().frame = f);
         emu.step_frame();
-        writeln!(fr, "{} {}", f, hexn(frame_hash(&emu.ppu.framebuffer), 16)).unwrap();
+        writeln!(fr, "{} {:016X}", f, frame_hash(&emu.ppu.framebuffer) as u64).unwrap();
         if snapevery {
             snapshot(&mut emu, 0xFF);
         }

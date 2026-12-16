@@ -27,10 +27,6 @@ fn check(cond: bool, msg: &str, detail: &str) {
     }
 }
 
-fn to_hex32(v: u32) -> String {
-    format!("{:08X}", v)
-}
-
 fn nds_roms_dir() -> String {
     std::env::var("DINGBAT_NDS_ROMS")
         .unwrap_or_else(|_| format!("{}/{}", std::env::var("HOME").unwrap_or_default(), ".cache/dingbat-nds/roms"))
@@ -401,7 +397,7 @@ fn arm7_timing() {
         check(res(n, 21) == 101, "main-RAM code, 8 LDR WRAM: the fetch after each N", &format!("{}", res(n, 21)));
         // wifi regions by WIFIWAITCNT (GBATEK; the reference measures the same)
         let wwc = <Arm9Bus as ArmBus>::read32(n, 0x0220_0000u32 + 4 * 26);
-        check(wwc == 0x30, "WIFIWAITCNT after direct boot = 0030h (the firmware's)", &to_hex32(wwc));
+        check(wwc == 0x30, "WIFIWAITCNT after direct boot = 0030h (the firmware's)", &format!("{:08X}", wwc));
         check(res(n, 22) == 99, "8 LDRH wifi RAM, WS0 N = 10", &format!("{}", res(n, 22)));
         check(res(n, 23) == 147, "8 LDR wifi RAM, WS0 N + S = 10 + 6", &format!("{}", res(n, 23)));
         check(res(n, 24) == 139, "8 STR wifi RAM, WS0 N + S", &format!("{}", res(n, 24)));
@@ -441,26 +437,30 @@ fn arm9_timing() {
         check(
             cell(n, 0, 2, 0) == 0x2200,
             "8 LDR from I/O: 4 bus cycles each (NDS9/DATA N32)",
-            &to_hex32(cell(n, 0, 2, 0)),
+            &format!("{:08X}", cell(n, 0, 2, 0)),
         );
-        check(cell(n, 0, 2, 2) == 0x2200, "8 STR to I/O: 4 each (STR 1S+1N in parallel)", &to_hex32(cell(n, 0, 2, 2)));
+        check(
+            cell(n, 0, 2, 2) == 0x2200,
+            "8 STR to I/O: 4 each (STR 1S+1N in parallel)",
+            &format!("{:08X}", cell(n, 0, 2, 2)),
+        );
         check(
             cell(n, 0, 17, 0) == 0x2600,
             "8 x (LDR I/O + TST of it): no interlock cycle",
-            &to_hex32(cell(n, 0, 17, 0)),
+            &format!("{:08X}", cell(n, 0, 17, 0)),
         );
-        check(cell(n, 0, 7, 0) == 0x600, "8 LDR from DTCM: 0.5 each (TCM)", &to_hex32(cell(n, 0, 7, 0)));
-        check(cell(n, 0, 5, 0) == 0x5200, "8 LDR uncached main RAM: 10 each", &to_hex32(cell(n, 0, 5, 0)));
-        check(cell(n, 0, 10, 0) == 0x2A00, "8 LDR VRAM: 5 each", &to_hex32(cell(n, 0, 10, 0)));
+        check(cell(n, 0, 7, 0) == 0x600, "8 LDR from DTCM: 0.5 each (TCM)", &format!("{:08X}", cell(n, 0, 7, 0)));
+        check(cell(n, 0, 5, 0) == 0x5200, "8 LDR uncached main RAM: 10 each", &format!("{:08X}", cell(n, 0, 5, 0)));
+        check(cell(n, 0, 10, 0) == 0x2A00, "8 LDR VRAM: 5 each", &format!("{:08X}", cell(n, 0, 10, 0)));
         check(
             cell(n, 1, 14, 0) == 0x7000,
             "uncached main-RAM code, 8 LDR I/O: codetime + datatime - 2",
-            &to_hex32(cell(n, 1, 14, 0)),
+            &format!("{:08X}", cell(n, 1, 14, 0)),
         );
         check(
             cell(n, 1, 2, 0) == 0x200,
             "SUBS/BGT from the cache: 4 cycles (GBATEK WaitByLoop)",
-            &to_hex32(cell(n, 1, 2, 0)),
+            &format!("{:08X}", cell(n, 1, 2, 0)),
         );
     }
 }
@@ -640,7 +640,11 @@ fn boot_info() {
     let nb = machine();
     let n = &*nb;
     let fw26 = (n.spi.firmware[0x26] as u32) | ((n.spi.firmware[0x27] as u32) << 8);
-    check(m32(n, 0x027FF874u32) == fw26, "27FF874h = firmware[026h], 27FF876h = 0", &to_hex32(m32(n, 0x027FF874u32)));
+    check(
+        m32(n, 0x027FF874u32) == fw26,
+        "27FF874h = firmware[026h], 27FF876h = 0",
+        &format!("{:08X}", m32(n, 0x027FF874u32)),
+    );
     check(m32(n, 0x027FF860u32) == 0x037F_8000u32, "27FF860h = cart[038h]", "");
     check(m32(n, 0x027FF890u32) == 0xB000_2A22u32, "27FF890h = B0002A22h", "");
     check(n.main_ram[0x3FFC35] == 0, "27FFC35h (GBA-slot flags) = 00h, empty slot", "");

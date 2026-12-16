@@ -4,6 +4,7 @@
 //! files' modification times are not set.
 
 use crate::util::*;
+use dingbat_core::common::linkproto::crc32;
 use std::os::unix::fs::PermissionsExt;
 
 pub struct ZipArchiveRecord {
@@ -42,17 +43,6 @@ fn rd64(b: &[u8], p: usize) -> Result<u64, String> {
     let mut a = [0u8; 8];
     a.copy_from_slice(&b[p..p + 8]);
     Ok(u64::from_le_bytes(a))
-}
-
-fn crc32(data: &[u8]) -> u32 {
-    let mut crc = 0xFFFFFFFFu32;
-    for &byte in data {
-        crc ^= byte as u32;
-        for _ in 0..8 {
-            crc = if crc & 1 != 0 { (crc >> 1) ^ 0xEDB88320 } else { crc >> 1 };
-        }
-    }
-    !crc
 }
 
 pub fn open_zip_archive(zip_path: &str) -> Result<ZipArchiveReader, String> {

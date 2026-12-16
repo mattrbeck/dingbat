@@ -3,7 +3,7 @@
 use super::change_file_ext;
 use super::*;
 use dingbat_core::gb::*;
-use png_reader::{PngImage, read_png};
+use dingbat_util::image::{PngImage, read_png};
 use std::collections::HashMap;
 use std::io::BufRead;
 
@@ -193,7 +193,7 @@ pub fn gambatte_run(rom: &str, cgb: bool, frames: isize, audio: bool) -> Result<
     // The run continues one frame past the end so a positive shift is covered.
     let mut shift: isize = 0;
     if let Ok(v) = parse_int(&std::env::var("DINGBAT_GAM_AUDIO_SHIFT").unwrap_or_else(|_| "0".to_string())) {
-        shift = v;
+        shift = v as isize;
     }
     const per_frame: isize = 70224 / GambatteAudioProbePeriod;
     for _ in 0..frames - 3 {
@@ -303,7 +303,7 @@ pub fn gambatte_batch(list_path: &str, out_path: &str, frames: isize, dump_tiles
                     let t = gambatte_tile(fb, col, cgb);
                     let mut s = String::new();
                     for b in t {
-                        s.push_str(&to_hex(b as u64, 2));
+                        s.push_str(&format!("{:02X}", b as u8));
                     }
                     rows.push(s);
                 }
@@ -465,7 +465,7 @@ pub fn microtest_batch(list_path: &str, out_path: &str) -> i32 {
             return 1;
         }
         let frames: isize = match parse_int(f[0]) {
-            Ok(v) => v,
+            Ok(v) => v as isize,
             Err(_) => {
                 println!("MICROTEST: bad frame count: {line}");
                 return 1;
@@ -484,10 +484,8 @@ pub fn microtest_batch(list_path: &str, out_path: &str) -> i32 {
                 let verdict = emu.memory.hram[2]; // $FF82
                 ok = verdict == 0x01u8;
                 detail = format!(
-                    "actual=0x{} expected=0x{} verdict=0x{}",
-                    to_hex(actual as u64, 2),
-                    to_hex(expected as u64, 2),
-                    to_hex(verdict as u64, 2)
+                    "actual=0x{:02X} expected=0x{:02X} verdict=0x{:02X}",
+                    actual as u8, expected as u8, verdict as u8
                 );
             }
             Err(e) => detail = format!("exception: {e}"),
@@ -598,9 +596,9 @@ pub fn mbc30_ranges(banks: &[isize]) -> String {
         if result.len() > 0 {
             result.push(' ');
         }
-        result.push_str(&to_hex(banks[i] as u64, 2));
+        result.push_str(&format!("{:02X}", banks[i] as u8));
         if j > i {
-            result.push_str(&format!("-{}", to_hex(banks[j] as u64, 2)));
+            result.push_str(&format!("-{:02X}", banks[j] as u8));
         }
         i = j + 1;
     }
@@ -713,7 +711,7 @@ pub fn docboy_fb_max_ticks() -> i64 {
     let mut result = DocboyMaxTicks;
     let v = get_env("DINGBAT_DOCBOY_FB_MAX_TICKS");
     if v.len() > 0 {
-        if let Ok(n) = parse_i64(&v) {
+        if let Ok(n) = parse_int(&v) {
             result = DocboyMaxTicks.min(n);
         }
     }
@@ -823,11 +821,11 @@ pub fn docboy_fb_diff(gb: &Gb, want: &[u32]) -> Result<(isize, String), String> 
         if got != want[i] {
             if diff == 0 {
                 first = format!(
-                    "first at row {} col {}: got ${} want ${}",
+                    "first at row {} col {}: got ${:04X} want ${:04X}",
                     i as isize / GB_WIDTH,
                     i as isize % GB_WIDTH,
-                    to_hex((got & 0xFFFFu32) as u64, 4),
-                    to_hex(want[i] as u64, 4)
+                    (got & 0xFFFFu32) as u16,
+                    want[i] as u16
                 );
             }
             diff += 1;
@@ -890,7 +888,7 @@ pub fn docboy_run_one(
             if f.len() < 3 {
                 return Err(format!("index {} not in 0 .. {}", f.len(), f.len() as isize - 1));
             }
-            mem.push((parse_int(f[0])?, parse_int(f[1])?, parse_int(f[2])?));
+            mem.push((parse_int(f[0])? as isize, parse_int(f[1])? as isize, parse_int(f[2])? as isize));
         }
     } else {
         want = docboy_load_ref(expected, refs)?;
@@ -908,7 +906,7 @@ pub fn docboy_run_one(
     let mem_state = |gb: &mut Gb, mem: &[(isize, isize, isize)]| -> String {
         let mut result = String::new();
         for &(a, _, _) in mem {
-            result.push_str(&format!("${}=${} ", to_hex(a as u64, 4), to_hex(read_mem(gb, a) as u64, 2)));
+            result.push_str(&format!("${:04X}=${:02X} ", a as u16, read_mem(gb, a) as u8));
         }
         result
     };
@@ -922,14 +920,14 @@ pub fn docboy_run_one(
         if instr >= 0 && !gb.cpu.halted && docboy_opcode_at_pc(&mut gb) == instr {
             let (d, first) = docboy_fb_diff(&gb, &want)?;
             if d == 0 {
-                return Ok((true, format!("png match at opcode ${} (tick {ticks})", to_hex(instr as u64, 2))));
+                return Ok((true, format!("png match at opcode ${:02X} (tick {ticks})", instr as u8)));
             }
             return Ok((
                 false,
                 format!(
-                    "{d}/{} pixels differ at opcode ${} (tick {ticks}), {first}",
+                    "{d}/{} pixels differ at opcode ${:02X} (tick {ticks}), {first}",
                     GB_WIDTH * GB_HEIGHT,
-                    to_hex(instr as u64, 2)
+                    instr as u8
                 ),
             ));
         }
@@ -977,14 +975,14 @@ pub fn docboy_run_one(
                     let md = get_env("DINGBAT_DOCBOY_MEMDUMP");
                     if md.len() > 0 {
                         let p: Vec<&str> = md.split(':').collect();
-                        let a0 = parse_hex_int(p[0])?;
+                        let a0 = parse_hex_int(p[0])? as isize;
                         let mut s = format!("MEM {}:", p[0]);
-                        let n = parse_int(p.get(1).copied().unwrap_or(""))?;
+                        let n = parse_int(p.get(1).copied().unwrap_or(""))? as isize;
                         for k in 0..n {
                             if k % 16 == 0 {
                                 s.push_str("\n ");
                             }
-                            s.push_str(&format!(" {}", to_hex(read_mem(&mut gb, a0 + k) as u64, 2)));
+                            s.push_str(&format!(" {:02X}", read_mem(&mut gb, a0 + k) as u8));
                         }
                         println!("{s}");
                     }
@@ -1056,7 +1054,7 @@ pub fn docboy_batch(list_path: &str, out_path: &str) -> i32 {
                 let (ok, mut detail) = if f[1] == "fb2" {
                     link_modes::docboy_run_pair(f[3], f[4], f[5], &mut refs)?
                 } else {
-                    let instr = parse_int(f[2])?;
+                    let instr = parse_int(f[2])? as isize;
                     docboy_run_one(f[0], f[1], instr, f[3], f[4], &inputs, &mut refs)?
                 };
                 if inputs.len() > 0 && timed_inputs_left() > 0 {

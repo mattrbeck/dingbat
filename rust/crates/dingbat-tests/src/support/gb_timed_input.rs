@@ -13,6 +13,7 @@ use std::cell::RefCell;
 use dingbat_core::common::input::Input;
 use dingbat_core::common::scheduler::CycleCount;
 use dingbat_core::gb::*;
+use dingbat_util::num::{parse_hex_int, parse_int};
 
 #[derive(Clone, Debug, Default)]
 pub struct TimedInput {
@@ -33,88 +34,6 @@ pub const TimedInputSyntax: &str = concat!(
 /// Leading and trailing ASCII whitespace removed.
 pub fn strip_ws(s: &str) -> &str {
     s.trim_matches(|c: char| matches!(c, ' ' | '\t' | '\x0b' | '\r' | '\n' | '\x0c'))
-}
-
-/// Optional sign, digits, `_` ignored after a digit.
-pub fn parse_biggest_int(s: &str) -> Result<i64, String> {
-    let b = s.as_bytes();
-    let mut sign: i64 = -1;
-    let mut i = 0usize;
-    if i < b.len() {
-        if b[i] == b'+' {
-            i += 1;
-        } else if b[i] == b'-' {
-            i += 1;
-            sign = 1;
-        }
-    }
-    let mut l = 0usize;
-    let mut v: i64 = 0;
-    if i < b.len() && b[i].is_ascii_digit() {
-        while i < b.len() && b[i].is_ascii_digit() {
-            let c = (b[i] - b'0') as i64;
-            if v >= (i64::MIN + c) / 10 {
-                v = v * 10 - c;
-            } else {
-                return Err("Parsed integer outside of valid range".to_string());
-            }
-            i += 1;
-            while i < b.len() && b[i] == b'_' {
-                i += 1;
-            }
-        }
-        if sign == -1 && v == i64::MIN {
-            return Err("Parsed integer outside of valid range".to_string());
-        }
-        v = v * sign;
-        l = i;
-    }
-    if l != b.len() || l == 0 {
-        return Err(format!("invalid integer: {}", s));
-    }
-    Ok(v)
-}
-
-/// Optional `0x`/`0X`/`#`, hex digits and `_`; wraps.
-pub fn parse_hex_int(s: &str) -> Result<isize, String> {
-    let b = s.as_bytes();
-    let mut i = 0usize;
-    let mut output: isize = 0;
-    let mut found_digit = false;
-    let mut l = 0usize;
-    if i + 1 < b.len() && b[i] == b'0' && (b[i + 1] == b'x' || b[i + 1] == b'X') {
-        i += 2;
-    } else if i < b.len() && b[i] == b'#' {
-        i += 1;
-    }
-    while i < b.len() {
-        match b[i] {
-            b'_' => {}
-            b'0'..=b'9' => {
-                output = output << 4 | (b[i] - b'0') as isize;
-                found_digit = true;
-            }
-            b'a'..=b'f' => {
-                output = output << 4 | (b[i] - b'a' + 10) as isize;
-                found_digit = true;
-            }
-            b'A'..=b'F' => {
-                output = output << 4 | (b[i] - b'A' + 10) as isize;
-                found_digit = true;
-            }
-            _ => break,
-        }
-        i += 1;
-    }
-    let mut result = 0;
-    if found_digit {
-        result = output;
-        l = i;
-    }
-    if l != b.len() || l == 0 {
-        return Err(format!("invalid hex integer: {}", s));
-    }
-    Ok(result)
 }
 
 pub fn parse_input_key(s: &str) -> Result<Input, String> {
@@ -147,12 +66,12 @@ pub fn parse_timed_inputs(spec: &str) -> Result<Vec<TimedInput>, String> {
         let mut ev = TimedInput { op: -1, ..Default::default() };
         let w = strip_ws(parts[0]);
         if w.starts_with('@') {
-            ev.op = parse_hex_int(&w[1..])?;
+            ev.op = parse_hex_int(&w[1..])? as isize;
             if !(0..=255).contains(&ev.op) {
                 return Err(format!("opcode out of range: {}", w));
             }
         } else {
-            ev.at = parse_biggest_int(w)?;
+            ev.at = parse_int(w)?;
             if ev.at < 0 {
                 return Err(format!("negative time: {}", w));
             }

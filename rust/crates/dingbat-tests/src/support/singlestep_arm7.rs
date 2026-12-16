@@ -489,10 +489,6 @@ fn size_mask(size: isize) -> u32 {
     }
 }
 
-fn to_hex8(x: u32) -> String {
-    format!("{:08X}", x)
-}
-
 pub fn run_case(gba: &mut Gba, c: &mut ArmCase) -> CaseResult {
     let mut result = CaseResult::default();
     reset_cpu(gba);
@@ -524,7 +520,7 @@ pub fn run_case(gba: &mut Gba, c: &mut ArmCase) -> CaseResult {
             let (g, w): (u32, u32) = ($g, $w);
             if g != w {
                 let label: &str = &$label;
-                diffs.push(format!("{}={}/{}", label, to_hex8(g), to_hex8(w)));
+                diffs.push(format!("{}={:08X}/{:08X}", label, g, w));
                 sigs.push(label.to_string());
             }
         }};

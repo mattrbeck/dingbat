@@ -16,74 +16,7 @@ static HEAP: heap::Counting = heap::Counting;
 
 use dingbat_core::common::inflate_bound::*;
 use dingbat_core::common::zippy;
-
-/// A xoroshiro128+ generator: the generated streams are fixed by the seed.
-struct Rand {
-    a0: u64,
-    a1: u64,
-}
-
-fn rotl(x: u64, k: u64) -> u64 {
-    (x << k) | (x >> (64u64 - k))
-}
-
-fn next(r: &mut Rand) -> u64 {
-    let s0 = r.a0;
-    let mut s1 = r.a1;
-    let result = s0 + s1;
-    s1 ^= s0;
-    r.a0 = rotl(s0, 55) ^ s1 ^ (s1 << 14); // a, b
-    r.a1 = rotl(s1, 36); // c
-    result
-}
-
-fn skipRandomNumbers(s: &mut Rand) {
-    const helper: [u64; 2] = [0xbeac0467eba5facbu64, 0xd86b048b86aa9922u64];
-    let mut s0 = 0u64;
-    let mut s1 = 0u64;
-    for i in 0..helper.len() {
-        for b in 0..64u64 {
-            if (helper[i] & (1u64 << b)) != 0 {
-                s0 ^= s.a0;
-                s1 ^= s.a1;
-            }
-            let _ = next(s);
-        }
-    }
-    s.a0 = s0;
-    s.a1 = s1;
-}
-
-fn initRand(seed: i64) -> Rand {
-    const seedFallback0: i64 = i32::MAX as i64; // arbitrary
-    let seed = if seed != 0 { seed } else { seedFallback0 }; // because 0 is a fixed point
-    let mut result = Rand { a0: (seed >> 16) as u64, a1: (seed & 0xffff) as u64 };
-    skipRandomNumbers(&mut result);
-    let _ = next(&mut result);
-    result
-}
-
-/// An integer in 0..=max.
-fn rand(r: &mut Rand, max: isize) -> isize {
-    const randMax: u64 = 18_446_744_073_709_551_615u64;
-    let max = max as u64;
-    if max == 0 {
-        return 0;
-    }
-    if max == u64::MAX {
-        return next(r) as isize;
-    }
-    let mut iters = 0;
-    loop {
-        let x = next(r);
-        // avoid `mod` bias
-        if x <= randMax - (randMax % max) || iters > 20 {
-            return (x % (max + 1)) as isize;
-        } else {
-            iters += 1;
-        }
-    }
-}
+use dingbat_util::rng::Rand;
 
 // A failed assertion prints the condition and exits 1.
 macro_rules! do_assert {
@@ -157,7 +90,7 @@ fn agree(checked: &mut isize, plain: &[u8], level: isize) {
 fn main() {
     let mut checked: isize = 0;
 
-    let mut rng = initRand(0x51A7E);
+    let mut rng = Rand::new(0x51A7E);
     for level in [0isize, 1, 6, 9] {
         // 0 = stored blocks, 1 = fixed-table heavy
         agree(&mut checked, b"", level);
@@ -165,7 +98,7 @@ fn main() {
         for size in [1usize, 100, 65535, 65536, 300_000] {
             let mut noise = vec![0u8; size];
             for c in noise.iter_mut() {
-                *c = rand(&mut rng, 255) as u8;
+                *c = rng.rand(255) as u8;
             }
             agree(&mut checked, &noise, level);
             let mut runs = vec![0u8; size]; // long matches: the bomb's shape
@@ -175,12 +108,12 @@ fn main() {
             agree(&mut checked, &runs, level);
             let mut mixed = vec![0u8; size];
             for i in 0..size {
-                mixed[i] = if (i >> 9) % 3 == 0 { rand(&mut rng, 255) as u8 } else { (i & 7) as u8 };
+                mixed[i] = if (i >> 9) % 3 == 0 { rng.rand(255) as u8 } else { (i & 7) as u8 };
             }
             agree(&mut checked, &mixed, level);
             let mut near = vec![0u8; size]; // short distances: matches that overlap
             for i in 0..size {
-                near[i] = (if rand(&mut rng, 40) == 0 { rand(&mut rng, 255) as usize } else { i % 3 }) as u8;
+                near[i] = (if rng.rand(40) == 0 { rng.rand(255) as usize } else { i % 3 }) as u8;
             }
             agree(&mut checked, &near, level);
         }
@@ -236,7 +169,7 @@ fn main() {
     {
         let mut plain = vec![0u8; 20_000];
         for i in 0..plain.len() {
-            plain[i] = if i % 5 == 0 { rand(&mut rng, 255) as u8 } else { (i & 31) as u8 };
+            plain[i] = if i % 5 == 0 { rng.rand(255) as u8 } else { (i & 31) as u8 };
         }
         for level in [1isize, 6] {
             let z = compress_zlib(&plain, level);
@@ -244,14 +177,14 @@ fn main() {
             for trial in 0..20_000 {
                 let mut m = z.clone();
                 if trial % 4 == 0 {
-                    let n = rand(&mut rng, z.len() as isize) as usize;
+                    let n = rng.rand(z.len() as isize) as usize;
                     m.truncate(n);
                 } else {
-                    let k = rand(&mut rng, 3);
+                    let k = rng.rand(3);
                     for _ in 0..=k {
                         // The index is drawn before the value.
-                        let idx = rand(&mut rng, m.len() as isize - 1) as usize;
-                        m[idx] = rand(&mut rng, 255) as u8;
+                        let idx = rng.rand(m.len() as isize - 1) as usize;
+                        m[idx] = rng.rand(255) as u8;
                     }
                 }
                 if m.len() == 0 {
@@ -286,7 +219,7 @@ fn main() {
     {
         let mut plain = vec![0u8; 8 * 1024 * 1024];
         for i in 0..plain.len() {
-            plain[i] = if (i >> 8) % 4 == 0 { rand(&mut rng, 255) as u8 } else { (i & 15) as u8 };
+            plain[i] = if (i >> 8) % 4 == 0 { rng.rand(255) as u8 } else { (i & 15) as u8 };
         }
         let z = compress_zlib(&plain, 6);
         // Wall-clock time (std has no CPU clock).

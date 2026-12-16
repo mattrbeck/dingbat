@@ -5,11 +5,8 @@ use std::io::Read;
 use std::os::unix::process::ExitStatusExt;
 use std::process::{Command, Stdio};
 
-/// An unrecoverable error: the message to stderr, exit 1.
-pub fn unhandled(msg: impl std::fmt::Display, kind: &str) -> ! {
-    eprintln!("Error: unhandled exception: {} [{}]", msg, kind);
-    std::process::exit(1);
-}
+pub use dingbat_util::num::{parse_hex_int, parse_int};
+pub use dingbat_util::unhandled;
 
 // ---- strings ----
 
@@ -58,71 +55,6 @@ pub fn to_lower_ascii(s: &str) -> String {
 
 pub fn to_upper_ascii(s: &str) -> String {
     s.to_ascii_uppercase()
-}
-
-/// A decimal integer: optional sign, digits, `_` between digits.
-pub fn parse_int(s: &str) -> Result<isize, String> {
-    let b = s.as_bytes();
-    let mut i = 0usize;
-    let mut neg = false;
-    if i < b.len() && (b[i] == b'+' || b[i] == b'-') {
-        neg = b[i] == b'-';
-        i += 1;
-    }
-    if i >= b.len() || !b[i].is_ascii_digit() {
-        return Err(format!("invalid integer: {}", s));
-    }
-    let mut v: i64 = 0;
-    while i < b.len() {
-        if b[i].is_ascii_digit() {
-            v = v
-                .checked_mul(10)
-                .and_then(|x| x.checked_add((b[i] - b'0') as i64))
-                .ok_or_else(|| format!("invalid integer: {}", s))?;
-            i += 1;
-        } else if b[i] == b'_' && i + 1 < b.len() && b[i + 1].is_ascii_digit() {
-            i += 1;
-        } else {
-            return Err(format!("invalid integer: {}", s));
-        }
-    }
-    Ok((if neg { -v } else { v }) as isize)
-}
-
-/// A hex integer: optional `0x`/`0X`/`#`, hex digits, `_` allowed.
-pub fn parse_hex_int(s: &str) -> Result<isize, String> {
-    let b = s.as_bytes();
-    let mut i = 0usize;
-    if i + 1 < b.len() && b[i] == b'0' && (b[i + 1] == b'x' || b[i + 1] == b'X') {
-        i += 2;
-    } else if i < b.len() && b[i] == b'#' {
-        i += 1;
-    }
-    if i >= b.len() {
-        return Err(format!("invalid hex integer: {}", s));
-    }
-    let mut v: u64 = 0;
-    while i < b.len() {
-        let d = match b[i] {
-            b'0'..=b'9' => b[i] - b'0',
-            b'a'..=b'f' => b[i] - b'a' + 10,
-            b'A'..=b'F' => b[i] - b'A' + 10,
-            b'_' => {
-                i += 1;
-                continue;
-            }
-            _ => return Err(format!("invalid hex integer: {}", s)),
-        };
-        v = (v << 4) | d as u64;
-        i += 1;
-    }
-    Ok(v as isize)
-}
-
-/// The low `len` hex digits of x, upper case.
-pub fn to_hex(x: u64, len: usize) -> String {
-    let full = format!("{:016X}", x);
-    if len >= 16 { format!("{:0>width$}", full, width = len) } else { full[16 - len..].to_string() }
 }
 
 // ---- paths (posix) ----

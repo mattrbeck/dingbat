@@ -15,89 +15,10 @@
 use dingbat_core::nds::cpu::{FLAG_F, FLAG_I, FLAG_T};
 use dingbat_core::nds::nds::new_nds;
 use dingbat_core::nds::types::*;
+use dingbat_util::rng::Rand;
 use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::rc::Rc;
-
-// ---------------------------------------------------------------------------
-// A seeded xoroshiro128+ generator (rejection-sampled rand, shuffle): the
-// generated cases are fixed by the seed.
-
-#[derive(Clone)]
-struct Rand {
-    a0: u64,
-    a1: u64,
-}
-
-fn rotl(x: u64, k: u64) -> u64 {
-    (x << k) | (x >> (64u64 - k))
-}
-
-fn next(r: &mut Rand) -> u64 {
-    let s0 = r.a0;
-    let mut s1 = r.a1;
-    let result = s0 + s1;
-    s1 = s1 ^ s0;
-    r.a0 = rotl(s0, 55) ^ s1 ^ (s1 << 14); // a, b
-    r.a1 = rotl(s1, 36); // c
-    result
-}
-
-fn skip_random_numbers(s: &mut Rand) {
-    const helper: [u64; 2] = [0xbeac0467eba5facbu64, 0xd86b048b86aa9922u64];
-    let mut s0 = 0u64;
-    let mut s1 = 0u64;
-    for i in 0..helper.len() {
-        for b in 0..64 {
-            if (helper[i] & (1u64 << b)) != 0 {
-                s0 = s0 ^ s.a0;
-                s1 = s1 ^ s.a1;
-            }
-            let _ = next(s);
-        }
-    }
-    s.a0 = s0;
-    s.a1 = s1;
-}
-
-fn init_rand(seed: i64) -> Rand {
-    const seedFallback0: i64 = i32::MAX as i64;
-    let seed = if seed != 0 { seed } else { seedFallback0 };
-    let mut result = Rand { a0: (seed >> 16) as u64, a1: (seed & 0xffff) as u64 };
-    skip_random_numbers(&mut result);
-    let _ = next(&mut result);
-    result
-}
-
-fn rand_u64(r: &mut Rand, max: u64) -> u64 {
-    const randMax: u64 = u64::MAX;
-    if max == 0 {
-        return 0;
-    }
-    if max == u64::MAX {
-        return next(r);
-    }
-    let mut iters = 0;
-    loop {
-        let x = next(r);
-        if x <= randMax - (randMax % max) || iters > 20 {
-            return x % (max + 1);
-        } else {
-            iters += 1;
-        }
-    }
-}
-
-fn rand(r: &mut Rand, max: isize) -> isize {
-    rand_u64(r, max as u64) as isize
-}
-
-fn shuffle<T>(r: &mut Rand, x: &mut [T]) {
-    for i in (1..=x.len() as isize - 1).rev() {
-        let j = rand(r, i);
-        x.swap(i as usize, j as usize);
-    }
-}
 
 // ---------------------------------------------------------------------------
 
@@ -110,7 +31,7 @@ thread_local! {
     static bios9: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
     static bios7: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
     static rom: Vec<u8> = mini_rom();
-    static rng: RefCell<Rand> = RefCell::new(init_rand(0x5EED));
+    static rng: RefCell<Rand> = RefCell::new(Rand::new(0x5EED));
 }
 
 fn check(cond: bool, msg: &str, detail: &str) {
@@ -451,7 +372,7 @@ fn base_case(name: &str, arm9: bool, num: u32) -> Case {
 // Stream generators (the expected output is known by construction)
 
 fn rng_rand(max: isize) -> isize {
-    rng.with(|r| rand(&mut r.borrow_mut(), max))
+    rng.with(|r| r.borrow_mut().rand(max))
 }
 
 fn random_bytes(n: isize, alphabet: isize) -> Vec<u8> {
@@ -560,7 +481,7 @@ fn huff_stream(size: isize, bits: isize) -> (Vec<u8>, Vec<u8>) {
     let mut syms: Vec<u8>;
     if bits == 4 {
         syms = (0u8..=15u8).collect();
-        rng.with(|r| shuffle(&mut r.borrow_mut(), &mut syms));
+        rng.with(|r| r.borrow_mut().shuffle(&mut syms));
     } else {
         syms = random_bytes(leaves, 256);
     }
@@ -955,11 +876,11 @@ fn div_cases() {
 }
 
 fn div_random_cases() {
-    let mut r = init_rand(0xD1D);
+    let mut r = Rand::new(0xD1D);
     for arm9 in [true, false] {
         for _ in 0..40 {
-            let a = ((next(&mut r) & 0xFFFFFFFFu64) as u32 as i32) >> rand(&mut r, 31);
-            let mut b = ((next(&mut r) & 0xFFFFFFFFu64) as u32 as i32) >> rand(&mut r, 31);
+            let a = ((r.next() & 0xFFFFFFFFu64) as u32 as i32) >> r.rand(31);
+            let mut b = ((r.next() & 0xFFFFFFFFu64) as u32 as i32) >> r.rand(31);
             if b == 0 {
                 b = 3;
             }
@@ -967,7 +888,7 @@ fn div_random_cases() {
             c.regs[0] = a as u32;
             c.regs[1] = b as u32;
             run(&c);
-            let x = ((next(&mut r) & 0xFFFFFFFFu64) as u32) >> rand(&mut r, 31);
+            let x = ((r.next() & 0xFFFFFFFFu64) as u32) >> r.rand(31);
             let mut d = base_case(&format!("Sqrt({})", h(x)), arm9, 0x0D);
             d.regs[0] = x;
             d.expect_regs = vec![(0, (x as f64).sqrt().floor() as u32)];

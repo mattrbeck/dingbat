@@ -6,8 +6,7 @@
 
 use dingbat_core::gb::*;
 use dingbat_tools::cli::*;
-
-const GREY4: [u8; 4] = [0xFF, 0xAD, 0x52, 0x00];
+use dingbat_util::image;
 
 fn revision_of(token: &str) -> (GbRevision, bool) {
     match token.to_ascii_lowercase().as_str() {
@@ -43,28 +42,7 @@ fn press(emu: &mut Gb, keys: &str) {
 }
 
 fn write_ppm(path: &str, buf: &[u16], dmg: bool) {
-    let mut f: Vec<u8> = Vec::new();
-    f.extend_from_slice(b"P6\n160 144\n255\n");
-    for &pixel in buf {
-        if dmg {
-            let mut shade: isize = -1;
-            for (i, &c) in DMG_COLORS.iter().enumerate() {
-                if c == pixel {
-                    shade = i as isize;
-                    break;
-                }
-            }
-            if shade >= 0 {
-                let v = GREY4[shade as usize];
-                f.push(v);
-                f.push(v);
-                f.push(v);
-                continue;
-            }
-        }
-        bgr555_rgb(pixel, &mut f);
-    }
-    write_file(path, &f);
+    write_file(path, &image::ppm(160, 144, buf, if dmg { dmg_grey_rgb } else { image::bgr555_rgb }));
 }
 
 fn main() {
@@ -74,7 +52,7 @@ fn main() {
         std::process::exit(2);
     }
     let (rev, want_cgb) = revision_of(&args[1]);
-    let frames = parse_int(&args[2]);
+    let frames = int_arg(&args[2]);
 
     // The model token decides which machine the probes run on.
     let mut emu = or_die(new_gb("", &args[0], true, false, want_cgb, !want_cgb));
@@ -85,7 +63,7 @@ fn main() {
         for step in args[4].split(',') {
             let parts: Vec<&str> = step.split(':').collect();
             press(&mut emu, if parts.len() > 1 { parts[1] } else { "" });
-            for _ in 0..parse_int(parts[0]) {
+            for _ in 0..int_arg(parts[0]) {
                 emu.step_frame();
             }
         }
