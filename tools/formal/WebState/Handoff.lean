@@ -10,7 +10,8 @@ where the crash checkpoints (6ee01e88..096edd3e) became a second writer of
 the session: while a game runs, every 60 s of play a checkpoint takes the
 session again from a worker's callback. The re-audit there found two races
 in them, fixed in 87eea59f and bfe5d5c5; `Code.fixed` is the code at
-bfe5d5c5. Two devices share one game and one Google Drive appDataFolder. What
+bfe5d5c5, followed to fe41c8ab, with the two fixes of 2026-12-16 (a game
+held by a name clash, a checkpoint after a core fault). Two devices share one game and one Google Drive appDataFolder. What
 travels for the game is three Drive files:
 
 * `save:<game>`, the in-game battery save;
@@ -158,12 +159,15 @@ section 4321-4365), `flushSyncInner` 3772-4000, `markUpload` 3717-3724,
   `edge_closed_picture_yields`.
 * Since bfe5d5c5 (the section on fe41c8ab below): `flush_holds_back_unseen_picture`,
   `held_picture_goes_up`, `pullFiles_clash`, `flush_skips_clash`,
-  `faulted_stores_nothing`; the counterexamples
-  `bug_clash_held_switch_takes_other_game` (Switch lands another game's
+  `faulted_stores_nothing`; the counterexamples found at fe41c8ab,
+  `bug_clash_held_switch_takes_other_game` (Switch landed another game's
   save on a game held by a ROM name clash) and
   `bug_fault_checkpoint_unresumable` (a checkpoint landing after a core
-  fault stores a session no stored save matches), each reproduced against
-  the real web/index.js by a test kept outside the repository until fixed.
+  fault stored a session no stored save matched), fixed 2026-12-16: the same
+  traces end safely (`regress_*`, with `switch_clash` and
+  `fault_checkpoint_stored_battery`), each replayed against the real
+  web/index.js (web/tests/handoff.test.mjs, web/tests/ckpt-store.test.mjs),
+  failing before the fix.
 * The checkpoints at 03f88d6c (`audited`): `bug_checkpoint_after_switch`
   (Switch tapped while a checkpoint packs: the turned-down moment lands back
   over the chosen one and goes up with Switch's re-send) and
@@ -215,16 +219,18 @@ Line numbers above are bfe5d5c5's; the code since, by function:
   `clashHold` event says otherwise: the device's game is then another game,
   Drive's files another's, and the move keeps failing (`clash`, never
   cleared; the move itself, a rename, is `DriveLibrary`'s, as is the ROM
-  comparison). The hand-off section does not ask `romClashHeld`:
-  `bug_clash_held_switch_takes_other_game`; what does ask is proved
-  (`pullFiles_clash`, `flush_skips_clash`).
+  comparison). The hand-off section did not ask `romClashHeld`:
+  `bug_clash_held_switch_takes_other_game`, fixed 2026-12-16 (the section
+  and `switchToHandoff` ask it); what asks is proved (`pullFiles_clash`,
+  `flush_skips_clash`, `switch_clash`).
 * The core fault (472515f7, `coreFault`): `persistSave`, `persistAutoState`
   and `storeLastFrame` return on `faultStopped`, the frame loop stops, the
   card offers only Reload, and `clearPlaying` keeps the mark so the next
   boot's `noteCrashedRuns` counts the run (it also logs the trace, not
   modelled). The `fault` event and `faulted`; `faulted_stores_nothing`, and
-  the one store that still goes ahead, a checkpoint already in flight:
-  `bug_fault_checkpoint_unresumable`. Over-approximated: the Main Menu, Close,
+  the one store that still went ahead, a checkpoint already in flight:
+  `bug_fault_checkpoint_unresumable`, fixed 2026-12-16 (`storeCheckpoint`
+  puts a session under a fault only with the battery it carries stored). Over-approximated: the Main Menu, Close,
   Sync and Switch stay enabled under the card (their stores return).
 * DS games are local-only (`driveExcluded`: `markUpload` and `runFullSync`
   skip them, nothing of one is on Drive), so no DS game is ever handed off;
@@ -324,7 +330,9 @@ inductive Eng
 /-- Which code: as shipped in 43b30d1c; with the first audit's fixes, the
 code at 03f88d6c (`audited`); or the code at bfe5d5c5 (`fixed`), where also
 `takeHandoff` moves the session's epoch and `storeCheckpoint` asks again
-after its `await persistSave`. The checkpoints are 03f88d6c's in `shipped`
+after its `await persistSave`, and, since 2026-12-16, the hand-off and
+Switch leave a game held by a name clash alone and a checkpoint landing
+after a core fault puts only a session whose battery is stored. The checkpoints are 03f88d6c's in `shipped`
 and `audited`; the traces on `shipped` take none. -/
 inductive Code | shipped | audited | fixed
   deriving DecidableEq, Repr
@@ -591,8 +599,11 @@ def ckptStep (c : Code) (send : Bool) (v : Dv) : Dv :=
       let v := if v.mode ≠ .closed && x.sig ≠ v.lastSave then persistSave v else v
       { v with ckpt := .saving x }
   | .saving x =>
-    -- After `await persistSave`: the session put. `fixed` asks again (87eea59f).
-    if c = .fixed && !v.newest then { v with ckpt := .none }
+    -- After `await persistSave`: the session put. `fixed` asks again (87eea59f);
+    -- and, since 2026-12-16, under a fault (whose battery is never stored) puts
+    -- only a session carrying the battery stored (`lastSaveSig`; none: null).
+    if c = .fixed && (!v.newest || (v.faulted && (v.lastSave = 0 || x.sig ≠ v.lastSave))) then
+      { v with ckpt := .none }
     else { v with files := v.files.set .sess (some (.sess x)), ckpt := .storing }
   | .storing =>
     let v := if send then mark { v with unsent := false } .sess else { v with unsent := true }
@@ -671,9 +682,10 @@ def resend (c : Code) (v : Dv) (n : News) : Dv :=
 
 /-- `switchToHandoff`: the stash lands as the hand-off does, and is sent up
 again over whatever this device sent meanwhile. Fixed: also re-marked, so a
-flush that is sending this device's older copy right now keeps it queued. -/
+flush that is sending this device's older copy right now keeps it queued;
+and nothing for a game held by a name clash since its offer. -/
 def switch (c : Code) (v : Dv) : Dv :=
-  if v.mode = .closed || v.stash.isEmpty then v
+  if v.mode = .closed || v.stash.isEmpty || (c = .fixed && v.clash) then v
   else
     let news := v.stash
     let v : Dv := { v with stash := [], offered := false,
@@ -769,7 +781,8 @@ def tick (c : Code) (s : S) (d : Dev) : S :=
     { (s.setDev d v) with drv := s.drv.set k (some (b, mt)), clock := mt }
   | .pullReady => s.setDev d { v with eng := .pullHand s.drv }
   | .pullHand list =>
-    if v.mode = .closed then s.setDev d { v with eng := .pullFiles list }
+    -- `fixed`: not a game held by a name clash (2026-12-16).
+    if v.mode = .closed || (c = .fixed && v.clash) then s.setDev d { v with eng := .pullFiles list }
     else
       let (v, news) := handoffNews v list
       s.setDev d { v with eng := .pullNews list news v.gen }
@@ -1743,7 +1756,8 @@ theorem edge_closed_picture_yields :
 
 Here the device's game is another game than the one Drive holds under its
 name, and `settleRomClashes` could not move it aside (`clashHold`). The
-flush and the files pass leave it alone; the hand-off section does not ask. -/
+flush and the files pass leave it alone; since 2026-12-16 the hand-off
+section and Switch do too. -/
 
 @[simp] theorem refresh_files (v : Dv) : (refresh v).files = v.files := by
   unfold refresh; split <;> rfl
@@ -1783,30 +1797,31 @@ theorem flush_skips_clash (c : Code) (s : S) (d : Dev) (list : Listing) (k : Key
 
 /-- Device 1 plays, saves in game and syncs. Device 2 holds another game of
 that name, held by the clash; it plays it, saves in game, goes to the Main
-Menu, and syncs: its files stay queued, and the pull's hand-off section,
-which does not ask `romClashHeld`, compares device 1's files with its own
-and offers Switch. -/
+Menu, and syncs: its files stay queued. -/
 def clashPre : List Ev :=
   [.tap .a, .frames .a, .gameSaves .a, .autosave .a, .mainMenu .a] ++ sync .a ++
   [.clashHold .b, .tap .b, .frames .b, .gameSaves .b, .autosave .b, .mainMenu .b] ++
   [.trigger .b] ++ settle .b
 
-/-- **Bug (fe41c8ab): Switch lands another game's save on a game held by a
-clash.** The offer is up for device 2's game; Switch takes device 1's save
-and session over device 2's own save, which never left device 2 (the flush
-held it back). `pullSyncInner`'s hand-off section, `handoffNews`,
-`takeHandoff` and `switchToHandoff` do not ask `romClashHeld`. Reproduced
-against the real web/index.js (the move aside failed by an aborted
-IndexedDB transaction). -/
-theorem bug_clash_held_switch_takes_other_game :
+/-- Was `bug_clash_held_switch_takes_other_game` (fe41c8ab): the pull's
+hand-off section, which did not ask `romClashHeld`, compared device 1's
+files with device 2's own and offered Switch, and Switch landed device 1's
+save over device 2's, which never left device 2. The pull now makes no offer
+for a held game, so Switch has nothing to land; the code before the fix
+(`audited`) still does. -/
+theorem regress_clash_held_switch_takes_other_game :
     let s0 := run .fixed init clashPre
     let s := step .fixed s0 (.switch .b)
-    s0.b.offered = true ∧ s0.b.clash = true ∧ saveVal (s0.b.files.get .save) ≠ 0 ∧
-    s0.drv.save = (run .fixed init ([.tap .a, .frames .a, .gameSaves .a, .autosave .a,
-                                     .mainMenu .a] ++ sync .a)).drv.save ∧
-    s.b.files.get .save = s.a.files.get .save ∧
-    s.b.files.get .save ≠ s0.b.files.get .save := by
+    s0.b.offered = false ∧ s0.b.clash = true ∧ saveVal (s0.b.files.get .save) ≠ 0 ∧
+    s.b.files.get .save = s0.b.files.get .save ∧
+    (step .audited (run .audited init clashPre) (.switch .b)).b.files.get .save ≠
+      (run .audited init clashPre).b.files.get .save := by
   decide +kernel
+
+/-- **Switch lands nothing on a game held by a clash**, whenever its offer
+was made: the game here and what it stores stay as they are. -/
+theorem switch_clash (v : Dv) (h : v.clash = true) : switch .fixed v = v := by
+  simp [switch, h]
 
 /-! ## The core fault (472515f7) -/
 
@@ -1825,7 +1840,8 @@ theorem storeFrame_faulted (f : Bool) (v : Dv) (h : v.faulted = true) : storeFra
 timers' syncs, a checkpoint taken) changes what the device stores. What
 still does: the engine (a pull landing Drive's files), Switch (another
 device's), the reload, and a checkpoint already in flight, whose session put
-goes ahead (`bug_fault_checkpoint_unresumable`). -/
+goes ahead only with the battery it carries stored
+(`regress_fault_checkpoint_unresumable`). -/
 theorem faulted_stores_nothing (c : Code) (s : S) (d : Dev) (e : Ev)
     (hf : (s.dev d).faulted = true)
     (he : e ∈ [Ev.tap d, .frames d, .gameSaves d, .autosave d, .mainMenu d, .hide d, .close d,
@@ -1859,23 +1875,30 @@ taken with that battery. -/
 def faultPre : List Ev :=
   [.tap .a, .frames .a, .mainMenu .a, .tap .a, .frames .a, .gameSaves .a, .ckptTake .a]
 
-/-- **Bug (fe41c8ab): a checkpoint landing after a core fault takes the Resume
-away.** The core traps while the checkpoint packs; `storeCheckpoint`'s
-`await persistSave` then stores nothing (`faultStopped`), and the session put
-goes ahead with the battery the checkpoint carries, which no stored save
-matches. After the card's Reload a tap boots from the in-game save stored
-before (resume point 0), where without the checkpoint the session stored at
-the Main Menu still resumes (1), and without the fault the checkpoint does
-(2); and the next sync sends Drive the session no device can resume.
-Reproduced against the real web/index.js. -/
-theorem bug_fault_checkpoint_unresumable :
+/-- Was `bug_fault_checkpoint_unresumable` (fe41c8ab): the core traps while
+the checkpoint packs; `storeCheckpoint`'s `await persistSave` stores nothing
+(`faultStopped`), and the session put went ahead with the battery the
+checkpoint carries, which no stored save matched: after the card's Reload a
+tap booted from the in-game save stored before, and the next sync sent Drive
+a session no device could resume. The put is now refused: the session stored
+at the Main Menu still resumes (1) here and from Drive, as without the
+checkpoint; without the fault the checkpoint does (2). -/
+theorem regress_fault_checkpoint_unresumable :
     let s := run .fixed init (faultPre ++ [.fault .a] ++ List.replicate 4 (.ckpt .a true) ++
                               [.reload .a])
-    resumePoint s.a = 0 ∧ (s.a.files.get .sess).isSome ∧
-    driveResume (run .fixed s (sync .a)) = 0 ∧
+    resumePoint s.a = 1 ∧
+    driveResume (run .fixed s (sync .a)) = 1 ∧
     resumePoint (run .fixed init (faultPre ++ [.fault .a, .reload .a])).a = 1 ∧
-    driveResume (run .fixed init (faultPre ++ [.fault .a, .reload .a] ++ sync .a)) = 1 ∧
     resumePoint (run .fixed init (faultPre ++ List.replicate 4 (.ckpt .a true) ++
+                                  [.reload .a])).a = 2 := by
+  decide +kernel
+
+/-- A checkpoint landing after a core fault whose battery was stored already
+(the 5 s autosave ran before the trap) goes in, and resumes. -/
+theorem fault_checkpoint_stored_battery :
+    let pre := [Ev.tap .a, .frames .a, .mainMenu .a, .tap .a, .frames .a, .gameSaves .a,
+                .autosave .a, .ckptTake .a]
+    resumePoint (run .fixed init (pre ++ [.fault .a] ++ List.replicate 4 (.ckpt .a true) ++
                                   [.reload .a])).a = 2 := by
   decide +kernel
 

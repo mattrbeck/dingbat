@@ -69,6 +69,15 @@ changed since 5ea4d552). None changes a behaviour modelled here:
   `resumeGame` / `showMainMenu` hold a relay pause (RunPause);
   `ensureRuntimeReady`, `writeSyncBytes`: UI and record cleaning.
 
+Checked again 2026-12-16 (the fixes of FINDINGS.md's "Fixed (2026-12-16)").
+None changes a behaviour modelled here: `handleRomFile` / `handleZipFile`
+add the file through `placeRom`, which waits its turn behind other adds
+(`oneRomAdd`) and calls `addRecentRom` itself: more awaits before the same
+token check, still `openFile`; `pullSyncInner`'s rename pass may move a
+different game here aside (renames not modelled) and its hand-off skips a
+game held by a name clash (one hand-off fewer); `storeCheckpoint` under a
+core fault puts no session whose battery is not stored (one write fewer).
+
 | JS                                             | lines        |
 |------------------------------------------------|--------------|
 | `launchRom` (takes the load token, 6520;       | 6518-6547    |

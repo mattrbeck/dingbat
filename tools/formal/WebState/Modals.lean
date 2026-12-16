@@ -1,5 +1,5 @@
 -- What this models, for tools/formal/anchors.mjs (which lists stale models):
--- @models web/index.js: anyModalOpen askRomWarn buildSyncModal closeRomWarnModal closeSettingsModal closeUpdateModal confirmSuspectRom confirmTombstones endClipExport handleRomFile openExportModal openRenameModal openSettingsModal releaseFocus renameGame renameInventory runFullSync settleRomWarn startClipExport trapFocus on:popstate on:drop askConfirm settleConfirm askRomClash settleRomClash placeRom claimRomName addGameFiles closeNotAddedModal takeFiles settingsRouteNow on:keydown
+-- @models web/index.js: anyModalOpen askRomWarn buildSyncModal closeRomWarnModal closeSettingsModal closeUpdateModal confirmSuspectRom confirmTombstones endClipExport handleRomFile openExportModal openRenameModal openSettingsModal releaseFocus renameGame renameInventory runFullSync settleRomWarn startClipExport trapFocus on:popstate on:drop askConfirm settleConfirm askRomClash settleRomClash placeRom oneRomAdd claimRomName addGameFiles handleZipFile reviewNotAdded closeNotAddedModal takeFiles settingsRouteNow on:keydown
 
 /-
 # Modal focus management and modal plumbing (web/index.js)
@@ -11,6 +11,11 @@ the code as fixed in fbdb7975 (a drop while a clip records is refused in the
 drop handler); the 03f88d6c counterexample it fixed is replayed as
 `regress_drop_during_clip_export_loses_focus`. Caught up to 5ea4d552
 (`renameGame`'s `renamedAway` bookkeeping, no modal state).
+
+Fixed 2026-12-16: `buildSyncModal`'s `dismiss` takes the "open" class off
+(`classOpen` is now `isOpen`), and `placeRom` adds one file at a time from its
+name's claim to its put, claiming again after the question (`KeepBoth`'s
+`keepBoth`); the two counterexamples found at fe41c8ab are `regress_*` below.
 
 Caught up to fe41c8ab (2026-12-15). What changed in the code since 5ea4d552:
 
@@ -126,10 +131,10 @@ level):
   does not track z-order), again an over-approximation. The export's end
   (`clipEnd`) is not a click.
 
-## Results (fe41c8ab)
+## Results (fe41c8ab, and the fixes of 2026-12-16)
 
-* Hold: `owner_open` (the trap's owner is an open overlay, or a sync overlay
-  dismissed under a question: see below), `tomb_settles_once`,
+* Hold: `owner_open` (the trap's owner is an open overlay, again since
+  2026-12-16: see below), `tomb_settles_once`,
   `confirm_never_orphaned` and `clash_never_orphaned` (a second question
   answers the first, so none waits forever, unlike `askRomWarn`'s, whose
   `orphan_forever` still holds), and without nesting `single_focus_never_lost`,
@@ -137,12 +142,18 @@ level):
   when Settings opened, the gear's own control for the gear:
   `openSettings_from`), `single_progress_returns`; with nesting, the
   question's hand-back: `confirm_round_trip`.
-* `bug_confirm_hands_trap_to_removed_overlay` (Low): a sync overlay
-  dismissed under the question keeps its "open" class, so the answer hands
-  the trap back to an overlay no longer in the page.
-* `bug_keep_both_takes_claimed_name` (Medium, `KeepBoth`): Keep both adds
-  the file under the name `placeRom` chose before asking, over whatever came
-  to hold that name while the question was up.
+* Found at fe41c8ab, fixed 2026-12-16 (each replayed against web/index.js,
+  failing before the fix: web/tests/confirm.test.mjs,
+  web/tests/untrusted-input.test.mjs):
+  `bug_confirm_hands_trap_to_removed_overlay` (Low: a sync overlay dismissed
+  under the question kept its "open" class, so the answer handed the trap
+  back to an overlay no longer in the page; `buildSyncModal`'s `dismiss` now
+  takes the class off): `regress_confirm_hands_trap_to_removed_overlay`.
+  `bug_keep_both_takes_claimed_name` (Medium, `KeepBoth`: Keep both added the
+  file under the name `placeRom` chose before asking, over whatever came to
+  hold that name while the question was up; `placeRom` now adds one file at a
+  time from claim to put and claims again after the answer):
+  `regress_keep_both_takes_claimed_name`, `keepBoth_name_free`.
 * `obs_route_settings_over_update_loses_focus`: Forward onto a Settings
   entry opens it over another modal, the known nested-trap class.
 * `obs_escape_leaves_clash`: Escape does not answer the same-name question.
@@ -264,14 +275,11 @@ def isSyncOv : Ov → Bool
   | _ => false
 
 /-- `overlay.classList.contains("open")`, what `settleConfirm` asks of the
-    modal it would hand the trap back to. A sync overlay's `dismiss` removes
-    it from the DOM and leaves the class: once built, it says "open" for good
-    (a rename modal whose load failed was never built, but never held the
-    trap either). -/
-def classOpen (s : State) : Ov → Bool
-  | .rename i => (s.ren i).phase == .shown || (s.ren i).phase == .gone
-  | .tomb i => (s.tomb i).shown || decide (0 < (s.tomb i).settles)
-  | o => isOpen s o
+    modal it would hand the trap back to. A sync overlay's `dismiss` used to
+    remove it from the DOM and leave the class, so once built it said "open"
+    for good; since 2026-12-16 `dismiss` takes the class off first, and the
+    class says what is open. -/
+def classOpen (s : State) (o : Ov) : Bool := isOpen s o
 
 def anySync (s : State) : Bool :=
   (List.range s.nextRen).any (fun i => (s.ren i).phase == .shown) ||
@@ -389,7 +397,8 @@ def closeNotAdded (s : State) : State :=
   if s.notAddedOpen then releaseFocus .notAdded { s with notAddedOpen := false } else s
 
 /-- The rename modal's `close`: clear the flag, then `m.dismiss()`
-    (remove the Escape listener, releaseFocus, overlay.remove()). -/
+    (remove the Escape listener, releaseFocus, the "open" class off,
+    overlay.remove()). -/
 def renameClose (i : Nat) (s : State) : State :=
   let s := { s with renameFlag := false }
   let s := setRen i { s.ren i with phase := .gone } s
@@ -985,12 +994,15 @@ theorem tomb_settles_once {s : State} (h : Reachable s) (i : Nat) (hi : i < s.ne
   have := (inv_reachable h).tombOnce i hi
   exact ⟨this.1, this.2.symm⟩
 
-/-- The trap owner is an open overlay, or a sync overlay that was dismissed
-    under the question and handed the trap back by its answer: since
-    36e6c123 the second happens (`bug_confirm_hands_trap_to_removed_overlay`),
-    so this is weaker than it was at 5ea4d552 ("always an open overlay"). -/
+/-- **The trap owner is always an open overlay**, as at 5ea4d552. From
+    36e6c123 until 2026-12-16 it could be a sync overlay dismissed under the
+    question and handed the trap back by its answer
+    (`regress_confirm_hands_trap_to_removed_overlay`). -/
 theorem owner_open {s : State} (h : Reachable s) (o : Ov) (ho : s.owner = some o) :
-    isOpen s o = true ∨ (isSyncOv o = true ∧ classOpen s o = true) := (inv_reachable h).ownerOpen o ho
+    isOpen s o = true := by
+  rcases (inv_reachable h).ownerOpen o ho with h' | ⟨_, h'⟩
+  · exact h'
+  · simpa [classOpen] using h'
 
 /-- A question is never left waiting with nothing able to answer it: a
     second one answers the first "no" before it opens. -/
@@ -1643,20 +1655,17 @@ theorem confirm_over_settings_escape :
                 s.focus == .inside .settings && s.ret == some (.opener .settings)) = true := by
   decide
 
-/-- **Bug (Low), found by this model at fe41c8ab.** The question keeps the
-trap of the modal under it and hands it back if that overlay's class still
-says "open" (`settleConfirm`). A sync overlay's `dismiss` removes it from the
-page and leaves the class, so one dismissed under the question gets the trap
-back when the question is answered: the trap's owner is an overlay no longer
-in the page. Escape does this by itself: with the question over a rename
-modal (or "Games removed on another device"), the overlay's capture listener
-takes Escape first and dismisses it, and stops the event before the handler
-that would answer the question. Only the online link's question opens
-unasked over such an overlay. Nothing visible follows (the next modal's
-`trapFocus` overwrites the slot), but `owner_open` no longer says "open". -/
-theorem bug_confirm_hands_trap_to_removed_overlay :
+/-- Was `bug_confirm_hands_trap_to_removed_overlay` (Low, found at
+fe41c8ab): the question keeps the trap of the modal under it and hands it
+back if that overlay's class still says "open" (`settleConfirm`). A sync
+overlay's `dismiss` removed it from the page and left the class, so one
+dismissed under the question got the trap back when the question was
+answered (Escape did this by itself: the overlay's capture listener takes
+Escape first and dismisses it). `dismiss` now takes the class off: the
+answer keeps the trap for nothing. -/
+theorem regress_confirm_hands_trap_to_removed_overlay :
     witnesses [.renameMenu, .renameLoaded 0, .confirmAsk, .escSync (.rename 0), .confirmAnswer]
-      (fun s => s.owner == some (.rename 0) && !isOpen s (.rename 0) && !anyOpen s) = true := by
+      (fun s => s.owner == none && !anyOpen s) = true := by
   decide
 
 /-- Settings opened by its address (Forward onto one of its history entries,
@@ -1682,11 +1691,12 @@ theorem obs_escape_leaves_clash :
 name, or the first numbered one ("Game (2).gba") that is free or already
 holds these bytes. When the asked name is another game's and the numbered
 one is free, it asks (`askRomClash`), and "Keep both" adds the file under the
-numbered name it chose before asking (`handleRomFile`, `handleZipFile` and
-`reviewNotAdded` then call `addRecentRom(placed.name, ...)`). Nothing is
-checked again after the question, and the question does not stop a drop:
-several files dropped while it is up go in at once (`addGameFiles`, which
-asks nothing and takes a free name as its own). Names: 0 is the asked name,
+numbered name it chose before asking. Nothing was checked again after the
+question, and the question does not stop a drop: several files dropped while
+it is up go in at once (`addGameFiles`, which asks nothing and takes a free
+name as its own). Since 2026-12-16 `placeRom` adds the file itself, one add
+at a time from claim to put (`oneRomAdd`), and Keep both claims the name
+again after the answer. Names: 0 is the asked name,
 `k + 1` its numbered ones. Files: their bytes, as numbers. Only the ROM
 records are modelled; a save goes by its name, so it follows whichever file
 holds the name. -/
@@ -1715,6 +1725,10 @@ def free (s : KS) (f n : Nat) : Bool := holds s n == none || holds s n == some f
     bytes; with none, the asked name (0). -/
 def claim (s : KS) (f : Nat) : Nat := (cands.find? (free s f)).getD 0
 
+/-- What Keep both's second `claimRomName` gives: the asked name when it is
+    free or holds these bytes, else the first numbered one that does. -/
+def keepName (s : KS) (f : Nat) : Nat := if free s f 0 then 0 else claim s f
+
 inductive KE where
   | drop (f : Nat)          -- a file under the asked name, opened or dropped on its own
   | batchAdd (n f : Nat)    -- addGameFiles: file f, whose own name is n
@@ -1736,8 +1750,9 @@ def kstep (s : KS) : KE → KS
       if holds s n == some f then s else { s with ask := some (f, n) }
   -- claimRomName gives a free name back as itself; a taken one is held back for Review
   | .batchAdd n f => if holds s n == none then { s with lib := put s n f } else s
+  -- Keep both: claimRomName again (the asked name first), then the put
   | .keepBoth => match s.ask with
-    | some (f, n) => { lib := put s n f, ask := none }
+    | some (f, _) => { lib := put s (keepName s f) f, ask := none }
     | none => s
   | .cancel => { s with ask := none }
 
@@ -1774,18 +1789,32 @@ theorem drop_claims_free (s : KS) (f f' n : Nat) (h : (kstep s (.drop f)).ask = 
       · exact h1
       · exact absurd h1 hne
 
-/-- **Bug (Medium), found by this model at fe41c8ab.** The library has
-"Pocket.gba" (file 1). A different "Pocket.gba" (file 2) is opened: the
-question offers "Pocket (2).gba". While it is up, two files are dropped on
-the page, "Pocket (2).gba" (file 3, another game) and "Pocket (2).sav": they
-go in with no question, the save as file 3's. Keep both then writes file 2
-over "Pocket (2).gba": file 3 is gone from the library, and its save is now
-file 2's, which `handleRomFile` boots on it (and its battery writes over it).
-Reproduced against web/index.js. -/
-theorem bug_keep_both_takes_claimed_name :
+/-- Was `bug_keep_both_takes_claimed_name` (Medium, found at fe41c8ab): the
+library has "Pocket.gba" (file 1). A different "Pocket.gba" (file 2) is
+opened: the question offers "Pocket (2).gba". While it is up, two files are
+dropped on the page, "Pocket (2).gba" (file 3, another game) and
+"Pocket (2).sav": they go in with no question, the save as file 3's. Keep
+both used to write file 2 over "Pocket (2).gba", taking file 3's place and
+its save. It now claims again: file 3 keeps its name, file 2 goes to
+"Pocket (3).gba". -/
+theorem regress_keep_both_takes_claimed_name :
     kwitness [.drop 2, .batchAdd 1 3, .keepBoth]
-      (fun s => holds s 1 == some 2 && !(s.lib.any (·.2 == 3))) = true := by
+      (fun s => holds s 0 == some 1 && holds s 1 == some 3 && holds s 2 == some 2) = true := by
   decide
+
+/-- **Keep both writes only a name free for its file** (or already holding
+it) at the moment it writes, whatever went in while the question was up:
+unless all of the numbered names are taken, when `claimRomName` gives the
+asked name back (a limit of 999 names in the code, 8 here; not changed). -/
+theorem keepBoth_name_free (s : KS) (f : Nat) (hc : free s f 0 = true ∨ claim s f ≠ 0) :
+    free s f (keepName s f) = true := by
+  unfold keepName
+  split
+  · assumption
+  · rename_i h0
+    rcases hc with hc | hc
+    · exact absurd hc h0
+    · exact claim_spec s f hc
 
 end KeepBoth
 

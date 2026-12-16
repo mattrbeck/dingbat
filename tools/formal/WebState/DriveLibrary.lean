@@ -1,5 +1,5 @@
 -- What this models, for tools/formal/anchors.mjs (which lists stale models):
--- @models web/index.js: addRecentRom allPerGameKeys applyRemoteRename settleRomClashes bumpRecentIndex confirmTombstones convertStaleGame dbMoveKeys deleteGameAction deleteGameEverywhere deletedIn downloadGame downloadGameAction driveListAll driveListMap driveUploadFile fileGen flushSyncInner genBound genOf getRecentMeta hasAnyLocalRecord keepOldSave libGen libraryUnchanged localLibrary markUpload mergeLibrary pendingCount pullSyncInner readDriveLibrary renameGame restoreKeptSave runExclusive runFullSync runPool touchRecent updateRecent withGen writeDriveLibrary
+-- @models web/index.js: addRecentRom allPerGameKeys applyRemoteRename settleRomClashes romDiffers moveClashAside bumpRecentIndex confirmTombstones convertStaleGame dbMoveKeys deleteGameAction deleteGameEverywhere deletedIn downloadGame downloadGameAction driveListAll driveListMap driveUploadFile fileGen flushSyncInner genBound genOf getRecentMeta hasAnyLocalRecord keepOldSave libGen libraryUnchanged localLibrary markUpload mergeLibrary pendingCount pullSyncInner readDriveLibrary renameGame restoreKeptSave runExclusive runFullSync runPool touchRecent updateRecent withGen writeDriveLibrary
 
 /-
 # The cross-device library on Google Drive (web/index.js)
@@ -201,9 +201,17 @@ the last stamp:
   held), `flush_uploads_only_live` (now: nor a held game's),
   `pullSave_skips_held`; traces `clash_moves_aside` (the intended case),
   `clash_held_stays_put`. Found: `bug_remote_rename_lands_on_clash`. The
-  settling runs before the pull's rename pass, which can bring a
+  settling runs before the pull's rename pass, which could bring a
   never-synced game here onto a name Drive holds another game's files by;
-  the download pass of the same pull then writes that game's save over it.
+  the download pass of the same pull then wrote that game's save over it.
+  Fixed 2026-12-16: the rename pass asks the same question of the ROM under
+  the old name against Drive's under the new one (`renClash`) and moves a
+  different game aside as the settling does (`pullRename`; a refused move
+  holds it; the JS also keeps the marker pending for it, `renPending`, whose
+  reconcile skip and old-name library entry are not modelled):
+  `regress_remote_rename_lands_on_clash`, and
+  `remote_rename_same_rom_unsynced` (the same file, never synced, still
+  takes the rename).
 * Replace (f7c1f56c): `addRecentRom(..., { replace })` and
   `bumpRecentIndex`'s `next` start the next generation; Layer 3's `replaceG`,
   trace `replace_supersedes_old_file`.
@@ -2463,6 +2471,21 @@ def remoteRename (remote : List Item) (dv : Dev) (r : Ren) : Dev :=
             -- `renamedAway.delete(to)`, before its first await (be44ad4c)
             away := dv.away.filter (· != r.dst) }
 
+/-- The rename pass's own clash test (2026-12-16): a ROM here this device
+never synced, other bytes than Drive's ROM under the new name, is another
+game than the one renamed. -/
+def renClash (dv : Dev) (remote : List Item) (r : Ren) : Bool :=
+  !dv.sigs.contains (r.src, 0) &&
+  match dv.store.find? (fun i => i.key == (r.src, 0)), remote.find? (fun j => j.key == (r.dst, 0)) with
+  | some mine, some theirs => mine.blob != theirs.blob
+  | _, _ => false
+
+/-- One marker of the pull's rename pass: a clash moves the game here aside,
+as `settleRomClashes` does (`moveClashAside`; refused: held), and the rename
+passes it by; anything else is `applyRemoteRename`. -/
+def pullRename (remote : List Item) (dv : Dev) (r : Ren) : Dev :=
+  if renClash dv remote r then moveAside remote dv r.src else remoteRename remote dv r
+
 /-- 4301-4331: "Games removed on another device". -/
 def pullTombsDev (dv : Dev) (lib : Lib) (remote : List Item) (restore : Bool) (now : Nat) : Dev :=
   let pending := (lib.tomb.filter (fun t => dv.store.any (fun i => i.game == t.name))).map (·.name)
@@ -2629,7 +2652,7 @@ def step (s : St) : Ev → St
   | .pullRenames d =>
     match (s.dev d).pend with
     | .pMerged lib remote =>
-      s.setDev d { (sortAsc lib.ren).foldl (remoteRename remote) (s.dev d) with pend := .pRenamed lib remote }
+      s.setDev d { (sortAsc lib.ren).foldl (pullRename remote) (s.dev d) with pend := .pRenamed lib remote }
     | _ => s
   | .pullTombs d restore =>
     match (s.dev d).pend with
@@ -2773,11 +2796,18 @@ theorem remoteRename_tomb (remote : List Item) (dv : Dev) (r : Ren) :
   · rfl
   · rfl
 
-theorem foldl_remoteRename_tomb (remote : List Item) (L : List Ren) :
-    ∀ dv : Dev, (L.foldl (remoteRename remote) dv).tomb = dv.tomb := by
+theorem pullRename_tomb (remote : List Item) (dv : Dev) (r : Ren) :
+    (pullRename remote dv r).tomb = dv.tomb := by
+  unfold pullRename
+  split
+  · unfold moveAside; split <;> rfl
+  · exact remoteRename_tomb remote dv r
+
+theorem foldl_pullRename_tomb (remote : List Item) (L : List Ren) :
+    ∀ dv : Dev, (L.foldl (pullRename remote) dv).tomb = dv.tomb := by
   induction L with
   | nil => intro dv; rfl
-  | cons r rs ih => intro dv; simp only [List.foldl]; rw [ih, remoteRename_tomb]
+  | cons r rs ih => intro dv; simp only [List.foldl]; rw [ih, pullRename_tomb]
 
 /-! Per-device facts: which tombstones each device-level function leaves. -/
 
@@ -2907,9 +2937,9 @@ theorem dsub_pullMerge (dv : Dev) (D : Lib) (R : List Item) (hp : dv.pend = .pRe
   · exact tomb_sub h'
 
 theorem dsub_pullRenames (dv : Dev) (lib : Lib) (R : List Item) (hp : dv.pend = .pMerged lib R) :
-    DSub { (sortAsc lib.ren).foldl (remoteRename R) dv with pend := .pRenamed lib R } dv := by
+    DSub { (sortAsc lib.ren).foldl (pullRename R) dv with pend := .pRenamed lib R } dv := by
   intro t ht
-  simp only [devTombs, List.mem_append, foldl_remoteRename_tomb, pendTombs] at ht
+  simp only [devTombs, List.mem_append, foldl_pullRename_tomb, pendTombs] at ht
   rcases ht with h | h
   · exact tomb_sub h
   · exact pend_sub (by rw [hp]; exact h)
@@ -3213,7 +3243,7 @@ theorem step_keeps_tomb (s : St) (e : Ev) (d : Bool) (t : Tomb) (ht : t ∈ (s.d
     exact Or.inl (keep (by simp only [step]; split <;> first | rfl | (cases d' <;> simp [St.setDev, St.dev])))
   | pullRenames d' =>
     simp only [Ev.dev] at hd; subst hd
-    exact Or.inl (keep (by simp only [step]; split <;> first | rfl | (cases d' <;> simp [St.setDev, St.dev, foldl_remoteRename_tomb])))
+    exact Or.inl (keep (by simp only [step]; split <;> first | rfl | (cases d' <;> simp [St.setDev, St.dev, foldl_pullRename_tomb])))
   | pullTombs d' restore =>
     simp only [Ev.dev] at hd; subst hd
     exact Or.inl (keep (by simp only [step]; split <;> first | rfl | (cases d' <;> simp [St.setDev, St.dev, pullTombsDev_tomb])))
@@ -3808,11 +3838,6 @@ theorem av_remoteRename (R : List Item) {dv : Dev} (h : AwayVacant dv) (r : Ren)
     exact foldl_mvKey_mem r dv.store kinds (dv.store, 0) (fun i hi => Or.inl hi) i
       ((List.mem_filter.1 hi).1)
 
-theorem av_foldl_remoteRename (R : List Item) (L : List Ren) :
-    ∀ dv : Dev, AwayVacant dv → AwayVacant (L.foldl (remoteRename R) dv) := by
-  induction L with
-  | nil => intro dv h; exact h
-  | cons r rs ih => intro dv h; exact ih _ (av_remoteRename R h r)
 
 theorem av_pullTombs {dv : Dev} (h : AwayVacant dv) (lib : Lib) (R : List Item) (r : Bool) (n : Nat) :
     AwayVacant (pullTombsDev dv lib R r n) := by
@@ -3914,6 +3939,19 @@ theorem av_foldl_moveAside (R : List Item) : ∀ (L : List Nat) (dv : Dev), Away
   | nil => intro dv h; exact h
   | cons g gs ih => intro dv h; exact ih _ (av_moveAside R h g)
 
+theorem av_pullRename (R : List Item) {dv : Dev} (h : AwayVacant dv) (r : Ren) :
+    AwayVacant (pullRename R dv r) := by
+  unfold pullRename
+  split
+  · exact av_moveAside R h _
+  · exact av_remoteRename R h r
+
+theorem av_foldl_pullRename (R : List Item) (L : List Ren) :
+    ∀ dv : Dev, AwayVacant dv → AwayVacant (L.foldl (pullRename R) dv) := by
+  induction L with
+  | nil => intro dv h; exact h
+  | cons r rs ih => intro dv h; exact ih _ (av_pullRename R h r)
+
 /-- The clash settling moves records only to a name it takes out of `away`. -/
 theorem av_settle (R : List Item) {dv : Dev} (h : AwayVacant dv) : AwayVacant (settleDev R dv) :=
   av_foldl_moveAside R _ _ (av_of h rfl rfl)
@@ -3942,7 +3980,7 @@ theorem step_av (s : St) (e : Ev) (d : Bool) (h : AwayVacant (s.dev d)) :
     simp only [Ev.dev] at h ⊢
     simp only [step]
     split
-    · cases d <;> exact av_foldl_remoteRename _ _ _ h
+    · cases d <;> exact av_foldl_pullRename _ _ _ h
     · exact h
   | pullTombs d restore =>
     simp only [Ev.dev] at h ⊢
@@ -4361,21 +4399,33 @@ save 11) and the marker 1 → 2. Device 1 has held its own, different game 1
 def setupX : List Ev := [.importRom false 1 10, .play false 1 11] ++ flush false ++
   [.importRom true 1 20, .play true 1 21, .rename false 1 2] ++ flush false
 
-/-- **New: another device's rename brings its save onto this device's
-different game.** Device 1's pull settles clashes against the listing, where
-Drive holds no ROM 1 any more: none. Its merge takes the marker 1 → 2 (device
-1's entry is older than the rename, so no import claims the name), the rename
-pass moves device 1's game to 2, and the download pass, finding a ROM 2
-here, writes Drive's save 2 (device 0's 11) over device 1's 21. The next
-sync's settling sees the clash and moves the game aside to 3, with 11. Save 21
-is nowhere: not on Drive, not on either device. Reproduced against
-web/index.js (the test kept beside FINDINGS.md's entry). -/
-theorem bug_remote_rename_lands_on_clash :
+/-- Was `bug_remote_rename_lands_on_clash` (2026-12-15): device 1's pull
+settles clashes against the listing, where Drive holds no ROM 1 any more:
+none. Its merge takes the marker 1 → 2 (device 1's entry is older than the
+rename, so no import claims the name), and the rename pass moved device 1's
+game to 2, where the download pass wrote Drive's save 2 (device 0's 11) over
+device 1's 21, and save 21 was lost everywhere. The rename pass now asks the
+clash question itself (`renClash`): device 1's game, never synced and other
+bytes than Drive's ROM 2, moves aside to a free name (3) with its own save,
+and goes up as a game of its own; Drive's game 2 and its save are untouched,
+and both devices list both games. -/
+theorem regress_remote_rename_lands_on_clash :
     let s1 := run init (setupX ++ pullS true [2])
     let s2 := run s1 (flush true ++ pullS true [3])
-    s1.d1.store = [⟨2, 0, 20⟩, ⟨2, 1, 11⟩] ∧
-    s2.d1.store = [⟨3, 0, 20⟩, ⟨3, 1, 11⟩] ∧ (⟨3, 1, 11⟩ : Item) ∈ s2.files ∧
-    (s2.files ++ s2.d0.store ++ s2.d1.store).all (·.blob != 21) := by
+    let s3 := run s2 (pullS false [2, 3])
+    s1.d1.store = [⟨3, 0, 20⟩, ⟨3, 1, 21⟩] ∧
+    s2.files = [⟨2, 0, 10⟩, ⟨2, 1, 11⟩, ⟨3, 0, 20⟩, ⟨3, 1, 21⟩] ∧
+    s3.d0.store = [⟨2, 0, 10⟩, ⟨2, 1, 11⟩] ∧
+    names s3.d0.recent = [2, 3] ∧ names s2.d1.recent = [2, 3] := by
+  decide
+
+/-- The rename still reaches a device holding the same ROM it never synced:
+device 1's game 1 is device 0's file, so the rename moves it to 2 and the
+pull brings the save down. -/
+theorem remote_rename_same_rom_unsynced :
+    let s1 := run init ([.importRom false 1 10, .play false 1 11] ++ flush false ++
+      [.importRom true 1 10, .rename false 1 2] ++ flush false ++ pullS true [2])
+    s1.d1.store = [⟨2, 0, 10⟩, ⟨2, 1, 11⟩] ∧ names s1.d1.recent = [2] := by
   decide
 
 /-! ## Layer 3: generations (a game deleted and loaded again)

@@ -238,6 +238,12 @@ the menu paints only into a still-connected `pic`.
   `fixed_frame_is_its_game` carries over to it.
 * A revoked blob URL on an <img> that already decoded may keep painting in
   some engines; "shown while revoked" is the property, not "broken image".
+
+Checked again 2026-12-16: `pullSyncInner`'s rename pass may move a game here
+that is another game than the one renamed to a numbered name, as the
+clash settling does (its picture with it; Drive's side, DriveLibrary), and
+its hand-off skips a game held by a name clash (Handoff): no picture this
+model follows is written differently.
 -/
 
 namespace WebState.Thumbnails

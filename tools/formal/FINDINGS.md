@@ -1122,7 +1122,8 @@ code at fe41c8ab, function by function since each model's stamp (most
 around 8204ca16, 2026-11-17), and are stamped again: `anchors.mjs` lists no
 stale model. Each file's header has a dated section saying what changed and
 what is left out. New counterexamples, most serious first; none is fixed,
-and each failing test is kept out of the repo.
+and each failing test is kept out of the repo. (All but the DS one were fixed
+on 2026-12-16: the next section.)
 
 **New (Medium): another device's rename brings its save onto a different
 game of the same name.** `settleRomClashes` (27c92fa0) runs at the start of
@@ -1240,3 +1241,64 @@ opened from (it can open by address, with no opener);
 `cache_is_one_build`, `no_mixed_boot` (the moved rust/ copies are
 digest-checked like the rest), `Handoff`'s fourteen steps, and
 `Thumbnails`' three open traces.
+
+## Fixed (2026-12-16)
+
+Every counterexample of the section above but the DS one
+(`bug_ds_files_reach_drive`, still open) is fixed in web/index.js, and its
+failing test is now in web/tests/, failing before the fix. Each model
+follows its code, its `bug_*` is a `regress_*` on the same trace (where the
+fix makes a step of the trace impossible, the trace stops before it and says
+so), and the models are stamped again.
+
+- **A rename passes a different game by.** `pullSyncInner`'s rename pass
+  asks the clash question of a ROM here never synced (`rom:<from>` not in
+  `sigs`) against Drive's ROM under the new name (`romDiffers`); another
+  game moves aside to a numbered name as a clash does (`moveClashAside`,
+  shared with `settleRomClashes`; refused: held, the marker pending), and
+  the same file still takes the rename. `DriveLibrary.regress_remote_rename_lands_on_clash`,
+  `remote_rename_same_rom_unsynced`; web/tests/untrusted-input.test.mjs
+  (also with the flush before the first pull).
+- **Keep both takes a free name.** `placeRom` adds the file itself, one add
+  at a time from the name's claim to the put (`oneRomAdd`), and claims again
+  after the answer; `handleRomFile`, `handleZipFile`, `reviewNotAdded` and
+  `addGameFiles` go through it. `Modals.KeepBoth.regress_keep_both_takes_claimed_name`,
+  `keepBoth_name_free`; untrusted-input.test.mjs (also: two different files
+  of one new name at once, the second asked).
+- **A pause given back only over nothing.** `giveBackHold`: the end of an
+  audio interruption plays on only with the game in view and nothing over
+  it; under Report a Bug or a scrubber that surface gives it back on close,
+  under the Link Cable modal the modal freezes it, on the home screen Resume
+  does, in a link session nothing (the hold is stale there: the session
+  started the game; `audio_hold_session_peer_wins`). The lost controller's
+  observer also asks `body.running`. An interruption during a clip export
+  holds the export's restore, so the export runs on and ends paused under
+  the Resume icon. `RunPause.regress_audio_hold_*`,
+  `regress_lost_pad_home_runs_game`, `regress_audio_interrupt_export_label`;
+  web/tests/run-pause.test.mjs, link-pause.test.mjs.
+- **No hand-off for a clash-held game**: the pull's hand-off section and
+  Switch ask `romClashHeld`. `Handoff.regress_clash_held_switch_takes_other_game`,
+  `switch_clash`; handoff.test.mjs.
+- **No session over an unstored battery after a fault**: `storeCheckpoint`
+  under `faultStopped` puts a session only with the battery it carries the
+  stored one (a game with none stored refuses too). `Handoff.regress_fault_checkpoint_unresumable`,
+  `fault_checkpoint_stored_battery`; ckpt-store.test.mjs.
+- **A faulted game keeps no screen awake**: `emulationActive` asks
+  `!faultStopped`. `RunPause.regress_fault_wakes_screen`, `fault_no_wake`;
+  core-fault.test.mjs.
+- **The boot's ring comes down**: the boot pull's `.then` takes down a ring
+  nothing ended, as the no-token path does. `DriveSession.Queue.regress_boot_ring_outlives_token`;
+  boot-sync-status.test.mjs.
+- **The question keeps no removed overlay's trap**: `buildSyncModal`'s
+  `dismiss` takes the "open" class off. `Modals.regress_confirm_hands_trap_to_removed_overlay`;
+  confirm.test.mjs.
+
+Properties restored: `RunPause.inv_reachable`, `frozen_reachable`,
+`label_reachable` and `pause_tap_flips` hold for every `Reachable` state
+again (`holdBreaks`, `SafeReachable` gone; `discipline_kept`), and
+`wake_tick_converges` needs no fault premise; `Modals.owner_open` says
+"always an open overlay" again. New: `DriveSession.Queue.lamp_quiet_after_boot`
+(the ring never outlives the boot, via `RingLive`); the `ring = false`
+premise of `lamp_not_spinning_when_quiet` stays, as the ring during the
+boot's own awaits is by design. `label_reachable` still excepts a faulted
+game (the card covers it; the icon is not the core's any more).

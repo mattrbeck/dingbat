@@ -34,7 +34,11 @@ names, not line numbers. What changed in the code the model covers:
   a ring nothing ended is taken down. Modelled in `Queue` (events `boot`,
   `bootInfo`, `bootArmed`, ghost `ring`): `lamp_not_spinning_when_quiet` now
   excepts the ring, `boot_ring_*` show it ending, and
-  `bug_boot_ring_outlives_token` is a way it does not.
+  `bug_boot_ring_outlives_token` was a way it did not. Fixed 2026-12-16: the
+  boot pull's `.then` takes down a ring nothing ended, as the no-token path
+  does (`bootArmed` stands for both; the `.then` may fire early here, which
+  only adds orders): `regress_boot_ring_outlives_token`, and the ring now
+  never outlives the boot (`RingLive`, `lamp_quiet_after_boot`).
 * Drive reads time out (25a26737): `driveFetch`'s GETs and tokeninfo
   (`gdriveFetchEmail`, the boot) go through `fetchWithin`; past the deadline
   the fetch throws. A thrown read is a failure the models already had
@@ -196,8 +200,10 @@ be confirmed is refused.
   poll flushes whenever anything is pending).
 * Queue: the boot is one `boot` event, once, before or after any other (the
   real page runs it at startup; earlier events only add behaviours). The
-  boot pull's `.then(() => { if (pendingCount()) flushSync(); })` is left
-  out: it only starts a flush, which the free triggers already do.
+  boot pull's `.then`: its `if (pendingCount()) flushSync()` is left out (it
+  only starts a flush, which the free triggers already do); its `ringDown()`
+  is `bootArmed`, enabled from the moment the pull is called (the JS waits for
+  the pull to end: only adds orders).
   `adoptDriveAccount` inside the tokeninfo segment is `Session`'s (one
   account here). `bootArmed` may fire before the renewal's pull ends (in the
   JS the renewal awaits its pull): that only adds orders.
@@ -241,6 +247,9 @@ Proved (every reachable state):
   never queue a DS game's key.
 * `Queue.boot_ring_ends_with_pull`, `boot_ring_down_without_token`,
   `boot_ring_ends_with_renewal` (traces).
+* `Queue.lamp_quiet_after_boot` (2026-12-16): with no job queued or running,
+  nothing queued for upload and no `resumeDriveOnBoot` in flight, not
+  "syncing": the ring never outlives the boot (`RingLive`).
 * `Session.send_only_signed_in`: no Drive request leaves with a live token
   while the tab is signed out and no sign-in is running (no assumption).
 * `Session.no_cross_account`: no flush writes the library it captured under
@@ -260,7 +269,9 @@ Proved (every reachable state):
   whose refresh token is not the loaded account's is offered the consent
   screen, as one with none is.
 
-The findings' traces, fixed: `Queue.regress_redirty_kept`,
+The findings' traces, fixed: `Queue.regress_boot_ring_outlives_token`
+(2026-12-16: a token lost while the boot's tokeninfo was out left the ring
+turning over nothing), `Queue.regress_redirty_kept`,
 `Session.regress_renewal_after_signout`, `regress_signed_out_quiet`,
 `regress_renewal_rollover`, `regress_no_cross_account` (+ `_then_sync`,
 `_broker`), `regress_unconfirmed_signin`; and the 2026-10-05 findings, fixed
@@ -277,9 +288,6 @@ Still refuted (not fixed here):
 * `Queue.bug_ds_files_reach_drive` (new, 2026-12-15): the pull's reconcile
   queues a DS game's ROM, save, states and picture, and the flush uploads
   them; another device's pull then writes that save over its own.
-* `Queue.bug_boot_ring_outlives_token` (new, 2026-12-15, Low): a token lost
-  while the boot's tokeninfo is out, and tokeninfo cut off by its deadline,
-  leave the boot's ring turning over nothing.
 * `Session.bug_one_popup_two_strikes`: two renewals share one popup and one
   refusal costs two of the three strikes (popup flow only).
 -/
@@ -434,7 +442,8 @@ inductive Ev where
   /-- its tokeninfo answer: `ok` = `r.ok`, or the fetch threw (offline, or
   past DRIVE_TOKENINFO_MS), which keeps the token -/
   | bootInfo (ok : Bool)
-  /-- its `await armDriveRenewOnGesture()` resolves -/
+  /-- its `await armDriveRenewOnGesture()` resolves, or (a live token) its
+  pull's `.then` runs: either way `ringDown` -/
   | bootArmed
   deriving DecidableEq, Repr
 
@@ -638,14 +647,16 @@ def step (s : St) : Ev → St
   | .bootInfo ok =>
       match s.boot with
       | some (.info syncs) =>
-          -- live: `pullSync({ silent: !syncing })`; not live: clearDriveToken
-          if ok then pullSync { s with boot := none } (!syncs)
+          -- live: `pullSync({ silent: !syncing })`, whose `.then` takes down a
+          -- ring nothing ended (`ringDown`, as after `armDriveRenewOnGesture`:
+          -- `bootArmed`); not live: clearDriveToken
+          if ok then pullSync { s with boot := some (.arm syncs) } (!syncs)
           else { s with tok := false, boot := some (.arm syncs) }
       | _ => s
   | .bootArmed =>
       match s.boot with
       | some (.arm syncs) =>
-          -- `if (syncing && syncStatus === "syncing" && !syncBusy)
+          -- `ringDown`: `if (syncing && syncStatus === "syncing" && !syncBusy)
           --   { setSyncStatus("idle"); refreshSyncStatus(); }`
           let s1 := { s with boot := none }
           if syncs && s1.status == .syncing && !s1.busy then refresh (setStatus s1 .idle) else s1
@@ -759,7 +770,8 @@ reaches Drive without a tap, so the ring the boot hint drew never shows a
 tick first. It is the one "syncing" with no job or queue behind it, so
 `lamp_not_spinning_when_quiet` now holds of every state but the ring's
 (`ring`, a ghost). The pull it starts ends it; the no-token path takes it
-down after `armDriveRenewOnGesture`. -/
+down after `armDriveRenewOnGesture`, and (since 2026-12-16) the boot pull's
+`.then` takes down a ring that pull did not end. -/
 
 /-- During the tokeninfo await the ring turns over nothing, by design. -/
 theorem boot_ring_quiet :
@@ -787,18 +799,18 @@ theorem boot_ring_ends_with_renewal :
     s.status = .done ∧ s.ring = false ∧ s.chain = [] := by
   decide
 
-/-- **The ring outlives a token lost during tokeninfo.** The boot puts the
+/-- Was `bug_boot_ring_outlives_token` (2026-12-15): the boot puts the
 persisted token in `gdriveToken` and waits on tokeninfo; another Drive request
 meanwhile gets a 401 that no refresh token or popup answers (`driveFetch`
 clears the token: `tokLost`); tokeninfo then fails by its deadline, which
 the boot takes as offline (`live = true`), so it calls `pullSync`, whose body
-returns at `if (!syncActive()) return` without a status. "Syncing" turns
-with nothing queued or running, the home Sync button disabled, until a
-renewal's pull. -/
-theorem bug_boot_ring_outlives_token :
-    let s := run init [.boot true true, .tokLost, .bootInfo true, .jobStart, .poll]
-    s.status = .syncing ∧ s.ring = true ∧ s.tok = false ∧ s.chain = [] ∧ s.queueUp = [] ∧
-    s.busy = false ∧ s.boot = none ∧ s.pullCalls = [] ∧ s.debounce = false := by
+returns at `if (!syncActive()) return` without a status, and "Syncing" turned
+with nothing queued or running until a renewal's pull. The pull's `.then`
+now takes the ring down (`bootArmed`), as the no-token path does. -/
+theorem regress_boot_ring_outlives_token :
+    let s := run init [.boot true true, .tokLost, .bootInfo true, .jobStart, .poll, .bootArmed]
+    s.status = .idle ∧ s.ring = false ∧ s.tok = false ∧ s.chain = [] ∧ s.queueUp = [] ∧
+    s.busy = false ∧ s.boot = none := by
   decide
 
 end Queue
@@ -1416,7 +1428,7 @@ theorem inv_step (s : St) (e : Ev) (hI : Inv s) : Inv (step s e) := by
   | bootInfo ok =>
     simp only [step]; split
     · split
-      · exact inv_pullSync (inv_same (s' := { s with boot := none }) hI rfl rfl rfl rfl rfl rfl) _
+      · apply inv_pullSync; exact inv_same hI rfl rfl rfl rfl rfl rfl
       · exact inv_same hI rfl rfl rfl rfl rfl rfl
     · exact hI
   | bootArmed =>
@@ -1457,7 +1469,7 @@ theorem busy_iff_running {s : St} (h : Reachable s) :
 /-- **The lamp does not spin over nothing**, the boot's ring aside. With no
 Drive job queued or running and an empty upload queue, the status is not
 "syncing" unless it is still the ring `resumeDriveOnBoot` raised
-(`boot_ring_quiet`; it does not always come down: `bug_boot_ring_outlives_token`).
+(`boot_ring_quiet`; it comes down with the boot: `lamp_quiet_after_boot`).
 Before the boot ring this held with no `ring` premise. -/
 theorem lamp_not_spinning_when_quiet {s : St} (h : Reachable s)
     (hc : s.chain = []) (hq : s.queueUp = []) (hr : s.ring = false) : s.status ≠ .syncing := by
@@ -1473,6 +1485,296 @@ theorem lamp_not_spinning_when_quiet {s : St} (h : Reachable s)
 (setSyncStatus) replaces it. -/
 theorem ring_is_syncing {s : St} (h : Reachable s) (hr : s.ring = true) : s.status = .syncing :=
   (reachable_inv h).ringS hr
+
+/-- A boot in flight that raised the ring: its `ringDown` is still to come
+(after `armDriveRenewOnGesture`, or the boot pull's `.then`). -/
+def bootRing : Option Boot → Bool
+  | some (.info syncs) => syncs
+  | some (.arm syncs) => syncs
+  | none => false
+
+/-- The chain head's body has started: running, or in a failed flush's catch.
+Either way its end sets a status. -/
+def headStarted (c : List Job) : Bool := headRunning c || headFailSave c
+
+/-- The ring always has something to end it: the boot that raised it, still in
+flight, or a job whose end sets a status. Since 2026-12-16; before, a boot
+pull that never ran left it (`regress_boot_ring_outlives_token`). -/
+def RingLive (s : St) : Prop :=
+  (s.booted = false → s.ring = false) ∧
+  (s.ring = true → bootRing s.boot = true ∨ headStarted s.chain = true)
+
+theorem rl_off {s : St} (h : s.ring = false) : RingLive s :=
+  ⟨fun _ => h, fun h' => by simp [h] at h'⟩
+
+theorem rl_keep {s s' : St} (hR : RingLive s) (hbt : s'.booted = s.booted) (hr : s'.ring = s.ring)
+    (hb : bootRing s.boot = true → bootRing s'.boot = true)
+    (hh : headStarted s.chain = true → headStarted s'.chain = true) : RingLive s' :=
+  ⟨fun h => hr ▸ hR.1 (hbt ▸ h), fun h => (hR.2 (hr ▸ h)).imp hb hh⟩
+
+theorem headStarted_append (c : List Job) (j : Job) (hj : j.waiting = true) :
+    headStarted (c ++ [j]) = headStarted c := by
+  have := head_append c j hj; simp [headStarted, this.1, this.2.1]
+
+theorem rl_flushSync {s : St} (hR : RingLive s) (a : Option Bool) : RingLive (flushSync s a) :=
+  rl_keep hR rfl rfl id (by simp [flushSync, headStarted_append _ _ (rfl : Job.waiting (.flush .start a) = true)])
+
+theorem rl_pullSync {s : St} (hR : RingLive s) (b : Bool) : RingLive (pullSync s b) := by
+  unfold pullSync; split
+  · exact hR
+  · exact rl_keep hR rfl rfl id (by simp [headStarted_append _ _ (rfl : Job.waiting (.pull false b) = true)])
+
+/-- A head the step sets is one whose body has started. -/
+theorem rl_setHead {s : St} (hR : RingLive s) (j : Job) (hj : headStarted [j] = true) :
+    RingLive (setHead s j) :=
+  rl_keep hR rfl rfl id (fun _ => by
+    have : headStarted (j :: s.chain.tail) = headStarted [j] := by
+      rcases j with ⟨pc, a⟩ | ⟨b, c⟩
+      · cases pc <;> rfl
+      · rfl
+    simpa [setHead, this] using hj)
+
+theorem rl_nextItem {s : St} (hR : RingLive s) (r : List Nat) (a : Option Bool) :
+    RingLive (nextItem s r a) := by
+  unfold nextItem; split
+  · exact rl_setHead hR _ rfl
+  · exact rl_setHead (s := { s with remarked := _ }) hR _ rfl
+
+theorem rl_dropItem {s : St} (hR : RingLive s) (n : Nat) : RingLive (dropItem s n) := by
+  unfold dropItem; split
+  · exact hR
+  · exact rl_keep hR rfl rfl id id
+
+theorem rl_catchFail {s : St} (hR : RingLive s) (a : Option Bool) : RingLive (catchFail s a) :=
+  rl_setHead (s := { s with busy := false }) hR _ rfl
+
+/-- A waiting head taken off (its body returned at once): the ring keeps only
+the boot. -/
+theorem rl_popWaiting {s s' : St} (hR : RingLive s) (hh : headStarted s.chain = false) (hbt : s'.booted = s.booted) (hr : s'.ring = s.ring)
+    (hb : s'.boot = s.boot) : RingLive s' := by
+  refine ⟨fun h => hr ▸ hR.1 (hbt ▸ h), fun h => ?_⟩
+  rcases hR.2 (hr ▸ h) with h' | h'
+  · exact Or.inl (hb ▸ h')
+  · simp [hh] at h'
+
+theorem rl_finish {s : St} (h : s.ring = false) (a : Option Bool) : RingLive (finish s a) := by
+  unfold finish; split <;> exact rl_off h
+
+theorem ringLive_step (s : St) (e : Ev) (hI : Inv s) (hR : RingLive s) : RingLive (step s e) := by
+  have rs := hI.ringS
+  cases e with
+  | write i => exact rl_keep hR rfl rfl id id
+  | mark i =>
+    simp only [step]; split
+    · split
+      · exact rl_keep hR rfl rfl id id
+      · apply rl_off; simp only [markUpload, scheduleFlush]; split
+        · apply refresh_ring; exact rs
+        · apply refresh_ring; exact rs
+    · exact hR
+  | debounce => simp only [step]; split
+                · exact rl_flushSync hR _
+                · exact hR
+  | cap => simp only [step]; split
+           · exact rl_flushSync hR _
+           · exact hR
+  | poll =>
+    simp only [step]; split
+    · exact hR
+    · split
+      · exact rl_flushSync hR _
+      · exact rl_pullSync hR _
+  | online => simp only [step]; split
+              · exact hR
+              · exact rl_flushSync (rl_off (refresh_ring s rs)) _
+  | offline => simp only [step]; split
+               · exact rl_off rfl
+               · exact hR
+  | visible => simp only [step]; split
+               · exact rl_flushSync hR _
+               · exact hR
+  | tap => simp only [step]; split
+           · exact rl_keep hR rfl rfl id id
+           · exact hR
+  | rfsStep k =>
+    simp only [step]; split
+    · exact rl_keep hR rfl rfl id id
+    · apply rl_flushSync; exact rl_keep hR rfl rfl id id
+    · exact hR
+  | tokArrive pa => simp only [step]; split
+                    · exact rl_keep hR rfl rfl id id
+                    · exact rl_keep hR rfl rfl id id
+  | tokLost => exact rl_keep hR rfl rfl id id
+  | renewFail => simp only [step]; split
+                 · exact rl_keep hR rfl rfl id id
+                 · exact rl_keep hR rfl rfl id id
+  | doneTimer =>
+    simp only [step]; split
+    · split
+      · exact rl_keep hR rfl rfl id id
+      · exact rl_keep hR rfl rfl id id
+    · exact hR
+  | callPull k => simp only [step]; split
+                  · apply rl_pullSync; exact rl_keep hR rfl rfl id id
+                  · exact hR
+  | jobStart =>
+    simp only [step]; split
+    · rename_i after rest hc
+      have hh : headStarted s.chain = false := by simp [hc, headStarted, headRunning, headFailSave]
+      split
+      · unfold finish; split
+        · exact rl_popWaiting hR hh rfl rfl rfl
+        · exact rl_popWaiting hR hh rfl rfl rfl
+      · split
+        · exact rl_finish (refresh_ring s rs) _
+        · exact rl_off rfl
+    · rename_i sil rest hc
+      have hh : headStarted s.chain = false := by simp [hc, headStarted, headRunning, headFailSave]
+      split
+      · exact rl_popWaiting hR hh rfl rfl rfl
+      · split
+        · apply rl_setHead _ _ rfl; exact rl_keep hR rfl rfl id (by simp [hh])
+        · exact rl_off rfl
+    · exact hR
+  | preludeOk =>
+    simp only [step]; split
+    · exact rl_nextItem hR _ _
+    · exact hR
+  | preludeFail clr =>
+    simp only [step]; split
+    · split
+      · apply rl_catchFail; exact rl_keep hR rfl rfl id id
+      · exact rl_catchFail hR _
+    · exact hR
+  | readSnap =>
+    simp only [step]; split
+    · exact rl_setHead hR _ rfl
+    · exact hR
+  | readResume =>
+    simp only [step]; split
+    · split
+      · exact rl_nextItem (rl_dropItem hR _) _ _
+      · exact rl_setHead hR _ rfl
+    · exact hR
+  | upOk =>
+    simp only [step]; split
+    · apply rl_nextItem; apply rl_dropItem; exact rl_keep hR rfl rfl id id
+    · exact hR
+  | up401 act =>
+    simp only [step]; split
+    · split
+      · exact rl_setHead hR _ rfl
+      · apply rl_catchFail; exact rl_keep hR rfl rfl id id
+    · exact hR
+  | upFail =>
+    simp only [step]; split
+    · exact rl_catchFail hR _
+    · exact hR
+  | reauthOk =>
+    simp only [step]; split
+    · apply rl_setHead _ _ rfl; exact rl_keep hR rfl rfl id id
+    · exact hR
+  | reauthFail =>
+    simp only [step]; split
+    · apply rl_catchFail; exact rl_keep hR rfl rfl id id
+    · exact hR
+  | libOk =>
+    simp only [step]; split
+    · exact rl_setHead hR _ rfl
+    · exact hR
+  | libFail clr =>
+    simp only [step]; split
+    · split
+      · apply rl_catchFail; exact rl_keep hR rfl rfl id id
+      · exact rl_catchFail hR _
+    · exact hR
+  | saveDone =>
+    simp only [step]; split
+    · exact rl_finish rfl _
+    · exact rl_finish rfl _
+    · exact hR
+  | pullOk push lib =>
+    simp only [step]; split
+    · split
+      · split
+        · apply rl_off; simp only [popHead, scheduleFlush]
+          apply refresh_ring; intro h; exfalso; revert h
+          show (refresh _).ring = true → False
+          rw [refresh_ring]
+          · simp
+          · exact rs
+        · apply rl_off; simp only [popHead, scheduleFlush]
+          apply refresh_ring; intro h; exfalso; revert h
+          show (refresh _).ring = true → False
+          rw [refresh_ring]
+          · simp
+          · exact rs
+      · apply rl_off; simp only [popHead]; apply refresh_ring; exact rs
+    · exact hR
+  | pullFail clr =>
+    simp only [step]; split
+    · exact rl_off rfl
+    · exact hR
+  | itemHeld =>
+    simp only [step]; split
+    · exact rl_nextItem hR _ _
+    · exact hR
+  | boot syncs restored =>
+    cases hbt : s.booted
+    · have hr0 := hR.1 hbt
+      cases syncs <;> cases restored <;> simp only [step, hbt, ↓reduceIte, Bool.false_eq_true]
+      · exact rl_off hr0
+      · exact rl_off hr0
+      · exact ⟨fun h => by simp at h, fun _ => Or.inl rfl⟩
+      · exact ⟨fun h => by simp at h, fun _ => Or.inl rfl⟩
+    · simp only [step, hbt, ↓reduceIte]; exact hR
+  | bootInfo ok =>
+    simp only [step]; split
+    · rename_i syncs hb
+      split
+      · apply rl_pullSync; exact rl_keep hR rfl rfl (by simp [hb, bootRing]) id
+      · exact rl_keep hR rfl rfl (by simp [hb, bootRing]) id
+    · exact hR
+  | bootArmed =>
+    simp only [step]; split
+    · rename_i syncs hb
+      split
+      · apply rl_off
+        exact refresh_ring _ (fun h => by simp [setStatus] at h)
+      · rename_i hc
+        refine ⟨fun h => hR.1 h, fun h => ?_⟩
+        right
+        rcases hR.2 h with h' | h'
+        · have hsy : syncs = true := by simpa [hb, bootRing] using h'
+          have hbz : s.busy = true := by
+            cases hbz : s.busy
+            · exact absurd (by simp [hsy, rs h, hbz]) hc
+            · rfl
+          simp [headStarted, ← hI.busyRun, hbz]
+        · exact h'
+    · exact hR
+
+theorem reachable_ringLive {s : St} (h : Reachable s) : RingLive s := by
+  induction h with
+  | init => exact ⟨fun _ => rfl, fun h => by simp [init] at h⟩
+  | step e hr ih => exact ringLive_step _ e (reachable_inv hr) ih
+
+/-- **The lamp does not spin over nothing once the boot is done**: with no
+Drive job queued or running, an empty upload queue and no `resumeDriveOnBoot`
+in flight, the status is not "syncing". The boot's ring never outlives the
+boot. -/
+theorem lamp_quiet_after_boot {s : St} (h : Reachable s)
+    (hc : s.chain = []) (hq : s.queueUp = []) (hb : s.boot = none) : s.status ≠ .syncing := by
+  intro hs
+  have hI := reachable_inv h
+  have hbusy : s.busy = false := by rw [hI.busyRun, hc]; rfl
+  rcases hI.lamp hs with h' | h' | h' | h'
+  · exact h' hq
+  · simp [hbusy] at h'
+  · rw [hc] at h'; simp [headFailSave] at h'
+  · rcases (reachable_ringLive h).2 h' with h'' | h''
+    · simp [hb, bootRing] at h''
+    · rw [hc] at h''; simp [headStarted, headRunning, headFailSave] at h''
 
 /-- **The name being uploaded is still queued**, and so is the rest of the
 flush's snapshot: nothing leaves `queueUp` before its own upload completes. -/
@@ -1936,7 +2238,7 @@ theorem fix_step (s : St) (e : Ev) (hI : Inv s) (hF : FixInv s) : FixInv (step s
   | bootInfo ok =>
     simp only [step]; split
     · split
-      · exact fix_pullSync (fix_same (s' := { s with boot := none }) hF rfl rfl rfl rfl rfl rfl) _
+      · apply fix_pullSync; exact fix_same hF rfl rfl rfl rfl rfl rfl
       · exact fix_same hF rfl rfl rfl rfl rfl rfl
     · exact hF
   | bootArmed =>

@@ -51,6 +51,11 @@ writes. `dbPutRoomy` frees a friend's ROM held from a link before
 checkpoints: one more await, then the same `superseded()` check and put as
 after the checkpoint eviction, so `evictCk` stands for both.
 
+Checked again 2026-12-16: `storeCheckpoint` under a core fault
+(`faultStopped`, not modelled) puts its session only when the battery it
+carries is the stored one: one session write fewer, after the same
+`stale()` checks.
+
 * The core (Rust, dingbat-core) keeps the cart's battery RAM in memory and
   marks it dirty when the game writes it (gb `ram_dirty`, gba
   `storage.dirty`). Once per emulated frame (a scheduler event) the dirty RAM
