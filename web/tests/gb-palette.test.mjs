@@ -315,6 +315,26 @@ test("a truncated or missing ROM is not treated as monochrome", async () => {
   assert.equal(h.api.gbMonoPanel, false);
 });
 
+test("a load has chosen the palette by the time the game is on screen", async () => {
+  // Decided after the load's storage reads, it left the first frames (half a
+  // second of them on a slow read) in the core's greys.
+  const h = await loadApp();
+  h.runIn(`
+    Module.ccall = () => 0;
+    globalThis.__atReveal = [];
+    const add = document.body.classList.add.bind(document.body.classList);
+    document.body.classList.add = (...c) => {
+      if (c.includes("running")) __atReveal.push(gbMonoPanel);
+      add(...c);
+    };
+    0`);
+  h.sandbox.FS.files.set("rom.gb", cart(0x00));
+  h.sandbox.FS.files.set("rom.gbc", cart(0x80));
+  await h.runIn(`loadRom("rom.gb", "Mono.gb")`);
+  await h.runIn(`loadRom("rom.gbc", "Color.gbc")`);
+  eq(h.runIn("__atReveal"), [true, false]);
+});
+
 // ── Pictures made off the screen ────────────────────────────────────────────
 // Library tiles, save slots, the paused hero and the strips come from the
 // core's framebuffer, not the shader, so they repeat its substitution.

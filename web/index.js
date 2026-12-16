@@ -14558,6 +14558,10 @@ const loadRom = async (romName, originalName, opts = {}) => {
   }
   loadingName = null;
   currentRomName = romName;
+  // Before the first frame is drawn, not after the reads below: until it is
+  // decided, a monochrome game shows the core's greys, not its palette.
+  if (ds) gbMonoPanel = false;
+  else detectMonoPanel(romName);
   sessionHeldFor = null; // the held session was the outgoing game's
   currentOriginalName = name;
   applyAudioLowpass(); // the filter follows the machine: GBA in, GB out
@@ -14622,7 +14626,6 @@ const loadRom = async (romName, originalName, opts = {}) => {
     // below read that core, which still holds the last GB/GBA game).
     detectTiltCart();
     detectCameraCart();
-    gbMonoPanel = false;
     stateUndoBytes = null;
     rwUndoBytes = null;
     updateCanvasScaling();
@@ -14639,7 +14642,6 @@ const loadRom = async (romName, originalName, opts = {}) => {
   applyMp2kHle();         // (covers loadAudioSettings racing Module init)
   detectTiltCart();       // MBC7/Yoshi: enable tilt input routing for this cart
   detectCameraCart();     // Pocket Camera: offer the real webcam
-  detectMonoPanel(romName); // DMG (4-shade) vs colour screen — palette gate
   applyGbPalette();       // fresh core: push the shade palette (or drop it)
   stateUndoBytes = null;  // undo buffer belongs to the previous game
   rwUndoBytes = null;     // ...as does the rewind-commit undo
