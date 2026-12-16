@@ -10717,6 +10717,9 @@ const storeCheckpoint = async (name, snap) => {
     // this older session would go over theirs (bug_ckpt_store_over_*).
     if (stale()) return;
   }
+  // A faulted core's battery is not stored (persistSave), nor a session that
+  // carries one the stored save is not.
+  if (faultStopped && !(lastSaveSigKey === name && lastSaveSig === snap.saveSig)) return;
   const key = autoStateKey(name);
   await dbPut(key, { bytes: snap.bytes, ts: snap.ts, saveSig: snap.saveSig, by: deviceId,
                      dev: deviceLabel, play: snap.play });
@@ -14422,7 +14425,8 @@ var tiltKind = 0;                       // 1 = accelerometer cart, 2 = gyro cart
 let wakeSentinel = null;
 let wakeRequesting = false;
 const emulationActive = () =>
-  (!!currentRomName || linkMode || rollbackMode || netActive()) && !paused && !ndsOffFor();
+  (!!currentRomName || linkMode || rollbackMode || netActive()) && !paused && !ndsOffFor() &&
+  !faultStopped;
 const syncWakeLock = () => {
   if (!navigator.wakeLock) return; // unsupported: silent no-op
   const want = emulationActive() && document.visibilityState === "visible";

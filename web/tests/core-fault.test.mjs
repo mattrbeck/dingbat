@@ -226,3 +226,41 @@ test("a core this browser cannot compile says so; one that will not link offers 
     assert.equal(app.state.reloads, 0);
   }
 });
+
+// RunPause.bug_fault_wakes_screen: a fault under a flight's hold. The flight's
+// end unpauses the dead game; the next return to the tab must not take a
+// screen wake lock that nothing lets go of. A live game still takes one.
+const wakeGame = async () => {
+  const app = await loadApp();
+  app.runIn(`
+    globalThis.__locks = 0;
+    navigator.wakeLock = { request: async () => { __locks++;
+      return { release: async () => {}, addEventListener() {} }; } };
+    currentRomName = "rom.gba";
+    currentOriginalName = "Game.gba";
+    document.body.classList.add("has-game", "running");
+    paused = false;
+    holdForFlight();   // a launch from the home screen: the picture flies in
+    0`);
+  assert.equal(app.runIn("paused"), true);
+  return app;
+};
+
+test("a game that faulted during its flight does not keep the screen awake " +
+     "(bug_fault_wakes_screen)", async () => {
+  const app = await wakeGame();
+  app.runIn(`coreFault(new WebAssembly.RuntimeError("unreachable")); 0`);
+  assert.equal(app.runIn("faultStopped"), true, "the fault card is up");
+  app.runIn("releaseFlight(); 0"); // the flight lands
+  await app.dispatchDoc("visibilitychange", {});
+  await settle();
+  assert.equal(app.runIn("__locks"), 0, "a dead game must not hold the screen awake");
+});
+
+test("a game whose flight lands keeps the screen awake", async () => {
+  const app = await wakeGame();
+  app.runIn("releaseFlight(); 0");
+  await app.dispatchDoc("visibilitychange", {});
+  await settle();
+  assert.equal(app.runIn("__locks"), 1);
+});

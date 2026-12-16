@@ -8,7 +8,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { loadApp, u8, settle } from "./helpers.mjs";
+import { loadApp, u8, eq, settle } from "./helpers.mjs";
 
 const MIN = 60 * 1000;
 
@@ -111,4 +111,54 @@ test("a reset while a checkpoint stores its battery is not undone by it (bug_ckp
   for (let i = 0; i < 10; i++) await settle();
   assert.equal(app.idb.get("stateauto:A.gba"), undefined, "the session stays deleted");
   assert.equal(app.idb.get("ckpts:A.gba"), undefined);
+});
+
+// Handoff.bug_fault_checkpoint_unresumable: a checkpoint taken just before a
+// core fault reaches storeCheckpoint after it. Its `await persistSave` stores
+// nothing (a faulted core's battery is not stored), so the session it carries
+// would match no stored save: it is not stored either, and the Resume the
+// player had (the last session, taken with the stored save) stays.
+const faulted = async () => {
+  const app = await loadApp();
+  app.runIn(`
+    globalThis.Module = {
+      printErr: coreErr,
+      _wasm_flush_save: () => {}, _loop_tick: () => {}, _setInput: () => {},
+      _malloc: () => 8, _free: () => {}, memory: { buffer: new ArrayBuffer(256) },
+    };`);
+  loaded(app, "Kirby.gba");
+  app.idb.set("save:Kirby.gba", u8(1, 1));
+  const sig1 = sigOf(app, u8(1, 1));
+  app.idb.set("stateauto:Kirby.gba", { bytes: u8(7, 7), ts: 50, saveSig: sig1, by: "here" });
+  app.runIn(`lastSaveSigKey = "Kirby.gba"; lastSaveSig = ${JSON.stringify(sig1)};`);
+  assert.ok(await app.runIn(`resumeSessionFor("Kirby.gba")`), "resumable before");
+  return { app, sig1 };
+};
+const landAfterFault = async (app, saveSig) => {
+  app.runIn(`sessionSnapTs.set("Kirby.gba", 100)`);
+  await app.dispatchWin("error", { error: app.runIn(`new WebAssembly.RuntimeError("unreachable")`) });
+  assert.equal(app.runIn("faultStopped"), true);
+  app.context.__snap = { bytes: u8(9, 9), ts: 100, play: 0, saveSig, pic: null,
+                         epoch: app.runIn(`sessionEpoch("Kirby.gba")`) };
+  await app.runIn(`storeCheckpoint("Kirby.gba", __snap)`).catch(() => {});
+  for (let i = 0; i < 8; i++) await settle();
+};
+
+test("a checkpoint landing after a core fault leaves the Resume it replaced " +
+     "(bug_fault_checkpoint_unresumable)", async () => {
+  const { app, sig1 } = await faulted();
+  // The game saved in game, and the checkpoint was taken with that battery.
+  app.sandbox.FS.files.set("rom.sav", u8(2, 2));
+  await landAfterFault(app, sigOf(app, u8(2, 2)));
+  eq(app.idb.get("save:Kirby.gba"), u8(1, 1), "the battery was not stored (faulted)");
+  eq(app.idb.get("stateauto:Kirby.gba").saveSig, sig1, "nor the session taken with it");
+  assert.ok(await app.runIn(`resumeSessionFor("Kirby.gba")`), "Resume still goes back in");
+});
+
+test("a checkpoint landing after a core fault with the battery already stored goes in", async () => {
+  const { app, sig1 } = await faulted();
+  app.sandbox.FS.files.set("rom.sav", u8(1, 1));
+  await landAfterFault(app, sig1);
+  eq(app.idb.get("stateauto:Kirby.gba").bytes, u8(9, 9), "the newer session");
+  assert.ok(await app.runIn(`resumeSessionFor("Kirby.gba")`));
 });
