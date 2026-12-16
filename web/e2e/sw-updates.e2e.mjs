@@ -10,7 +10,7 @@
 //
 // Chromium and WebKit, as the other e2e files choose them.
 
-import { test, describe, before, after } from "node:test";
+import { test, describe, before, beforeEach, after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
@@ -558,9 +558,16 @@ for (const engine of ENGINES) {
       dir = await mkdtemp(join(tmpdir(), "dingbat-swdl-"));
       oldSrc = await oldWeb();
       if (hasRef(RUST_REF)) rustSrc = await oldWeb(RUST_REF);
-      site = await serveCounted(dir);
       browser = await playwright[engine].launch({
         headless: true, ...(engine === "chromium" && channel ? { channel } : {}) });
+    });
+    // A site, so an origin, for each test: WebKit keeps a closed context's
+    // worker running for a moment, and its own update check then downloaded
+    // the next test's build from the same site, counted as that test's.
+    beforeEach(async () => {
+      if (skip) return;
+      site?.close();
+      site = await serveCounted(dir);
     });
     after(async () => {
       await browser?.close();
@@ -626,7 +633,7 @@ for (const engine of ENGINES) {
         await page.evaluate(() => {
           window.__states = [];
           swRegistration.update().then(() => {
-            const w = swRegistration.installing;
+            const w = window.__n3 = swRegistration.installing;
             w?.addEventListener("statechange", () => window.__states.push(w.state));
           });
         });
@@ -634,7 +641,10 @@ for (const engine of ENGINES) {
         await stage(WEB, dir, "n4", "N4");
         held.release();
         await page.waitForFunction(() => window.__states.includes("redundant"), null, { timeout: 30000 });
-        assert.equal(await page.evaluate(() => !!swRegistration.waiting), false, "nothing of n3's waits");
+        // (WebKit checks for an update by itself soon after a load: n4's
+        // worker may be the one waiting already.)
+        assert.equal(await page.evaluate(() => !!swRegistration.waiting && swRegistration.waiting === window.__n3),
+                     false, "n3's worker does not wait");
         assert.equal(await letter(page), "N2");
         await untilWaiting(page);
         await reloadedBy(page, () => { applyUpdate(); });
