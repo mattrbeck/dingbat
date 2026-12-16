@@ -51,18 +51,18 @@ fn a_panic_in_a_frame_faults_the_core() {
         assert!(msg.starts_with(INJECTED), "the message names the panic and where: {msg}");
         assert_eq!((dingbat_fault_frame(st), dingbat_fault_count(st), dingbat_fault_same(st)), (180, 1, 0));
 
-        let (frame, picture) = (st.clip_frame_index, framebuffer_vec(st));
+        let (frame, picture) = (st.clip.frame_index, framebuffer_vec(st));
         dingbat_run_frame(st);
         dingbat_run_frame_ahead(st, 2);
-        assert_eq!(st.clip_frame_index, frame, "a faulted core runs no frames");
+        assert_eq!(st.clip.frame_index, frame, "a faulted core runs no frames");
         assert_eq!(framebuffer_vec(st), picture);
         assert_eq!(dingbat_state_size(st), 0, "and gives no state");
 
         // Going back clears it; the same frames reach the same panic again.
         assert!(dingbat_fault_go_back(st, 1) >= 1);
         assert_eq!(dingbat_fault(st), 0, "going back clears the fault");
-        assert!(st.clip_frame_index <= 120);
-        run(st, (180 - st.clip_frame_index) as usize);
+        assert!(st.clip.frame_index <= 120);
+        run(st, (180 - st.clip.frame_index) as usize);
         assert_eq!(dingbat_fault(st), 0, "and the game runs");
         run(st, 1);
         assert_eq!(dingbat_fault(st), 1, "a second fault");
@@ -73,9 +73,9 @@ fn a_panic_in_a_frame_faults_the_core() {
         dingbat_debug_fault_after(st, -1);
         assert_eq!(dingbat_reset(st), 0);
         assert_eq!(dingbat_fault(st), 0, "a reset clears the fault");
-        let frame = st.clip_frame_index;
+        let frame = st.clip.frame_index;
         run(st, 30);
-        assert_eq!((dingbat_fault(st), st.clip_frame_index), (0, frame + 30), "the reset game runs");
+        assert_eq!((dingbat_fault(st), st.clip.frame_index), (0, frame + 30), "the reset game runs");
         dingbat_debug_fault_after(st, 5);
         run(st, 6);
         assert_eq!(dingbat_fault(st), 1);
@@ -108,7 +108,7 @@ fn a_panic_anywhere_in_an_export_faults_the_core() {
     let r = exported(-7, || {
         with_state(|st| {
             dingbat_run_frame(st);
-            if st.clip_frame_index > 0 {
+            if st.clip.frame_index > 0 {
                 panic!("outside the frame");
             }
             0
@@ -118,9 +118,9 @@ fn a_panic_anywhere_in_an_export_faults_the_core() {
     with_state(|st| {
         let msg = dingbat_fault_message(st);
         assert!(msg.starts_with("panic: outside the frame at crates/dingbat-ios/tests/panic_fault.rs:"), "{msg}");
-        let frame = st.clip_frame_index;
+        let frame = st.clip.frame_index;
         run(st, 5);
-        assert_eq!(st.clip_frame_index, frame, "a faulted core runs no frames");
+        assert_eq!(st.clip.frame_index, frame, "a faulted core runs no frames");
         assert_eq!(dingbat_reset(st), 0);
         run(st, 5);
         assert_eq!(dingbat_fault(st), 0, "and a reset clears it");

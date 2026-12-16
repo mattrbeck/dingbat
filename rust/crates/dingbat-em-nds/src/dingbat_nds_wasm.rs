@@ -14,6 +14,7 @@ use std::cell::RefCell;
 use std::ffi::c_void;
 
 use dingbat_core::common::rewind::{REWIND_CAP_BYTES, Rewind};
+use dingbat_core::common::scrub::{self, DsMachine, Scrub};
 use dingbat_core::common::serialize::{last_state_error, last_state_reject_kind, pack_state, set_last_state_error};
 use dingbat_core::nds::gpu;
 use dingbat_core::nds::rewinding::{NDS_RW_THUMB_H, NDS_RW_THUMB_W, nds_rewind_frame, nds_rewind_tick, new_nds_rewind};
@@ -48,8 +49,9 @@ pub struct Ds {
     pub rewind_wanted: bool,
     pub rewind_cap: isize,
     pub rewind_ring: Option<Rewind>,
-    pub scrub_thumbs: Vec<u8>,
-    pub scrub_ids: Vec<isize>,
+    pub scrub: Scrub,
+    /// Where the page has the lid: a snapshot or state brings its own.
+    pub lid_closed: bool,
     pub bench_payload: Vec<u8>,
     pub state_error_c: Vec<u8>, // NUL-terminated
 }
@@ -82,8 +84,8 @@ impl Ds {
             rewind_wanted: false,
             rewind_cap: REWIND_CAP_BYTES,
             rewind_ring: None,
-            scrub_thumbs: Vec::new(),
-            scrub_ids: Vec::new(),
+            scrub: Scrub::default(),
+            lid_closed: false,
             bench_payload: Vec::new(),
             state_error_c: vec![0u8],
         }
@@ -120,6 +122,7 @@ pub fn nds_rom_alloc(ds: &mut Ds, len: i32) -> *mut c_void {
 }
 
 fn boot_with(ds: &mut Ds, rom: Vec<u8>, save: &[u8]) {
+    ds.lid_closed = false; // every boot starts with the lid open
     let mut core = nds::new_nds(
         rom,
         ds.last_bios9.clone(),
@@ -183,6 +186,7 @@ pub fn nds_reboot(ds: &mut Ds, save: &[u8]) -> i32 {
 /// Drop the core and its ROM (a GB/GBA game takes over).
 pub fn nds_unload(ds: &mut Ds) {
     ds.core = None;
+    ds.lid_closed = false;
     ds.rom_buf = Vec::new();
 }
 
@@ -422,6 +426,7 @@ pub fn nds_set_touch(ds: &mut Ds, x: i32, y: i32, down: i32) {
 
 /// Close (1) or open (0) the hinge.
 pub fn nds_set_lid(ds: &mut Ds, closed: i32) {
+    ds.lid_closed = closed != 0;
     if let Some(c) = ds.core.as_mut() {
         c.set_lid(closed != 0);
     }
@@ -601,17 +606,17 @@ pub fn nds_put_screens(ds: &mut Ds, top: Option<&[u8]>, bottom: Option<&[u8]>) {
 /// Apply a state (packed or plain). `data` is None for nil or len <= 0.
 pub fn nds_state_load_keep(ds: &mut Ds, data: Option<&[u8]>, keep_rewind: i32) -> i32 {
     set_last_state_error("");
-    let (Some(c), Some(image)) = (ds.core.as_mut(), data) else { return 0 };
-    if c.load_state_bytes(image) {
-        screens_replaced(ds);
-        // Rewinding from here must not walk into the old timeline.
-        if keep_rewind == 0 {
-            rewind_reset(ds);
-        }
-        1
-    } else {
-        0
+    let Some(image) = data else { return 0 };
+    let (Some(mut m), _, _) = machine(ds) else { return 0 };
+    if !scrub::Machine::load_state(&mut m, image) {
+        return 0;
     }
+    screens_replaced(ds);
+    // Rewinding from here must not walk into the old timeline.
+    if keep_rewind == 0 {
+        rewind_reset(ds);
+    }
+    1
 }
 
 pub fn nds_state_load(ds: &mut Ds, data: Option<&[u8]>) -> i32 {
@@ -707,14 +712,13 @@ pub fn nds_rewind_enable(ds: &mut Ds, on: i32, cap_bytes: i32) {
 
 /// Step back one snapshot. 1 when applied, 0 when the history is used up.
 pub fn nds_rewind_pop(ds: &mut Ds) -> i32 {
-    let (Some(_), Some(ring)) = (ds.core.as_ref(), ds.rewind_ring.as_mut()) else { return 0 };
-    let Ok(snap) = ring.pop() else { return 0 };
-    if snap.len() == 0 {
-        return 0;
+    if ds.core.is_none() || ds.rewind_ring.as_ref().is_none_or(|r| r.newest_id() < 0) {
+        return 0; // no history left
     }
     ds.ahead_valid = false;
     screens_replaced(ds);
-    if ds.core.as_mut().unwrap().load_own_payload(&snap, true) { 1 } else { 0 }
+    let (Some(mut m), Some(rw), _) = machine(ds) else { return 0 };
+    scrub::rewind_pop(rw, &mut m, None).is_some() as i32
 }
 
 pub fn nds_rewind_depth(ds: &mut Ds) -> i32 {
@@ -728,24 +732,8 @@ pub fn nds_rewind_bytes(ds: &mut Ds) -> i32 {
 // --- The rewind scrubber: samples are held by snapshot ID.
 
 pub fn nds_rewind_scrub_generate(ds: &mut Ds, max_samples: i32) -> i32 {
-    ds.scrub_thumbs = Vec::new();
-    ds.scrub_ids = Vec::new();
-    let (Some(_), Some(ring)) = (ds.core.as_ref(), ds.rewind_ring.as_ref()) else { return 0 };
-    let count = ring.thumb_count();
-    if count == 0 {
-        return 0;
-    }
-    let n = core::cmp::min(core::cmp::max(1, max_samples as isize), count);
-    for s in 0..n {
-        let i = if n == 1 { 0 } else { s * (count - 1) / (n - 1) };
-        let t = ring.thumb_at(i);
-        if t.pixels.len() == 0 {
-            continue;
-        }
-        ds.scrub_thumbs.extend_from_slice(&t.pixels);
-        ds.scrub_ids.push(ring.thumb_id(i));
-    }
-    ds.scrub_ids.len() as i32
+    let rw = if ds.core.is_some() { ds.rewind_ring.as_ref() } else { None };
+    ds.scrub.generate(rw, max_samples)
 }
 
 pub fn nds_rewind_scrub_thumb_w() -> i32 {
@@ -757,90 +745,50 @@ pub fn nds_rewind_scrub_thumb_h() -> i32 {
 }
 
 pub fn nds_rewind_scrub_thumbs_ptr(ds: &mut Ds) -> *const c_void {
-    ptr_of(&ds.scrub_thumbs)
+    ptr_of(&ds.scrub.thumbs)
 }
 
 pub fn nds_rewind_scrub_release(ds: &mut Ds) {
-    ds.scrub_thumbs = Vec::new();
-}
-
-fn scrub_snap(ds: &mut Ds, sample: i32) -> Vec<u8> {
-    if sample < 0 || sample as usize >= ds.scrub_ids.len() {
-        return Vec::new();
-    }
-    match ds.rewind_ring.as_ref() {
-        None => Vec::new(),
-        Some(r) => r.snapshot_by_id(ds.scrub_ids[sample as usize]).unwrap_or_default(),
-    }
+    ds.scrub.release();
 }
 
 /// Age in tenths of a second, counted in snapshots back from the newest.
 pub fn nds_rewind_scrub_seconds_ago(ds: &mut Ds, sample: i32) -> i32 {
-    if sample < 0 || sample as usize >= ds.scrub_ids.len() {
-        return 0;
-    }
-    let Some(r) = ds.rewind_ring.as_ref() else { return 0 };
-    let index = r.index_of_id(ds.scrub_ids[sample as usize]);
-    if index < 0 {
-        return 0;
-    }
-    (index * r.snapshot_interval() * 10 / 60) as i32
+    ds.scrub.tenths_ago(ds.rewind_ring.as_ref(), sample)
 }
 
 /// The sample's whole .state image (packed, with its thumbnail) into the
 /// nds_state_data() buffer, the live machine put back; its size.
 pub fn nds_rewind_scrub_state_size(ds: &mut Ds, sample: i32) -> i32 {
-    ds.state_image = Vec::new();
-    let snap = scrub_snap(ds, sample);
-    if snap.len() == 0 {
-        return 0;
-    }
     // no core (the ROM buffer was re-allocated) answers 0
-    let Some(c) = ds.core.as_mut() else { return 0 };
-    let stash = c.state_payload(false);
-    if c.load_own_payload(&snap, false) {
-        ds.state_image = pack_state(&c.state_bytes(true));
-    }
-    let _ = c.load_own_payload(&stash, false);
+    let (m, rw, scrub) = machine(ds);
+    let image = m.map_or(Vec::new(), |mut m| scrub.state_image(rw.as_deref(), &mut m, sample));
+    ds.state_image = image;
     ds.state_image.len() as i32
 }
 
 /// 1 when committing to `sample` would change the cart's save chip.
 pub fn nds_rewind_scrub_save_differs(ds: &mut Ds, sample: i32) -> i32 {
-    let snap = scrub_snap(ds, sample);
-    if snap.len() == 0 {
-        return 0;
-    }
-    let Some(c) = ds.core.as_mut() else { return 0 };
-    let now = c.nds_save_chip();
-    if now.len() == 0 {
-        return 0;
-    }
-    let stash = c.state_payload(false);
-    let mut differs = false;
-    if c.load_own_payload(&snap, false) {
-        differs = c.nds_save_chip() != now;
-    }
-    let _ = c.load_own_payload(&stash, false);
-    if differs { 1 } else { 0 }
+    let (m, rw, scrub) = machine(ds);
+    m.is_some_and(|mut m| scrub.save_differs(rw.as_deref(), &mut m, sample)) as i32
 }
 
 /// Rewind the machine to `sample` and drop every newer snapshot.
 pub fn nds_rewind_commit(ds: &mut Ds, sample: i32) -> i32 {
-    if ds.core.is_none() || ds.rewind_ring.is_none() {
-        return 0;
-    }
-    if sample < 0 || sample as usize >= ds.scrub_ids.len() {
-        return 0;
-    }
-    let id = ds.scrub_ids[sample as usize];
-    let Ok(snap) = ds.rewind_ring.as_mut().unwrap().rewind_to_id(id) else { return 0 };
-    if snap.len() == 0 {
+    if ds.core.is_none() || ds.rewind_ring.is_none() || sample < 0 || sample as usize >= ds.scrub.ids.len() {
         return 0;
     }
     ds.ahead_valid = false;
     screens_replaced(ds);
-    if ds.core.as_mut().unwrap().load_own_payload(&snap, true) { 1 } else { 0 }
+    let (Some(mut m), Some(rw), scrub) = machine(ds) else { return 0 };
+    scrub.commit(rw, &mut m, sample, None).is_some() as i32
+}
+
+/// The machine as going back sees it (common/scrub.rs), with the rewind
+/// ring and the scrubber beside it.
+fn machine(ds: &mut Ds) -> (Option<DsMachine<'_>>, Option<&mut Rewind>, &Scrub) {
+    let m = ds.core.as_deref_mut().map(|nds| DsMachine { nds, lid_closed: ds.lid_closed });
+    (m, ds.rewind_ring.as_mut(), &ds.scrub)
 }
 
 fn step_frame(ds: &mut Ds) {

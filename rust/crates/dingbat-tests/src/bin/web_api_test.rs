@@ -2,8 +2,11 @@
 //! as web/index.js drives it: what one call leaves behind for the next.
 #![allow(non_snake_case, non_upper_case_globals)]
 
+use dingbat_core::gb::PrnState;
 use dingbat_em::dingbat_wasm::*;
+use dingbat_em_nds::dingbat_nds_wasm as dsw;
 use std::cell::Cell;
+use std::path::Path;
 
 thread_local! {
     static failures: Cell<isize> = const { Cell::new(0) };
@@ -83,6 +86,86 @@ fn gb_clock_after_online(em: &mut Em) {
     check(after != before, &format!("the clock runs on alone ({before:?} -> {after:?})"));
 }
 
+fn printer_mid_packet(em: &mut Em) {
+    if let Some(d) = em.state_gb.as_mut().and_then(|g| g.serial.driver.as_mut()) {
+        d.printer_driver().printer.state = PrnState::Data;
+    }
+}
+
+fn printer_at_start(em: &mut Em) -> bool {
+    em.state_gb
+        .as_mut()
+        .and_then(|g| g.serial.driver.as_mut())
+        .is_some_and(|d| matches!(d.printer_driver().printer.state, PrnState::Magic1))
+}
+
+fn repo_file(rel: &str) -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").join(rel)
+}
+
+fn gb_going_back(em: &mut Em) {
+    println!("GB: going back takes the clip ring and the printer with it");
+    std::fs::copy(repo_file("tests/roms/lcdflicker.gb"), "game.gb").unwrap();
+    set_rewind_enabled(em, 1);
+    init_from_emscripten(em, "game.gb");
+    for _ in 0..300 {
+        loop_tick(em);
+    }
+    let before = clip_history_frames(em);
+    printer_mid_packet(em);
+    // (the first step is to the newest snapshot: this very frame)
+    check(wasm_rewind_pop(em) == 1 && wasm_rewind_pop(em) == 1, "two rewind steps");
+    let after = clip_history_frames(em);
+    check(after < before, &format!("the clip ring forgets the frames stepped back over ({before} -> {after})"));
+    check(printer_at_start(em), "the printer starts its protocol over after a rewind step");
+
+    check(wasm_state_plain_size(em) > 0, "a state");
+    let s = em.state_image.clone();
+    for _ in 0..120 {
+        loop_tick(em);
+    }
+    printer_mid_packet(em);
+    check(wasm_load_state(em, Some(&s), 0) == 1, "a state loads");
+    let h = clip_history_frames(em);
+    check(h == 0, &format!("the clip ring starts over at a loaded state (got {h})"));
+    check(printer_at_start(em), "the printer starts its protocol over after a state load");
+
+    for _ in 0..300 {
+        loop_tick(em);
+    }
+    let before = clip_history_frames(em);
+    let n = wasm_rewind_scrub_generate(em, 16);
+    check(n > 1 && wasm_rewind_commit(em, n - 1) == 1, "a commit to the oldest moment");
+    let after = clip_history_frames(em);
+    check(after < before, &format!("the clip ring forgets the frames after a commit ({before} -> {after})"));
+}
+
+fn ds_lid_after_rewind(dir: &Path) {
+    println!("DS: a rewind step leaves the lid where the page has it");
+    let roms = std::env::var("DINGBAT_NDS_ROMS")
+        .unwrap_or_else(|_| format!("{}/.cache/dingbat-nds/roms", std::env::var("HOME").unwrap_or_default()));
+    let src = Path::new(&roms).join("2d_text.nds");
+    if !src.is_file() {
+        println!("  skip (no {})", src.display());
+        return;
+    }
+    let rom = dir.join("2d_text.nds");
+    std::fs::copy(&src, &rom).unwrap();
+    let rom = std::fs::read(&rom).unwrap();
+    dsw::with_ds(|ds| {
+        check(dsw::nds_load(ds, &rom, &[], &[], &[]) == 1, "a DS game boots");
+        dsw::nds_rewind_enable(ds, 1, 0);
+        for _ in 0..120 {
+            dsw::nds_run_frame(ds);
+        }
+        dsw::nds_set_lid(ds, 1);
+        check(dsw::nds_rewind_pop(ds) == 1, "a rewind step");
+        let closed = ds.core.as_ref().is_some_and(|c| c.input.lid_closed);
+        check(closed, "the lid stays closed");
+        dsw::nds_unload(ds);
+    });
+}
+
 fn main() {
     let dir = std::env::temp_dir().join(format!("dingbat_web_api_{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -90,7 +173,9 @@ fn main() {
     with_em(|em| {
         wasm_set_audio_silent(em, 1);
         gb_clock_after_online(em);
+        gb_going_back(em);
     });
+    ds_lid_after_rewind(&dir);
     let _ = std::fs::remove_dir_all(&dir);
     let n = failures.get();
     if n > 0 {

@@ -27,14 +27,16 @@ use dingbat_core::common::lcd_response::{self, LcdResponse};
 use dingbat_core::common::linkproto::{LINK_BYE_SHUTDOWN, crc32};
 use dingbat_core::common::linksync::{BiosIdentity, CORE_ID, bios_identity};
 use dingbat_core::common::rewind::{
-    REWIND_CAP_BYTES, REWIND_INTERVAL, REWIND_KEY_EVERY, Rewind, RewindThumb, new_rewind,
+    REWIND_CAP_BYTES, REWIND_INTERVAL, REWIND_KEY_EVERY, Rewind, new_rewind,
 };
 use dingbat_core::common::rom_exts::GB_ROM_EXTS;
 use dingbat_core::common::serialize::{
-    bgr555_bytes, last_state_error, last_state_reject_kind, pack_state, set_last_state_error,
+    last_state_error, last_state_reject_kind, pack_state, set_last_state_error,
 };
 use dingbat_core::common::web_audio::{AUDIO_BUFFER, AUDIO_SUPPRESSED, SLOWMO_STRETCH};
-use dingbat_core::common::zippy::{self, BEST_SPEED, dfZlib};
+use dingbat_core::common::clip::ClipRing;
+use dingbat_core::common::scrub::{self, Scrub};
+use dingbat_core::solo::Solo;
 use dingbat_core::gb::{self, Gb, GbLink, GbPrinter, GbRollbackSession};
 use dingbat_core::gba::{self, Gba, Link, NetCore, RollbackSession};
 
@@ -63,17 +65,6 @@ pub enum PrinterSlot {
     Detached(GbPrinter),
 }
 
-#[derive(Clone, Default)]
-pub struct ClipAnchor {
-    pub frame: isize,    // canonical frame index this state is the start of
-    pub packed: Vec<u8>, // zlib'd state payload
-    pub thumb: Vec<u8>,  // zlib'd BGR555 thumbnail (may be empty)
-    pub tw: isize,
-    pub th: isize,
-}
-
-const CLIP_SNAP_INTERVAL: isize = 60; // anchor + thumbnail cadence (frames)
-const CLIP_MAX_FRAMES: isize = 60 * 60; // rolling history window (~60 s)
 const CLIP_CAP_BYTES: isize = 12 * 1024 * 1024;
 
 const CAM_SRC_W: isize = 128;
@@ -112,35 +103,18 @@ pub struct Em {
     pub lcd_resp: LcdResponse,
     pub game_ptr: *const u16,
     pub glow_buffer: Vec<u32>,
-    pub clip_replaying: bool,
     pub clip_held_turbo: bool,
     pub clip_held_slowmo: bool,
     pub state_image: Vec<u8>,
     pub opt_silent: bool,
     pub chan_mutes: i32,
-    pub clip_cap_bytes: isize,
-    pub clip_anchors: Vec<ClipAnchor>,
-    pub clip_anchor_bytes: isize,
-    pub clip_inputs: Vec<u16>,
-    pub clip_inputs_start: isize,
-    pub clip_frame_index: isize,
-    pub clip_cur_buttons: u16,
-    pub clip_live_stash: Vec<u8>,
-    pub clip_cursor: isize,
-    pub clip_end: isize,
-    pub clip_strip_thumbs: Vec<u8>,
-    pub clip_strip_ago: Vec<isize>,
-    pub clip_strip_w: isize,
-    pub clip_strip_h: isize,
+    pub clip: ClipRing,
     pub printer_take_buf: Vec<u8>,
     pub printer_log_buf: Vec<u16>,
     pub rewind_cap_bytes: isize,
     pub rewind_enabled: bool,
     pub runahead_frame: Vec<u16>,
-    pub scrub_thumbs: Vec<u8>,
-    pub scrub_ids: Vec<isize>,
-    pub scrub_thumb_w: isize,
-    pub scrub_thumb_h: isize,
+    pub scrub: Scrub,
     pub link_rgba: [Vec<u32>; 2],
     pub link_shade_on: [bool; 2],
     pub link_shades: [[u32; 4]; 2],
@@ -188,35 +162,18 @@ impl Em {
             lcd_resp: LcdResponse::default(),
             game_ptr: core::ptr::null(),
             glow_buffer: Vec::new(),
-            clip_replaying: false,
             clip_held_turbo: false,
             clip_held_slowmo: false,
             state_image: Vec::new(),
             opt_silent: false,
             chan_mutes: 0,
-            clip_cap_bytes: CLIP_CAP_BYTES,
-            clip_anchors: Vec::new(),
-            clip_anchor_bytes: 0,
-            clip_inputs: Vec::new(),
-            clip_inputs_start: 0,
-            clip_frame_index: 0,
-            clip_cur_buttons: 0,
-            clip_live_stash: Vec::new(),
-            clip_cursor: 0,
-            clip_end: 0,
-            clip_strip_thumbs: Vec::new(),
-            clip_strip_ago: Vec::new(),
-            clip_strip_w: 0,
-            clip_strip_h: 0,
+            clip: ClipRing::new(CLIP_CAP_BYTES),
             printer_take_buf: Vec::new(),
             printer_log_buf: Vec::new(),
             rewind_cap_bytes: REWIND_CAP_BYTES,
             rewind_enabled: true,
             runahead_frame: Vec::new(),
-            scrub_thumbs: Vec::new(),
-            scrub_ids: Vec::new(),
-            scrub_thumb_w: 0,
-            scrub_thumb_h: 0,
+            scrub: Scrub::default(),
             link_rgba: [Vec::new(), Vec::new()],
             link_shade_on: [false, false],
             link_shades: [[0u32; 4]; 2],
@@ -486,6 +443,33 @@ pub enum FbSrc {
     Runahead,
 }
 
+/// The solo machine, when one runs.
+fn solo<'a>(kind: EmuKind, gb: &'a mut Option<Box<Gb>>, gba: &'a mut Option<Box<Gba>>) -> Option<Solo<'a>> {
+    match kind {
+        ekGBA => gba.as_deref_mut().map(Solo::Gba),
+        ekGB => gb.as_deref_mut().map(Solo::Gb),
+        ekNone => None,
+    }
+}
+
+/// `solo(..)` from the Em's own fields: `solo!(em)`, or `solo!(em, field...)`
+/// to borrow other fields beside it.
+macro_rules! solo {
+    ($em:ident $(, $f:ident)*) => {{
+        let Em { state_kind, state_gb, state_gba, $($f,)* .. } = &mut *$em;
+        (solo(*state_kind, state_gb, state_gba) $(, $f)*)
+    }};
+}
+
+/// The live machine's own frame to the page.
+fn present_live(em: &mut Em) {
+    match em.state_kind {
+        ekGBA => prepare_game_frame(em, FbSrc::GbaFb, GBA_W * GBA_H),
+        ekGB => prepare_game_frame(em, FbSrc::GbFb, GB_W * GB_H),
+        ekNone => {}
+    }
+}
+
 fn prepare_game_frame(em: &mut Em, src: FbSrc, pixels: isize) {
     if em.lcd_on {
         sync_lcd_panel(em);
@@ -724,20 +708,12 @@ pub fn clear_audio_buffer() {
 // interleaves with the RAF callback, so they always run at a frame boundary.
 
 pub fn wasm_state_size(em: &mut Em) -> i32 {
-    match em.state_kind {
-        ekGBA => em.state_image = pack_state(&em.state_gba.as_mut().unwrap().state_bytes(false)),
-        ekGB => em.state_image = pack_state(&em.state_gb.as_mut().unwrap().state_bytes(false)),
-        ekNone => em.state_image = Vec::new(),
-    }
+    em.state_image = solo!(em).map_or(Vec::new(), |mut m| pack_state(&m.state_bytes(false)));
     em.state_image.len() as i32
 }
 
 pub fn wasm_state_plain_size(em: &mut Em) -> i32 {
-    match em.state_kind {
-        ekGBA => em.state_image = em.state_gba.as_mut().unwrap().state_bytes(false),
-        ekGB => em.state_image = em.state_gb.as_mut().unwrap().state_bytes(false),
-        ekNone => em.state_image = Vec::new(),
-    }
+    em.state_image = solo!(em).map_or(Vec::new(), |mut m| m.state_bytes(false));
     em.state_image.len() as i32
 }
 
@@ -753,18 +729,8 @@ pub fn wasm_pack_state(em: &mut Em, data: Option<&[u8]>) -> i32 {
 }
 
 pub fn wasm_flush_save(em: &mut Em) {
-    match em.state_kind {
-        ekGBA => {
-            if let Some(g) = em.state_gba.as_mut() {
-                g.write_save();
-            }
-        }
-        ekGB => {
-            if let Some(g) = em.state_gb.as_mut() {
-                g.cartridge.mbc_save();
-            }
-        }
-        ekNone => {}
+    if let Some(mut m) = solo!(em) {
+        m.write_save();
     }
 }
 
@@ -778,19 +744,15 @@ pub fn wasm_set_turbo(em: &mut Em, on: i32) {
         for core in rb.link.cores.iter_mut() {
             core.apu.turbo = t;
         }
-    } else if em.clip_replaying {
+    } else if em.clip.replaying {
         em.clip_held_turbo = t;
-    } else {
-        match em.state_kind {
-            ekGBA => em.state_gba.as_mut().unwrap().apu.turbo = t,
-            ekGB => em.state_gb.as_mut().unwrap().apu.turbo = t,
-            ekNone => {}
-        }
+    } else if let Some(mut m) = solo!(em) {
+        m.set_turbo(t);
     }
 }
 
 pub fn wasm_set_slowmo(em: &mut Em, on: i32) {
-    if em.clip_replaying {
+    if em.clip.replaying {
         em.clip_held_slowmo = on != 0;
     } else {
         SLOWMO_STRETCH.set(on != 0);
@@ -807,12 +769,8 @@ pub fn wasm_set_pitch_correct_ff(em: &mut Em, on: i32) {
         for core in rb.link.cores.iter_mut() {
             core.apu.set_pitch_correct_ff(t);
         }
-    } else {
-        match em.state_kind {
-            ekGBA => em.state_gba.as_mut().unwrap().set_pitch_correct_ff(t),
-            ekGB => em.state_gb.as_mut().unwrap().apu.set_pitch_correct_ff(t),
-            ekNone => {}
-        }
+    } else if let Some(mut m) = solo!(em) {
+        m.set_pitch_correct_ff(t);
     }
 }
 
@@ -831,12 +789,8 @@ fn apply_channel_mutes(em: &mut Em) {
         mask(&mut l.cores[0].apu.channel_mask[..6]);
     } else if let Some(l) = em.state_gb_link.as_mut() {
         mask(&mut l.cores[0].apu.channel_mask[..4]);
-    } else {
-        match em.state_kind {
-            ekGBA => mask(&mut em.state_gba.as_mut().unwrap().apu.channel_mask[..6]),
-            ekGB => mask(&mut em.state_gb.as_mut().unwrap().apu.channel_mask[..4]),
-            ekNone => {}
-        }
+    } else if let Some(mut m) = solo!(em) {
+        m.set_channel_mutes(chan_mutes);
     }
 }
 
@@ -858,12 +812,8 @@ fn apply_audio_silent(em: &mut Em) {
         for (i, core) in l.cores.iter_mut().enumerate() {
             core.apu.silent = opt_silent || i != 0;
         }
-    } else {
-        match em.state_kind {
-            ekGBA => em.state_gba.as_mut().unwrap().set_audio_silent(opt_silent),
-            ekGB => em.state_gb.as_mut().unwrap().apu.silent = opt_silent,
-            ekNone => {}
-        }
+    } else if let Some(mut m) = solo!(em) {
+        m.set_audio_silent(opt_silent);
     }
     apply_channel_mutes(em); // the same moments: every core build
 }
@@ -893,34 +843,19 @@ pub fn wasm_load_state(em: &mut Em, data: Option<&[u8]>, keep_rewind: i32) -> i3
     if em.state_net.is_some() {
         return 0; // loading a state mid-link would desync the pair
     }
-    let ok = match em.state_kind {
-        ekGBA => em.state_gba.as_mut().unwrap().load_state_bytes(image),
-        ekGB => em.state_gb.as_mut().unwrap().load_state_bytes(image),
-        ekNone => false,
-    };
-    if ok && keep_rewind == 0 && em.rewind_history.is_some() {
-        // A loaded state starts a new timeline; rewinding must not walk into the old one.
-        em.rewind_history.as_mut().unwrap().clear();
-    }
-    if ok { 1 } else { 0 }
+    let (m, rw, clip) = solo!(em, rewind_history, clip);
+    let Some(mut m) = m else { return 0 };
+    if scrub::load_state(&mut m, image, rw.as_mut(), keep_rewind != 0, Some(clip)) { 1 } else { 0 }
 }
 
 pub fn bench_frames(em: &mut Em, n: i32) {
     if em.state_net.is_some() {
         return; // free-running past the peer would desync
     }
-    match em.state_kind {
-        ekGBA => {
-            for _ in 0..n {
-                em.state_gba.as_mut().unwrap().step_frame();
-            }
+    if let Some(mut m) = solo!(em) {
+        for _ in 0..n {
+            m.step_frame();
         }
-        ekGB => {
-            for _ in 0..n {
-                em.state_gb.as_mut().unwrap().step_frame();
-            }
-        }
-        ekNone => {}
     }
 }
 
@@ -929,61 +864,28 @@ pub fn is_stopped(em: &mut Em) -> i32 {
 }
 
 pub fn wasm_rumble(em: &mut Em) -> i32 {
-    if em.state_kind == ekGB && em.state_gb.is_some() && em.state_gb.as_ref().unwrap().cartridge.mbc_rumble() {
-        1
-    } else if em.state_kind == ekGBA && em.state_gba.is_some() && em.state_gba.as_mut().unwrap().gpio_rumble() {
-        1
-    } else {
-        0
-    }
+    solo!(em).is_some_and(|m| m.rumble()) as i32
 }
 
 pub fn wasm_set_tilt(em: &mut Em, x: f64, y: f64) {
-    if em.state_kind == ekGB && em.state_gb.is_some() {
-        em.state_gb.as_mut().unwrap().cartridge.set_accelerometer(x, y);
-    } else if em.state_kind == ekGBA && em.state_gba.is_some() {
-        let g = em.state_gba.as_mut().unwrap();
-        if g.bus.tilt_present {
-            g.bus.tilt_in_x = x;
-            g.bus.tilt_in_y = y;
-        } else if g.bus.gpio.gyro_present {
-            // Gyro carts are rate sensors: x is the rotation rate (CW positive,
-            // Assumed); y is unused.
-            g.bus.gpio.gyro_z = x;
-        }
+    if let Some(mut m) = solo!(em) {
+        m.set_tilt(x, y);
     }
 }
 
 pub fn wasm_cart_has_tilt(em: &mut Em) -> i32 {
-    if em.state_kind == ekGB
-        && em.state_gb.is_some()
-        && matches!(em.state_gb.as_ref().unwrap().cartridge.kind, gb::MbcKind::Mbc7(_))
-    {
-        1
-    } else if em.state_kind == ekGBA && em.state_gba.is_some() && em.state_gba.as_ref().unwrap().bus.tilt_present {
-        1
-    } else if em.state_kind == ekGBA && em.state_gba.is_some() && em.state_gba.as_ref().unwrap().bus.gpio.gyro_present {
-        2
-    } else {
-        0
-    }
+    solo!(em).map_or(0, |m| m.tilt_kind())
 }
 
 // --- Retroactive clip capture ---
 
 fn clip_core_turbo(em: &mut Em) -> bool {
-    match em.state_kind {
-        ekGBA => em.state_gba.as_ref().unwrap().apu.turbo,
-        ekGB => em.state_gb.as_ref().unwrap().apu.turbo,
-        ekNone => false,
-    }
+    solo!(em).is_some_and(|m| m.turbo())
 }
 
 fn clip_set_core_turbo(em: &mut Em, on: bool) {
-    match em.state_kind {
-        ekGBA => em.state_gba.as_mut().unwrap().apu.turbo = on,
-        ekGB => em.state_gb.as_mut().unwrap().apu.turbo = on,
-        ekNone => {}
+    if let Some(mut m) = solo!(em) {
+        m.set_turbo(on);
     }
 }
 
@@ -1004,103 +906,25 @@ fn clip_speed_restore(em: &mut Em) {
 
 pub fn set_clip_cap_bytes(em: &mut Em, n: i32) {
     if n > 0 {
-        em.clip_cap_bytes = n as isize;
+        em.clip.cap_bytes = n as isize;
     }
 }
 
 fn clip_reset(em: &mut Em) {
-    em.clip_anchors.truncate(0);
-    em.clip_anchor_bytes = 0;
-    em.clip_inputs.truncate(0);
-    em.clip_inputs_start = 0;
-    em.clip_frame_index = 0;
-    em.clip_cur_buttons = 0;
-    em.clip_live_stash = Vec::new();
     // A new core gets its speed from JS; slow motion is global and must not
     // stay off for it.
-    if em.clip_replaying {
+    if em.clip.replaying {
         SLOWMO_STRETCH.set(em.clip_held_slowmo);
     }
-    em.clip_replaying = false;
-}
-
-fn clip_anchor_size(a: &ClipAnchor) -> isize {
-    a.packed.len() as isize
-}
-
-fn clip_capture_thumb(em: &mut Em) -> (Vec<u8>, isize, isize) {
-    match em.state_kind {
-        ekGBA => (bgr555_bytes(&em.state_gba.as_ref().unwrap().ppu.framebuffer), GBA_W, GBA_H),
-        ekGB => (bgr555_bytes(&em.state_gb.as_ref().unwrap().ppu.framebuffer), GB_W, GB_H),
-        ekNone => (Vec::new(), 0, 0),
-    }
+    em.clip.reset();
 }
 
 fn clip_note_frame(em: &mut Em) {
-    if em.clip_replaying {
+    if em.clip.replaying {
         return;
     }
-    if em.clip_frame_index % CLIP_SNAP_INTERVAL == 0 {
-        let payload = match em.state_kind {
-            ekGBA => em.state_gba.as_mut().unwrap().state_payload(),
-            ekGB => em.state_gb.as_mut().unwrap().state_payload(),
-            ekNone => Vec::new(),
-        };
-        if payload.len() > 0 {
-            let t = clip_capture_thumb(em);
-            let mut a = ClipAnchor {
-                frame: em.clip_frame_index,
-                packed: zippy::compress(&payload, BEST_SPEED, dfZlib).expect("zippy"),
-                thumb: Vec::new(),
-                tw: t.1,
-                th: t.2,
-            };
-            if t.0.len() > 0 {
-                a.thumb = zippy::compress(&t.0, BEST_SPEED, dfZlib).expect("zippy");
-            }
-            em.clip_anchor_bytes += clip_anchor_size(&a);
-            em.clip_anchors.push(a);
-        }
-    }
-    em.clip_inputs.push(em.clip_cur_buttons);
-    em.clip_frame_index += 1;
-    // Evict from the front by time, then by bytes.
-    let oldest = em.clip_frame_index - CLIP_MAX_FRAMES;
-    while em.clip_anchors.len() > 1 && em.clip_anchors[1].frame <= oldest {
-        em.clip_anchor_bytes -= clip_anchor_size(&em.clip_anchors[0]);
-        em.clip_anchors.remove(0);
-    }
-    while em.clip_anchors.len() > 1 && em.clip_anchor_bytes > em.clip_cap_bytes {
-        em.clip_anchor_bytes -= clip_anchor_size(&em.clip_anchors[0]);
-        em.clip_anchors.remove(0);
-    }
-    if em.clip_anchors.len() > 0 && em.clip_inputs_start < em.clip_anchors[0].frame {
-        let drop = em.clip_anchors[0].frame - em.clip_inputs_start;
-        if drop > 0 && drop <= em.clip_inputs.len() as isize {
-            em.clip_inputs.drain(0..drop as usize); // ≤3600 u16s, copying is trivial
-            em.clip_inputs_start += drop;
-        }
-    }
-}
-
-fn clip_apply_payload(em: &mut Em, payload: &[u8]) -> bool {
-    let r = match em.state_kind {
-        ekGBA => em.state_gba.as_mut().unwrap().apply_state_payload(payload),
-        ekGB => em.state_gb.as_mut().unwrap().apply_state_payload(payload),
-        ekNone => return false,
-    };
-    r.is_ok()
-}
-
-fn clip_set_buttons(em: &mut Em, mask: u16) {
-    for i in 0..Input::COUNT {
-        let down = (mask & (1u16 << i)) != 0;
-        let inp = Input::from_ord(i as isize).unwrap();
-        match em.state_kind {
-            ekGBA => em.state_gba.as_mut().unwrap().handle_input(inp, down),
-            ekGB => em.state_gb.as_mut().unwrap().handle_input(inp, down),
-            ekNone => {}
-        }
+    if let (Some(mut m), clip) = solo!(em, clip) {
+        clip.note_frame(&mut m);
     }
 }
 
@@ -1114,197 +938,83 @@ fn clip_available(em: &mut Em) -> bool {
 }
 
 pub fn clip_history_frames(em: &mut Em) -> i32 {
-    if !clip_available(em) || em.clip_anchors.len() == 0 {
+    if !clip_available(em) {
         return 0;
     }
-    (em.clip_frame_index - em.clip_anchors[0].frame) as i32
+    em.clip.history_frames() as i32
 }
 
 // --- Clip scrubber strip ---
 
 pub fn clip_scrub_generate(em: &mut Em, max_samples: i32) -> i32 {
-    em.clip_strip_thumbs = Vec::new();
-    em.clip_strip_ago = Vec::new();
     if !clip_available(em) {
+        em.clip.strip_thumbs = Vec::new();
+        em.clip.strip_ago = Vec::new();
         return 0;
     }
-    let mut usable: Vec<usize> = Vec::new();
-    for i in (0..em.clip_anchors.len()).rev() {
-        if em.clip_anchors[i].thumb.len() > 0 {
-            usable.push(i);
-        }
-    }
-    if usable.len() == 0 {
-        return 0;
-    }
-    let n = core::cmp::min(core::cmp::max(1, max_samples as isize), usable.len() as isize);
-    for s in 0..n {
-        // Not a fixed stride: that misses the oldest frame when the count doesn't divide.
-        let i = usable[(if n == 1 { 0 } else { s * (usable.len() as isize - 1) / (n - 1) }) as usize];
-        let pixels = match miniz_oxide::inflate::decompress_to_vec_zlib(&em.clip_anchors[i].thumb) {
-            Ok(p) => p,
-            Err(_) => continue, // in-process bytes; unreachable
-        };
-        em.clip_strip_w = em.clip_anchors[i].tw;
-        em.clip_strip_h = em.clip_anchors[i].th;
-        em.clip_strip_thumbs.extend_from_slice(&pixels);
-        em.clip_strip_ago.push(em.clip_frame_index - em.clip_anchors[i].frame);
-    }
-    em.clip_strip_ago.len() as i32
+    em.clip.scrub_generate(max_samples)
 }
 
 pub fn clip_scrub_count(em: &mut Em) -> i32 {
-    em.clip_strip_ago.len() as i32
+    em.clip.strip_ago.len() as i32
 }
 pub fn clip_scrub_thumb_w(em: &mut Em) -> i32 {
-    em.clip_strip_w as i32
+    em.clip.strip_w as i32
 }
 pub fn clip_scrub_thumb_h(em: &mut Em) -> i32 {
-    em.clip_strip_h as i32
+    em.clip.strip_h as i32
 }
 pub fn clip_scrub_thumbs_ptr(em: &mut Em) -> *const c_void {
-    if em.clip_strip_thumbs.len() > 0 { em.clip_strip_thumbs.as_ptr() as *const c_void } else { core::ptr::null() }
+    if em.clip.strip_thumbs.len() > 0 { em.clip.strip_thumbs.as_ptr() as *const c_void } else { core::ptr::null() }
 }
 
 pub fn clip_scrub_release(em: &mut Em) {
-    em.clip_strip_thumbs = Vec::new();
+    em.clip.strip_thumbs = Vec::new();
 }
 
 pub fn clip_scrub_frames_ago(em: &mut Em, sample: i32) -> i32 {
-    if sample < 0 || sample as usize >= em.clip_strip_ago.len() {
-        return 0;
-    }
-    em.clip_strip_ago[sample as usize] as i32
+    em.clip.strip_frames_ago(sample)
 }
 
 pub fn clip_begin(em: &mut Em, start_ago: i32, end_ago: i32) -> i32 {
     if !clip_available(em) {
         return 0;
     }
-    if em.clip_replaying || em.clip_anchors.len() == 0 {
-        return 0;
-    }
-    let mut start_frame = em.clip_frame_index - core::cmp::max(0, start_ago as isize);
-    let end_frame = em.clip_frame_index - core::cmp::max(0, end_ago as isize);
-    // Clamp to what history covers: a short clip beats no clip.
-    if start_frame < em.clip_anchors[0].frame {
-        start_frame = em.clip_anchors[0].frame;
-    }
-    if start_frame < em.clip_inputs_start {
-        start_frame = em.clip_inputs_start;
-    }
-    if end_frame <= start_frame {
-        return 0;
-    }
-    let mut pick = 0usize;
-    for i in 0..em.clip_anchors.len() {
-        if em.clip_anchors[i].frame <= start_frame {
-            pick = i;
-        } else {
-            break;
-        }
-    }
-    let anchor_payload = match miniz_oxide::inflate::decompress_to_vec_zlib(&em.clip_anchors[pick].packed) {
-        Ok(p) => p,
-        Err(_) => return 0,
-    };
-    em.clip_live_stash = match em.state_kind {
-        ekGBA => em.state_gba.as_mut().unwrap().state_payload(),
-        ekGB => em.state_gb.as_mut().unwrap().state_payload(),
-        ekNone => Vec::new(),
-    };
-    if em.clip_live_stash.len() == 0 {
-        return 0;
-    }
-    if !clip_apply_payload(em, &anchor_payload) {
-        em.clip_live_stash = Vec::new();
-        return 0;
-    }
-    em.clip_cursor = em.clip_anchors[pick].frame;
-    em.clip_end = end_frame;
-    em.clip_replaying = true;
+    let (Some(mut m), clip) = solo!(em, clip) else { return 0 };
+    let Some(start) = clip.begin(&mut m, start_ago, end_ago) else { return 0 };
     clip_speed_1x(em);
-    // A replay re-sends serial bytes the printer already processed; mute it.
-    if let Some(p) = state_printer(em) {
-        p.muted = true;
-    }
     // Silent pre-roll (< CLIP_SNAP_INTERVAL frames) to the exact start frame.
+    let (Some(mut m), clip) = solo!(em, clip) else { return 0 };
     AUDIO_SUPPRESSED.set(true);
-    while em.clip_cursor < start_frame {
-        let idx = em.clip_cursor - em.clip_inputs_start;
-        if idx >= 0 && idx < em.clip_inputs.len() as isize {
-            let m = em.clip_inputs[idx as usize];
-            clip_set_buttons(em, m);
-        }
-        match em.state_kind {
-            ekGBA => em.state_gba.as_mut().unwrap().step_frame(),
-            ekGB => em.state_gb.as_mut().unwrap().step_frame(),
-            ekNone => break,
-        }
-        em.clip_cursor += 1;
-    }
+    clip.preroll(&mut m, start);
     AUDIO_SUPPRESSED.set(false);
     // Present the start frame now: the recorder attaches to the canvas after
     // this returns.
-    match em.state_kind {
-        ekGBA => prepare_game_frame(em, FbSrc::GbaFb, GBA_W * GBA_H),
-        ekGB => prepare_game_frame(em, FbSrc::GbFb, GB_W * GB_H),
-        ekNone => {}
-    }
-    (em.clip_end - em.clip_cursor) as i32
+    present_live(em);
+    em.clip.remaining()
 }
 
 pub fn clip_tick(em: &mut Em) -> i32 {
-    if !em.clip_replaying {
+    let (Some(mut m), clip) = solo!(em, clip) else { return -1 };
+    if !clip.replaying {
         return -1;
     }
-    if em.clip_cursor >= em.clip_end {
-        let stash = core::mem::take(&mut em.clip_live_stash);
-        let _ = clip_apply_payload(em, &stash);
-        em.clip_live_stash = Vec::new();
-        em.clip_replaying = false;
+    let left = clip.tick(&mut m);
+    if left < 0 {
         clip_speed_restore(em);
-        if let Some(p) = state_printer(em) {
-            p.muted = false;
-        }
-        let b = em.clip_cur_buttons;
-        clip_set_buttons(em, b); // re-apply what the player holds NOW
-        return -1;
+    } else {
+        present_live(em);
     }
-    let idx = em.clip_cursor - em.clip_inputs_start;
-    if idx >= 0 && idx < em.clip_inputs.len() as isize {
-        let m = em.clip_inputs[idx as usize];
-        clip_set_buttons(em, m);
-    }
-    match em.state_kind {
-        ekGBA => {
-            em.state_gba.as_mut().unwrap().step_frame();
-            prepare_game_frame(em, FbSrc::GbaFb, GBA_W * GBA_H);
-        }
-        ekGB => {
-            em.state_gb.as_mut().unwrap().step_frame();
-            prepare_game_frame(em, FbSrc::GbFb, GB_W * GB_H);
-        }
-        ekNone => return -1,
-    }
-    em.clip_cursor += 1;
-    (em.clip_end - em.clip_cursor) as i32
+    left
 }
 
 pub fn clip_abort(em: &mut Em) {
-    if !em.clip_replaying {
+    let (Some(mut m), clip) = solo!(em, clip) else { return };
+    if !clip.replaying {
         return;
     }
-    let stash = core::mem::take(&mut em.clip_live_stash);
-    let _ = clip_apply_payload(em, &stash);
-    em.clip_live_stash = Vec::new();
-    em.clip_replaying = false;
+    clip.finish(&mut m);
     clip_speed_restore(em);
-    if let Some(p) = state_printer(em) {
-        p.muted = false;
-    }
-    let b = em.clip_cur_buttons;
-    clip_set_buttons(em, b);
 }
 
 // --- Game Boy Printer ---
@@ -1410,14 +1120,10 @@ pub fn set_input(em: &mut Em, input_id: i32, pressed: i32) {
     }
     let inp = Input::from_ord(input_id as isize).unwrap();
     let down = pressed != 0;
-    if down {
-        em.clip_cur_buttons = em.clip_cur_buttons | (1u16 << input_id);
-    } else {
-        em.clip_cur_buttons = em.clip_cur_buttons & !(1u16 << input_id);
-    }
+    em.clip.set_button(input_id, down);
     // During a clip replay the input log owns the core; clip_tick re-applies
     // the live mask when it ends.
-    if em.clip_replaying {
+    if em.clip.replaying {
         return;
     }
     // Online, input goes through the netcore so a speculative rollback
@@ -1426,10 +1132,8 @@ pub fn set_input(em: &mut Em, input_id: i32, pressed: i32) {
         net_call(em, |nc| nc.note_input(inp, down));
         return;
     }
-    match em.state_kind {
-        ekGBA => em.state_gba.as_mut().unwrap().handle_input(inp, down),
-        ekGB => em.state_gb.as_mut().unwrap().handle_input(inp, down),
-        ekNone => {}
+    if let Some(mut m) = solo!(em) {
+        m.handle_input(inp, down);
     }
 }
 
@@ -1459,25 +1163,9 @@ pub fn set_rewind_enabled(em: &mut Em, on: i32) {
     }
 }
 
-fn gba_rewind_thumb(g: &mut Gba) -> RewindThumb {
-    RewindThumb { w: GBA_W, h: GBA_H, pixels: bgr555_bytes(&g.ppu.framebuffer) }
-}
-
-fn gb_rewind_thumb(g: &mut Gb) -> RewindThumb {
-    RewindThumb { w: GB_W, h: GB_H, pixels: bgr555_bytes(&g.ppu.framebuffer) }
-}
-
-fn push_rewind_gba(em: &mut Em) {
-    if let (Some(rw), Some(g)) = (em.rewind_history.as_mut(), em.state_gba.as_mut()) {
-        let _ =
-            rw.maybe_push(&mut **g, &mut |g: &mut Gba| g.state_payload(), Some(&mut |g: &mut Gba| gba_rewind_thumb(g)));
-    }
-}
-
-fn push_rewind_gb(em: &mut Em) {
-    if let (Some(rw), Some(g)) = (em.rewind_history.as_mut(), em.state_gb.as_mut()) {
-        let _ =
-            rw.maybe_push(&mut **g, &mut |g: &mut Gb| g.state_payload(), Some(&mut |g: &mut Gb| gb_rewind_thumb(g)));
+fn push_rewind(em: &mut Em) {
+    if let (Some(mut m), Some(rw), clip) = solo!(em, rewind_history, clip) {
+        scrub::rewind_push(rw, &mut m, clip);
     }
 }
 
@@ -1485,33 +1173,20 @@ pub fn loop_tick(em: &mut Em) {
     if em.state_net.is_some() {
         return; // online link mode: netlink_tick drives frames
     }
-    if em.clip_replaying {
+    if em.clip.replaying {
         return; // clip_tick owns the core during a replay
     }
     inc_frame_count();
     clip_note_frame(em);
-    match em.state_kind {
-        ekGBA => {
-            em.state_gba.as_mut().unwrap().step_frame();
-            if em.rewind_history.is_some() {
-                push_rewind_gba(em);
-            }
-            // game_ptr is refreshed every frame (even static ones) so the uploader
-            // always has a valid pointer and the LCD response keeps decaying.
-            prepare_game_frame(em, FbSrc::GbaFb, GBA_W * GBA_H);
-        }
-        ekGB => {
-            em.state_gb.as_mut().unwrap().step_frame();
-            if let Some(p) = state_printer(em) {
-                p.tick_frame();
-            }
-            if em.rewind_history.is_some() {
-                push_rewind_gb(em);
-            }
-            prepare_game_frame(em, FbSrc::GbFb, GB_W * GB_H);
-        }
-        ekNone => {}
+    let Some(mut m) = solo!(em) else { return };
+    m.step_frame();
+    if let Some(p) = m.printer() {
+        p.tick_frame();
     }
+    push_rewind(em);
+    // game_ptr is refreshed every frame (even static ones) so the uploader
+    // always has a valid pointer and the LCD response keeps decaying.
+    present_live(em);
 }
 
 // Run-ahead (docs/run-ahead.md): each tick runs one canonical frame (audio
@@ -1529,261 +1204,77 @@ pub fn runahead_tick(em: &mut Em, n: i32) {
     if em.state_rollback.is_some() || em.state_gb_rollback.is_some() {
         return;
     }
-    if em.clip_replaying {
+    if em.clip.replaying {
         return;
     }
     inc_frame_count();
     clip_note_frame(em); // canonical frames only; lookahead steps are not history
-    match em.state_kind {
-        ekGBA => {
-            em.state_gba.as_mut().unwrap().step_frame(); // canonical frame; its audio is played
-            if em.rewind_history.is_some() {
-                push_rewind_gba(em);
-            }
-            if n <= 0 {
-                prepare_game_frame(em, FbSrc::GbaFb, GBA_W * GBA_H);
-                return;
-            }
-            let g = em.state_gba.as_mut().unwrap();
-            let snap = g.state_payload();
-            // Lookahead audio is thrown away: don't mix it. The field is set
-            // directly: the restore below re-latches the sound HLEs anyway.
-            g.apu.silent = true;
-            for _ in 0..n as isize {
-                g.step_frame();
-            }
-            g.apu.silent = em.opt_silent;
-            let px = (GBA_W * GBA_H) as usize;
-            if em.runahead_frame.len() != px {
-                em.runahead_frame.resize(px, 0);
-            }
-            em.runahead_frame.copy_from_slice(&g.ppu.framebuffer[..px]);
-            // snapshot came from this build one call ago; unreachable
-            let _ = g.apply_state_payload(&snap);
-            prepare_game_frame(em, FbSrc::Runahead, GBA_W * GBA_H);
-        }
-        ekGB => {
-            em.state_gb.as_mut().unwrap().step_frame();
-            if let Some(p) = state_printer(em) {
-                p.tick_frame();
-            }
-            if em.rewind_history.is_some() {
-                push_rewind_gb(em);
-            }
-            if n <= 0 {
-                prepare_game_frame(em, FbSrc::GbFb, GB_W * GB_H);
-                return;
-            }
-            let snap = em.state_gb.as_mut().unwrap().state_payload();
-            // Lookahead frames feed the printer bytes the canonical timeline has
-            // not sent yet; snapshot around them so no phantom print survives.
-            let prn_snap = state_printer(em).map(|p| p.clone());
-            let opt_silent = em.opt_silent;
-            let g = em.state_gb.as_mut().unwrap();
-            g.apu.silent = true; // lookahead audio is thrown away
-            for _ in 0..n as isize {
-                g.step_frame();
-            }
-            g.apu.silent = opt_silent;
-            if let Some(ps) = prn_snap {
-                ps.copy_into(state_printer(em).unwrap());
-            }
-            let g = em.state_gb.as_mut().unwrap();
-            let px = (GB_W * GB_H) as usize;
-            if em.runahead_frame.len() != px {
-                em.runahead_frame.resize(px, 0);
-            }
-            em.runahead_frame.copy_from_slice(&g.ppu.framebuffer[..px]);
-            let _ = g.apply_state_payload(&snap);
-            prepare_game_frame(em, FbSrc::Runahead, GB_W * GB_H);
-        }
-        ekNone => {}
+    let Some(mut m) = solo!(em) else { return };
+    m.step_frame(); // canonical frame; its audio is played
+    if let Some(p) = m.printer() {
+        p.tick_frame();
     }
+    push_rewind(em);
+    if n <= 0 {
+        present_live(em);
+        return;
+    }
+    let (m, frame, silent) = solo!(em, runahead_frame, opt_silent);
+    let mut m = m.unwrap();
+    m.run_ahead(n as isize, *silent, frame);
+    let px = m.width() * m.height();
+    prepare_game_frame(em, FbSrc::Runahead, px);
 }
 
 pub fn wasm_rewind_pop(em: &mut Em) -> i32 {
-    if em.state_kind == ekNone || em.rewind_history.is_none() {
+    let (Some(mut m), Some(rw), clip) = solo!(em, rewind_history, clip) else { return 0 };
+    if scrub::rewind_pop(rw, &mut m, Some(clip)).is_none() {
         return 0;
     }
-    let snap = match em.rewind_history.as_mut().unwrap().pop() {
-        Ok(s) => s,
-        Err(_) => return 0,
-    };
-    if snap.len() == 0 {
-        return 0;
-    }
-    match em.state_kind {
-        ekGBA => {
-            if em.state_gba.as_mut().unwrap().apply_state_payload(&snap).is_err() {
-                return 0;
-            }
-            prepare_game_frame(em, FbSrc::GbaFb, GBA_W * GBA_H);
-        }
-        ekGB => {
-            if em.state_gb.as_mut().unwrap().apply_state_payload(&snap).is_err() {
-                return 0;
-            }
-            prepare_game_frame(em, FbSrc::GbFb, GB_W * GB_H);
-        }
-        ekNone => return 0,
-    }
+    present_live(em);
     1
 }
 
 // --- Rewind scrubber (bug-report timeline) ---
 
-fn current_payload(em: &mut Em) -> Vec<u8> {
-    match em.state_kind {
-        ekGBA => match em.state_gba.as_mut() {
-            Some(g) => g.state_payload(),
-            None => Vec::new(),
-        },
-        ekGB => match em.state_gb.as_mut() {
-            Some(g) => g.state_payload(),
-            None => Vec::new(),
-        },
-        ekNone => Vec::new(),
-    }
-}
-
-fn apply_payload(em: &mut Em, payload: &[u8]) -> Result<(), dingbat_core::common::serialize::StateError> {
-    match em.state_kind {
-        ekGBA => em.state_gba.as_mut().unwrap().apply_state_payload(payload),
-        ekGB => em.state_gb.as_mut().unwrap().apply_state_payload(payload),
-        ekNone => Ok(()),
-    }
-}
-
 pub fn wasm_rewind_scrub_generate(em: &mut Em, max_samples: i32) -> i32 {
-    em.scrub_thumbs = Vec::new();
-    em.scrub_ids = Vec::new();
-    if em.rewind_history.is_none() || em.state_kind == ekNone {
-        return 0;
-    }
-    let rw = em.rewind_history.as_ref().unwrap();
-    let count = rw.thumb_count();
-    if count == 0 {
-        return 0;
-    }
-    let n = core::cmp::min(core::cmp::max(1, max_samples as isize), count);
-    for s in 0..n {
-        let i = if n == 1 { 0 } else { s * (count - 1) / (n - 1) };
-        let t = rw.thumb_at(i);
-        if t.pixels.len() == 0 {
-            continue; // unreachable: never a hole in the strip
-        }
-        // Geometry is fixed per core for the life of the ring.
-        em.scrub_thumb_w = t.w;
-        em.scrub_thumb_h = t.h;
-        em.scrub_thumbs.extend_from_slice(&t.pixels);
-        em.scrub_ids.push(rw.thumb_id(i));
-    }
-    em.scrub_ids.len() as i32
+    let rw = if em.state_kind == ekNone { None } else { em.rewind_history.as_ref() };
+    em.scrub.generate(rw, max_samples)
 }
 
 pub fn wasm_rewind_scrub_count(em: &mut Em) -> i32 {
-    em.scrub_ids.len() as i32
+    em.scrub.ids.len() as i32
 }
 pub fn wasm_rewind_scrub_thumb_w(em: &mut Em) -> i32 {
-    em.scrub_thumb_w as i32
+    em.scrub.thumb_w as i32
 }
 pub fn wasm_rewind_scrub_thumb_h(em: &mut Em) -> i32 {
-    em.scrub_thumb_h as i32
+    em.scrub.thumb_h as i32
 }
 pub fn wasm_rewind_scrub_thumbs_ptr(em: &mut Em) -> *const c_void {
-    if em.scrub_thumbs.len() > 0 { em.scrub_thumbs.as_ptr() as *const c_void } else { core::ptr::null() }
+    if em.scrub.thumbs.len() > 0 { em.scrub.thumbs.as_ptr() as *const c_void } else { core::ptr::null() }
 }
 
 pub fn wasm_rewind_scrub_release(em: &mut Em) {
-    em.scrub_thumbs = Vec::new();
+    em.scrub.release();
 }
 
 pub fn wasm_rewind_scrub_seconds_ago(em: &mut Em, sample: i32) -> i32 {
-    if sample < 0 || sample as usize >= em.scrub_ids.len() || em.rewind_history.is_none() {
-        return 0;
-    }
-    let rw = em.rewind_history.as_ref().unwrap();
-    let index = rw.index_of_id(em.scrub_ids[sample as usize]);
-    if index < 0 {
-        return 0;
-    }
-    let frames = index * rw.snapshot_interval();
-    (frames * 10 / 60) as i32
+    em.scrub.tenths_ago(em.rewind_history.as_ref(), sample)
 }
 
 pub fn wasm_rewind_scrub_state_size(em: &mut Em, sample: i32) -> i32 {
-    if sample < 0 || sample as usize >= em.scrub_ids.len() || em.rewind_history.is_none() {
-        return 0;
-    }
-    // By absolute ID: a positional index would slide onto a different moment
-    // if anything evicted since the strip was captured.
-    let snap = match em.rewind_history.as_ref().unwrap().snapshot_by_id(em.scrub_ids[sample as usize]) {
-        Ok(s) => s,
-        Err(_) => return 0,
-    };
-    if snap.len() == 0 {
-        return 0;
-    }
-    let stash = current_payload(em);
-    em.state_image = Vec::new();
-    match apply_payload(em, &snap) {
-        Ok(()) => {
-            em.state_image = match em.state_kind {
-                ekGBA => pack_state(&em.state_gba.as_mut().unwrap().state_bytes(true)),
-                ekGB => pack_state(&em.state_gb.as_mut().unwrap().state_bytes(true)),
-                ekNone => Vec::new(),
-            };
-        }
-        Err(_) => em.state_image = Vec::new(),
-    }
-    if stash.len() > 0 {
-        let _ = apply_payload(em, &stash);
-    }
+    let (m, rw, scrub) = solo!(em, rewind_history, scrub);
+    let image = m.map_or(Vec::new(), |mut m| scrub.state_image(rw.as_ref(), &mut m, sample));
+    em.state_image = image;
     em.state_image.len() as i32
 }
 
 // --- Committing to a scrubbed moment ---
 
-fn cart_save_bytes(em: &mut Em) -> Vec<u8> {
-    match em.state_kind {
-        ekGBA => match em.state_gba.as_ref() {
-            Some(g) => g.storage.memory.clone(),
-            None => Vec::new(),
-        },
-        ekGB => match em.state_gb.as_ref() {
-            // No battery, no .sav: nothing to warn about.
-            Some(g) if g.cartridge.has_battery => g.cartridge.ram.clone(),
-            _ => Vec::new(),
-        },
-        ekNone => Vec::new(),
-    }
-}
-
 pub fn wasm_rewind_scrub_save_differs(em: &mut Em, sample: i32) -> i32 {
-    if sample < 0 || sample as usize >= em.scrub_ids.len() || em.rewind_history.is_none() {
-        return 0;
-    }
-    let now = cart_save_bytes(em);
-    if now.len() == 0 {
-        return 0;
-    }
-    let snap = match em.rewind_history.as_ref().unwrap().snapshot_by_id(em.scrub_ids[sample as usize]) {
-        Ok(s) => s,
-        Err(_) => return 0,
-    };
-    if snap.len() == 0 {
-        return 0;
-    }
-    let stash = current_payload(em);
-    if stash.len() == 0 {
-        return 0;
-    }
-    let differs = match apply_payload(em, &snap) {
-        Ok(()) => cart_save_bytes(em) != now,
-        Err(_) => false,
-    };
-    let _ = apply_payload(em, &stash);
-    if differs { 1 } else { 0 }
+    let (m, rw, scrub) = solo!(em, rewind_history, scrub);
+    m.is_some_and(|mut m| scrub.save_differs(rw.as_ref(), &mut m, sample)) as i32
 }
 
 pub fn wasm_rewind_commit(em: &mut Em, sample: i32) -> i32 {
@@ -1796,33 +1287,14 @@ pub fn wasm_rewind_commit(em: &mut Em, sample: i32) -> i32 {
     if em.state_rollback.is_some() || em.state_gb_rollback.is_some() {
         return 0;
     }
-    if em.clip_replaying {
+    if em.clip.replaying {
         return 0;
     }
-    if sample < 0 || sample as usize >= em.scrub_ids.len() {
+    let (Some(mut m), Some(rw), scrub, clip) = solo!(em, rewind_history, scrub, clip) else { return 0 };
+    if scrub.commit(rw, &mut m, sample, Some(clip)).is_none() {
         return 0;
     }
-    let id = em.scrub_ids[sample as usize];
-    let snap = match em.rewind_history.as_mut().unwrap().rewind_to_id(id) {
-        Ok(s) => s,
-        Err(_) => return 0,
-    };
-    if snap.len() == 0 {
-        return 0;
-    }
-    if apply_payload(em, &snap).is_err() {
-        return 0;
-    }
-    // The printer's protocol state is not in the payload, so it is now ahead
-    // of the core it is wired to (see resync).
-    if let Some(p) = state_printer(em) {
-        p.resync();
-    }
-    match em.state_kind {
-        ekGBA => prepare_game_frame(em, FbSrc::GbaFb, GBA_W * GBA_H),
-        ekGB => prepare_game_frame(em, FbSrc::GbFb, GB_W * GB_H),
-        ekNone => return 0,
-    }
+    present_live(em);
     1
 }
 

@@ -17,6 +17,7 @@
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
+use dingbat_core::gb;
 use dingbat_core::nds;
 use dingbat_ios::api::*;
 use dingbat_ios::audio;
@@ -486,6 +487,41 @@ fn run(st: &mut State) -> isize {
         dingbat_set_lcd_response(st, 0);
         dingbat_run_frame(st);
         t.check(dingbat_game_fb(st) == dingbat_framebuffer(st), "off: the core's framebuffer");
+    }
+
+    println!("GB: going back takes the clip ring and the printer with it");
+    {
+        dingbat_set_sgb(st, 0);
+        dingbat_set_rewind(st, 1, 0);
+        t.check(dingbat_load_rom(st, &staged("tests/roms/lcdflicker.gb"), None) == 0, "loads");
+        for _ in 0..300 {
+            dingbat_run_frame(st);
+        }
+        let before = dingbat_clip_history_frames(st);
+        let mid_packet = |st: &mut State| {
+            if let Some(p) = st.cores.printer() {
+                p.state = gb::PrnState::Data;
+            }
+        };
+        let at_start = |st: &mut State| st.cores.printer().is_some_and(|p| matches!(p.state, gb::PrnState::Magic1));
+        mid_packet(st);
+        // (the first step is to the newest snapshot: this very frame)
+        t.check(dingbat_rewind_pop(st) == 1 && dingbat_rewind_pop(st) == 1, "two rewind steps");
+        let after = dingbat_clip_history_frames(st);
+        t.check(after < before, &format!("the clip ring forgets the frames stepped back over ({before} -> {after})"));
+        t.check(at_start(st), "the printer starts its protocol over after a rewind step");
+        let s = takeState(st);
+        for _ in 0..120 {
+            dingbat_run_frame(st);
+        }
+        mid_packet(st);
+        t.check(applyState(st, &s, false), "a state loads");
+        t.check(
+            dingbat_clip_history_frames(st) == 0,
+            &format!("the clip ring starts over at a loaded state (got {})", dingbat_clip_history_frames(st)),
+        );
+        t.check(at_start(st), "the printer starts its protocol over after a state load");
+        dingbat_unload(st, 0);
     }
 
     println!("GB: Super Game Boy border");

@@ -22,6 +22,7 @@
 
 use dingbat_ios::api::*;
 use dingbat_ios::audio;
+use dingbat_core::common::clip::CLIP_SNAP_INTERVAL;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -160,7 +161,7 @@ fn play(st: &mut State, out: &mut Out, from: usize, frames: usize, scratch: &mut
     for f in from..from + frames {
         set_buttons(st, buttons(f));
         let before = st.rewind_history.as_deref().map_or(-1, |r| r.newest_id());
-        let anchor = dingbat_is_nds(st) == 0 && st.clip_frame_index % CLIP_SNAP_INTERVAL == 0;
+        let anchor = dingbat_is_nds(st) == 0 && st.clip.frame_index % CLIP_SNAP_INTERVAL == 0;
         let t = Instant::now();
         dingbat_run_frame(st);
         let ms = t.elapsed().as_secs_f64() * 1e3;
@@ -224,7 +225,7 @@ fn run(rom: &Path, cfg: Cfg, frames: usize, tag: &str) -> Out {
         // The scrubber: its strip, then a commit halfway back.
         let k = dingbat_rewind_scrub_generate(st, 48);
         let mut h = fnv(FNV0, &(k as u64).to_le_bytes());
-        h = fnv(h, &st.scrub_thumbs);
+        h = fnv(h, &st.scrub.thumbs);
         for i in 0..k {
             h = fnv(h, &dingbat_rewind_scrub_seconds_ago(st, i).to_le_bytes());
         }

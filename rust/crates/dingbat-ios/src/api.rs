@@ -40,22 +40,24 @@ use dingbat_core::common::audio_out::{
     SampleFormat, audio_clear, audio_open, audio_put_f32, audio_queued, audio_set_sink, audio_wait,
 };
 use dingbat_core::common::cheats;
+use dingbat_core::common::clip::ClipRing;
+use dingbat_core::common::scrub::{self, DsMachine, Scrub};
 use dingbat_core::common::input::Input;
 use dingbat_core::common::lcd_response::{self, LcdResponse};
 use dingbat_core::common::linksync::{CORE_ID, bios_identity};
 use dingbat_core::common::rewind::{
-    REWIND_CAP_BYTES, REWIND_INTERVAL, REWIND_KEY_EVERY, Rewind, RewindThumb, new_rewind,
+    REWIND_CAP_BYTES, REWIND_INTERVAL, REWIND_KEY_EVERY, Rewind, new_rewind,
 };
 use dingbat_core::common::rom_exts::{GB_ROM_EXTS, ROM_EXTS};
 use dingbat_core::common::serialize::{
-    STATE_HEADER_SIZE, StateError, StateRejectKind, bgr555_bytes, last_state_error, last_state_reject_kind, pack_state,
+    STATE_HEADER_SIZE, StateError, StateRejectKind, last_state_error, last_state_reject_kind, pack_state,
     seal_state, set_last_state_error, set_last_state_reject_kind,
 };
 use dingbat_core::common::timestretch::TimeStretch;
-use dingbat_core::common::zippy;
 use dingbat_core::gb::{self, Gb, GbLink, GbPrinter, GbRollbackSession};
 use dingbat_core::gba::{self, Gba, Link, RollbackSession};
 use dingbat_core::nds::{self, Nds, NdsButton, NdsButton::*};
+use dingbat_core::solo::Solo;
 use std::cell::RefCell;
 use std::io::Read;
 use std::sync::{Mutex, MutexGuard};
@@ -78,19 +80,7 @@ pub enum EmuKind {
 }
 pub use EmuKind::*;
 
-// Clip capture state (functions under "Retroactive clip capture").
-pub const CLIP_SNAP_INTERVAL: isize = 60; // anchor + thumbnail cadence (frames)
-pub const CLIP_MAX_FRAMES: isize = 60 * 60; // rolling history window (~60 s)
 pub const CLIP_CAP_BYTES: isize = 24 * 1024 * 1024;
-
-#[derive(Clone, Default)]
-pub struct ClipAnchor {
-    pub frame: isize,    // canonical frame index this state is the start of
-    pub packed: Vec<u8>, // zlib'd state payload
-    pub thumb: Vec<u8>,  // zlib'd BGR555 thumbnail (may be empty)
-    pub tw: isize,
-    pub th: isize,
-}
 
 /// What a core raised: the error's name and message.
 #[derive(Clone, Debug)]
@@ -176,6 +166,44 @@ impl Cores {
     }
 }
 
+/// The live GB or GBA machine (a session's local core too).
+fn solo(kind: EmuKind, cores: &mut Cores) -> Option<Solo<'_>> {
+    match kind {
+        ekGBA => cores.gba().map(Solo::Gba),
+        ekGB => cores.gb().map(Solo::Gb),
+        ekNDS | ekNone => None,
+    }
+}
+
+/// `$body` with the live machine as common/scrub.rs's Machine (`$m`), the
+/// rewind ring, the scrubber and the clip ring (None on the DS); `$none`
+/// with no machine.
+macro_rules! going_back {
+    ($st:expr, $none:expr, |$m:ident, $rw:ident, $scrub:ident, $clip:ident| $body:expr) => {{
+        let State { state_kind, cores, clip, nds_lid_closed, rewind_history, scrub, .. } = &mut *$st;
+        #[allow(unused_variables)]
+        let ($rw, $scrub) = (rewind_history.as_deref_mut(), &*scrub);
+        match *state_kind {
+            ekGB | ekGBA => match solo(*state_kind, cores) {
+                Some(mut $m) => {
+                    let $clip = Some(clip);
+                    $body
+                }
+                None => $none,
+            },
+            ekNDS => match cores.nds() {
+                Some(nds) => {
+                    let mut $m = DsMachine { nds, lid_closed: *nds_lid_closed };
+                    let $clip: Option<&mut ClipRing> = None;
+                    $body
+                }
+                None => $none,
+            },
+            ekNone => $none,
+        }
+    }};
+}
+
 fn printer_of(g: &mut Gb) -> Option<&mut GbPrinter> {
     match g.serial.driver.as_deref_mut() {
         Some(gb::GbSerialDriver { kind: gb::GbSerialDriverKind::Printer(d) }) => Some(&mut d.printer),
@@ -194,17 +222,7 @@ pub struct State {
     pub rb_bios_hle: bool, // the next link session's GBA cores on HLE, no image
     pub rewind_history: Option<Box<Rewind>>,
 
-    pub clip_cap_bytes: isize,
-    pub clip_anchors: Vec<ClipAnchor>,
-    pub clip_anchor_bytes: isize,
-    pub clip_inputs: Vec<u16>,    // button mask per canonical frame
-    pub clip_inputs_start: isize, // absolute frame of clipInputs[0]
-    pub clip_frame_index: isize,  // canonical frames since core init
-    pub clip_cur_buttons: u16,    // live mask, mirrored from set_input
-    pub clip_live_stash: Vec<u8>, // live state while a replay runs
-    pub clip_cursor: isize,
-    pub clip_end: isize,
-    pub clip_replaying: bool,
+    pub clip: ClipRing,
 
     pub rb_epoch: i64, // the shared RTC clock
 
@@ -278,7 +296,6 @@ pub struct State {
     pub core_fault_count: isize,            // faults since this game was loaded (a reset keeps it)
     pub core_fault_same: bool,              // this fault came on the frame the last one did
     pub last_fault_frame: isize,            // -1 once frame numbers stop being comparable
-    pub rewind_frames: Vec<(isize, isize)>, // (rewind snapshot id, clip_frame_index it starts)
     /// Raise an IndexDefect inside the frame that starts at this clip_frame_index,
     /// as a core bug would: dingbat-tests' ios_api_test, and DEBUG app builds.
     pub fault_inject_frame: isize,
@@ -296,15 +313,8 @@ pub struct State {
     pub glow_buffer: Vec<u32>,
     pub printer_take_buf: Vec<u8>,
     pub state_image: Vec<u8>,
-    pub scrub_thumbs: Vec<u8>,
-    pub scrub_ids: Vec<isize>,
-    pub scrub_thumb_w: isize,
-    pub scrub_thumb_h: isize,
+    pub scrub: Scrub,
     pub cheat_err_buf: String,
-    pub clip_strip_thumbs: Vec<u8>,
-    pub clip_strip_ago: Vec<isize>,
-    pub clip_strip_w: isize,
-    pub clip_strip_h: isize,
     pub fault_runs: Vec<u8>, // the report's buttons as runs
     pub fault_frames: isize, // frames the runs cover
     pub fault_report_from: isize,
@@ -326,17 +336,7 @@ impl State {
             bios_path: String::new(),
             rb_bios_hle: false,
             rewind_history: None,
-            clip_cap_bytes: CLIP_CAP_BYTES,
-            clip_anchors: Vec::new(),
-            clip_anchor_bytes: 0,
-            clip_inputs: Vec::new(),
-            clip_inputs_start: 0,
-            clip_frame_index: 0,
-            clip_cur_buttons: 0,
-            clip_live_stash: Vec::new(),
-            clip_cursor: 0,
-            clip_end: 0,
-            clip_replaying: false,
+            clip: ClipRing::new(CLIP_CAP_BYTES),
             rb_epoch: 0,
             color_lut_gba: vec![0u32; 0x8000],
             color_lut_gbc: vec![0u32; 0x8000],
@@ -393,7 +393,6 @@ impl State {
             core_fault_count: 0,
             core_fault_same: false,
             last_fault_frame: -1,
-            rewind_frames: Vec::new(),
             fault_inject_frame: -1,
             seg_max_runs: SEG_MAX_RUNS,
             seg_payload: Vec::new(),
@@ -406,15 +405,8 @@ impl State {
             glow_buffer: Vec::new(),
             printer_take_buf: Vec::new(),
             state_image: Vec::new(),
-            scrub_thumbs: Vec::new(),
-            scrub_ids: Vec::new(),
-            scrub_thumb_w: 0,
-            scrub_thumb_h: 0,
+            scrub: Scrub::default(),
             cheat_err_buf: String::new(),
-            clip_strip_thumbs: Vec::new(),
-            clip_strip_ago: Vec::new(),
-            clip_strip_w: 0,
-            clip_strip_h: 0,
             fault_runs: Vec::new(),
             fault_frames: 0,
             fault_report_from: -1,
@@ -694,7 +686,7 @@ fn apply_audio(st: &mut State) {
         st.opt_volume as isize,
         st.opt_mute,
         st.opt_silent,
-        st.opt_turbo && !st.clip_replaying,
+        st.opt_turbo && !st.clip.replaying,
         st.opt_pitch_correct,
         st.opt_fast_forward,
     );
@@ -1162,7 +1154,7 @@ fn faulted(st: &State) -> bool {
 
 fn seg_begin(st: &mut State, payload: Vec<u8>) {
     st.seg_payload = payload;
-    st.seg_frame = st.clip_frame_index;
+    st.seg_frame = st.clip.frame_index;
     st.seg_runs.truncate(0);
     st.seg_ok = matches!(st.state_kind, ekGB | ekGBA);
 }
@@ -1183,7 +1175,7 @@ fn seg_note(st: &mut State, mask: u16) {
 }
 
 fn note_fault(st: &mut State, e: Fault) {
-    let frame = if matches!(st.state_kind, ekGB | ekGBA) { st.clip_frame_index - 1 } else { -1 };
+    let frame = if matches!(st.state_kind, ekGB | ekGBA) { st.clip.frame_index - 1 } else { -1 };
     st.core_fault_same = frame >= 0 && frame == st.last_fault_frame;
     st.last_fault_frame = frame;
     st.core_fault_frame = frame;
@@ -1193,7 +1185,7 @@ fn note_fault(st: &mut State, e: Fault) {
     // waits on the ring would panic again: a fresh one lets going back work.
     if st.rewind_history.as_deref().is_some_and(|rw| rw.worker_died()) {
         st.rewind_history = new_ring(st);
-        st.rewind_frames.truncate(0);
+        st.clip.forget_snapshots();
     }
     // The cartridge RAM is the bus's, not the frame's: progress up to the fault
     // is kept whatever the player picks next.
@@ -1307,7 +1299,7 @@ fn load_rom_impl(st: &mut State, path: &str, bios: &str) -> i32 {
         st.last_fault_frame = -1;
     }
     st.core_fault.clear();
-    st.rewind_frames.truncate(0);
+    st.clip.forget_snapshots();
     dingbat_rollback_exit(st);
     dingbat_link_exit(st);
     flush_current_save(st);
@@ -1501,66 +1493,27 @@ pub fn dingbat_is_cgb(st: &mut State) -> i32 {
 // --- Frames ---
 
 fn push_rewind(st: &mut State) {
-    let kind = st.state_kind;
-    {
-        let State { rewind_history, cores, .. } = &mut *st;
-        let Some(rw) = rewind_history.as_deref_mut() else { return };
-        match kind {
-            ekGBA => {
-                let _ = rw.maybe_push(
-                    cores.gba_(),
-                    &mut |g: &mut Gba| g.state_payload(),
-                    Some(&mut |g: &mut Gba| RewindThumb {
-                        w: GBA_W,
-                        h: GBA_H,
-                        pixels: bgr555_bytes(&g.ppu.framebuffer),
-                    }),
-                );
-            }
-            ekGB => {
-                let _ = rw.maybe_push(
-                    cores.gb_(),
-                    &mut |g: &mut Gb| g.state_payload(),
-                    Some(&mut |g: &mut Gb| RewindThumb { w: GB_W, h: GB_H, pixels: bgr555_bytes(&g.ppu.framebuffer) }),
-                );
-            }
-            ekNDS => nds::rewinding::nds_rewind_tick(Some(rw), cores.nds_()),
-            ekNone => {}
-        }
-    }
-    // Which frame each snapshot starts, so going back to a clip anchor can cut
-    // the ring at the same moment (dingbat_fault_go_back). After the step, so
-    // clip_frame_index already names the frame the snapshot starts.
-    if matches!(kind, ekGB | ekGBA) {
-        let rw = st.rewind_history.as_deref().unwrap();
-        let id = rw.newest_id();
-        if id >= 0 && (st.rewind_frames.is_empty() || st.rewind_frames[st.rewind_frames.len() - 1].0 != id) {
-            st.rewind_frames.push((id, st.clip_frame_index));
-            // (not oldest_id: with the ring on a worker that waits for this
-            // capture's compression; an entry kept a little longer is never
-            // read, as snapshot_frame stops at the ID asked for)
-            let oldest = rw.oldest_id_nowait();
-            let mut drop = 0usize;
-            while drop < st.rewind_frames.len() && st.rewind_frames[drop].0 < oldest {
-                drop += 1;
-            }
-            if drop > 64 {
-                st.rewind_frames.drain(..drop);
-            }
-        }
+    let State { state_kind, rewind_history, cores, clip, .. } = &mut *st;
+    let Some(rw) = rewind_history.as_deref_mut() else { return };
+    // GB/GBA: the clip ring learns which frame each snapshot starts, so going
+    // back to one can cut it at the same moment.
+    if let Some(mut m) = solo(*state_kind, cores) {
+        scrub::rewind_push(rw, &mut m, clip);
+    } else if *state_kind == ekNDS {
+        nds::rewinding::nds_rewind_tick(Some(rw), cores.nds_());
     }
 }
 
 /// A fault `frames` canonical frames from now (GB/GBA); < 0 cancels.
 pub fn dingbat_debug_fault_after(st: &mut State, frames: i32) {
-    st.fault_inject_frame = if frames < 0 { -1 } else { st.clip_frame_index + frames as isize };
+    st.fault_inject_frame = if frames < 0 { -1 } else { st.clip.frame_index + frames as isize };
 }
 
 fn step_canonical(st: &mut State) -> Res<()> {
     clip_note_frame(st);
     // Not cleared when it fires: going back reaches it again, as a real bug
     // would; closing the game cancels it.
-    if st.fault_inject_frame >= 0 && st.clip_frame_index - 1 == st.fault_inject_frame {
+    if st.fault_inject_frame >= 0 && st.clip.frame_index - 1 == st.fault_inject_frame {
         // A real panic where one can be caught, so the injection tests the catch.
         #[cfg(panic = "unwind")]
         panic!("index 23840 not in 0 .. 23039 (injected)");
@@ -1622,64 +1575,18 @@ fn run_frame_ahead(st: &mut State, n: i32) -> Res<()> {
         return Ok(());
     }
     let pixels = game_pixels(st);
-    let silent = st.opt_silent;
-    match st.state_kind {
-        ekGBA => {
-            let State { cores, runahead_frame, .. } = &mut *st;
-            let g = cores.gba_();
-            let snap = g.state_payload();
-            // The canonical frame's sound stays queued: the lookahead adds none, and
-            // the restore must neither clear the queue nor drop the part-filled buffer.
-            let (owns, pos) = (g.apu.owns_audio, g.apu.buffer_pos);
-            g.apu.silent = true;
-            g.apu.lookahead = true;
-            g.apu.owns_audio = false;
-            // A panic in a frame ahead still puts the core back on the canonical
-            // one, its sound flags too, before it faults.
-            let ran = caught(|| {
-                for _ in 0..n {
-                    g.step_frame();
-                }
-            });
-            g.apu.silent = silent;
-            if runahead_frame.len() as isize != pixels {
-                runahead_frame.resize(pixels as usize, 0);
-            }
-            runahead_frame.copy_from_slice(&g.ppu.framebuffer[..pixels as usize]);
-            let _ = g.apply_state_payload(&snap);
-            g.apu.lookahead = false;
-            (g.apu.owns_audio, g.apu.buffer_pos) = (owns, pos);
-            ran?;
+    let State { state_kind, cores, runahead_frame, opt_silent, .. } = &mut *st;
+    let Some(mut m) = solo(*state_kind, cores) else { return Ok(()) };
+    let ahead = m.ahead_begin();
+    // A panic in a frame ahead still puts the core back on the canonical
+    // one, its sound flags too, before it faults.
+    let ran = caught(|| {
+        for _ in 0..n {
+            m.step_frame();
         }
-        ekGB => {
-            let State { cores, runahead_frame, .. } = &mut *st;
-            let g = cores.gb_();
-            let snap = g.state_payload();
-            let prn_snap = printer_of(g).map(|p| p.clone());
-            let (owns, pos) = (g.apu.owns_audio, g.apu.buffer_pos);
-            g.apu.silent = true;
-            g.apu.lookahead = true;
-            g.apu.owns_audio = false;
-            let ran = caught(|| {
-                for _ in 0..n {
-                    g.step_frame();
-                }
-            });
-            g.apu.silent = silent;
-            if let Some(s) = prn_snap {
-                s.copy_into(printer_of(g).unwrap());
-            }
-            if runahead_frame.len() as isize != pixels {
-                runahead_frame.resize(pixels as usize, 0);
-            }
-            runahead_frame.copy_from_slice(&g.ppu.framebuffer[..pixels as usize]);
-            let _ = g.apply_state_payload(&snap);
-            g.apu.lookahead = false;
-            (g.apu.owns_audio, g.apu.buffer_pos) = (owns, pos);
-            ran?;
-        }
-        ekNDS | ekNone => return Ok(()),
-    }
+    });
+    m.ahead_end(ahead, *opt_silent, runahead_frame);
+    ran?;
     prepare_game_frame(st, FbSrc::Runahead, pixels);
     Ok(())
 }
@@ -2304,20 +2211,14 @@ pub fn dingbat_set_input(st: &mut State, input_id: i32, pressed: i32) {
     }
     let inp = Input::from_ord(input_id as isize).unwrap();
     let down = pressed != 0;
-    if down {
-        st.clip_cur_buttons |= 1u16 << input_id;
-    } else {
-        st.clip_cur_buttons &= !(1u16 << input_id);
-    }
+    st.clip.set_button(input_id, down);
     // During a clip replay the input log owns the core; the live mask is
     // re-applied when it ends.
-    if st.clip_replaying {
+    if st.clip.replaying {
         return;
     }
-    match st.state_kind {
-        ekGBA => st.cores.gba_().handle_input(inp, down),
-        ekGB => st.cores.gb_().handle_input(inp, down),
-        ekNDS | ekNone => {}
+    if let Some(mut m) = solo(st.state_kind, &mut st.cores) {
+        m.handle_input(inp, down);
     }
 }
 
@@ -2627,12 +2528,7 @@ pub fn dingbat_load_state(st: &mut State, data: Option<&[u8]>, keep_rewind: i32)
     // leaves the core half-loaded, so it faults like a frame would.
     // The loaders report a refusal as false and raise nothing.
     guard_core(st, |st| {
-        ok = match st.state_kind {
-            ekGBA => st.cores.gba_().load_state_bytes(image),
-            ekGB => st.cores.gb_().load_state_bytes(image),
-            ekNDS => st.cores.nds_().load_state_bytes(image),
-            ekNone => false,
-        };
+        ok = going_back!(st, false, |m, rw, _s, clip| scrub::load_state(&mut m, image, rw, keep_rewind != 0, clip));
         Ok(())
     });
     if ok {
@@ -2641,24 +2537,6 @@ pub fn dingbat_load_state(st: &mut State, data: Option<&[u8]>, keep_rewind: i32)
         match caught(|| current_payload(st)) {
             Ok(p) => seg_begin(st, p),
             Err(_) => st.seg_ok = false,
-        }
-        if keep_rewind == 0 {
-            if let Some(rw) = st.rewind_history.as_deref_mut() {
-                rw.clear();
-            }
-        }
-        if let Some(p) = st.cores.printer() {
-            p.resync();
-        }
-        if st.state_kind == ekNDS {
-            // The lid is where the app has it, not where the state had it.
-            let c = st.nds_lid_closed;
-            let n = st.cores.nds_();
-            n.set_lid(c);
-            if c {
-                n.set_touch(0, 0, false);
-            }
-            n.spu.clear_samples();
         }
         nds_apply_raster(st);
         st.lcd_resp.reset();
@@ -2702,33 +2580,15 @@ fn current_payload(st: &mut State) -> Vec<u8> {
     }
 }
 
-/// `as_new` = false: a look at another moment and straight back, which
-/// leaves the DS save chips' dirty flags as they were. Either way the live
-/// core starts fresh from `payload`: the session replay's new start.
-fn apply_payload(st: &mut State, payload: Vec<u8>, as_new: bool) -> Res<()> {
-    match st.state_kind {
-        ekGBA => {
-            st.cores.gba_().apply_state_payload(&payload)?;
-            seg_begin(st, payload);
-        }
-        ekGB => {
-            st.cores.gb_().apply_state_payload(&payload)?;
-            seg_begin(st, payload);
-        }
-        ekNDS => {
-            if !st.cores.nds_().load_own_payload(&payload, as_new) {
-                return Err(Fault::new("ValueError", &last_state_error()));
-            }
-            // The lid is where the app has it, not where the snapshot had it.
-            let c = st.nds_lid_closed;
-            let n = st.cores.nds_();
-            n.set_lid(c);
-            if c {
-                n.set_touch(0, 0, false);
-            }
-            n.spu.clear_samples();
-        }
-        ekNone => {}
+/// A rewind or clip snapshot as the live core's new now (the session
+/// replay's new start); the DS lid where the app has it.
+fn apply_payload(st: &mut State, payload: Vec<u8>) -> Res<()> {
+    let ok = going_back!(st, true, |m, _rw, _s, _c| scrub::Machine::jump(&mut m, &payload));
+    if !ok {
+        return Err(Fault::new("ValueError", &last_state_error()));
+    }
+    if matches!(st.state_kind, ekGB | ekGBA) {
+        seg_begin(st, payload);
     }
     Ok(())
 }
@@ -2736,16 +2596,10 @@ fn apply_payload(st: &mut State, payload: Vec<u8>, as_new: bool) -> Res<()> {
 /// Step back one snapshot and present it. 1 when applied, 0 when history is
 /// exhausted.
 pub fn dingbat_rewind_pop(st: &mut State) -> i32 {
-    if st.state_kind == ekNone || st.rewind_history.is_none() {
-        return 0;
-    }
-    // a ring that cannot rebuild a snapshot gives 0
-    let Ok(snap) = st.rewind_history.as_deref_mut().unwrap().pop() else { return 0 };
-    if snap.is_empty() {
-        return 0;
-    }
-    if apply_payload(st, snap, true).is_err() {
-        return 0;
+    let jumped = caught(|| going_back!(st, None, |m, rw, _s, clip| rw.and_then(|rw| scrub::rewind_pop(rw, &mut m, clip))));
+    let Ok(Some(payload)) = jumped else { return 0 };
+    if matches!(st.state_kind, ekGB | ekGBA) {
+        seg_begin(st, payload);
     }
     present_live(st);
     1
@@ -2753,162 +2607,63 @@ pub fn dingbat_rewind_pop(st: &mut State) -> i32 {
 
 /// Up to max_samples thumbnails spread evenly across history, newest first.
 pub fn dingbat_rewind_scrub_generate(st: &mut State, max_samples: i32) -> i32 {
-    st.scrub_thumbs = Vec::new();
-    st.scrub_ids = Vec::new();
-    if st.rewind_history.is_none() || st.state_kind == ekNone {
-        return 0;
-    }
-    let rw = st.rewind_history.as_deref().unwrap();
-    let count = rw.thumb_count();
-    if count == 0 {
-        return 0;
-    }
-    let n = isize::min(isize::max(1, max_samples as isize), count);
-    for s in 0..n {
-        let i = if n == 1 { 0 } else { s * (count - 1) / (n - 1) };
-        let t = rw.thumb_at(i);
-        if t.pixels.is_empty() {
-            continue;
-        }
-        st.scrub_thumb_w = t.w;
-        st.scrub_thumb_h = t.h;
-        st.scrub_thumbs.extend_from_slice(&t.pixels);
-        st.scrub_ids.push(rw.thumb_id(i));
-    }
-    st.scrub_ids.len() as i32
+    let rw = if st.state_kind == ekNone { None } else { st.rewind_history.as_deref() };
+    st.scrub.generate(rw, max_samples)
 }
 
 pub fn dingbat_rewind_scrub_thumb_w(st: &mut State) -> i32 {
-    st.scrub_thumb_w as i32
+    st.scrub.thumb_w as i32
 }
 
 pub fn dingbat_rewind_scrub_thumb_h(st: &mut State) -> i32 {
-    st.scrub_thumb_h as i32
+    st.scrub.thumb_h as i32
 }
 
 /// Packed BGR555 thumbnails, w*h*2 bytes each, in sample order.
 pub fn dingbat_rewind_scrub_thumbs(st: &mut State) -> *const u8 {
-    if !st.scrub_thumbs.is_empty() { st.scrub_thumbs.as_ptr() } else { core::ptr::null() }
+    if !st.scrub.thumbs.is_empty() { st.scrub.thumbs.as_ptr() } else { core::ptr::null() }
 }
 
 /// Drops the pictures once the app has its images; the samples stay good.
 pub fn dingbat_rewind_scrub_release(st: &mut State) {
-    st.scrub_thumbs = Vec::new();
+    st.scrub.release();
 }
 
 /// Age in tenths of a second.
 pub fn dingbat_rewind_scrub_seconds_ago(st: &mut State, sample: i32) -> i32 {
-    if sample < 0 || sample as usize >= st.scrub_ids.len() || st.rewind_history.is_none() {
-        return 0;
-    }
-    let rw = st.rewind_history.as_deref().unwrap();
-    let index = rw.index_of_id(st.scrub_ids[sample as usize]);
-    if index < 0 {
-        return 0;
-    }
-    (index * rw.snapshot_interval() * 10 / 60) as i32
-}
-
-fn cart_save_bytes(st: &mut State) -> Vec<u8> {
-    match st.state_kind {
-        // a built GBA core always has its storage
-        ekGBA => st.cores.gba().map_or(Vec::new(), |g| g.storage.memory.clone()),
-        ekGB => match st.cores.gb() {
-            Some(g) if g.cartridge.has_battery => g.cartridge.ram.clone(),
-            _ => Vec::new(),
-        },
-        ekNDS => st.cores.nds().map_or(Vec::new(), |n| n.nds_save_chip()),
-        ekNone => Vec::new(),
-    }
+    st.scrub.tenths_ago(st.rewind_history.as_deref(), sample)
 }
 
 /// 1 when committing to `sample` would change the cartridge save data.
 pub fn dingbat_rewind_scrub_save_differs(st: &mut State, sample: i32) -> i32 {
-    if sample < 0 || sample as usize >= st.scrub_ids.len() || st.rewind_history.is_none() {
-        return 0;
-    }
-    let now = cart_save_bytes(st);
-    if now.is_empty() {
-        return 0;
-    }
-    let id = st.scrub_ids[sample as usize];
-    let snap = st.rewind_history.as_deref().unwrap().snapshot_by_id(id).unwrap_or_default();
-    if snap.is_empty() {
-        return 0;
-    }
-    let stash = current_payload(st);
-    if stash.is_empty() {
-        return 0;
-    }
-    let differs = match apply_payload(st, snap, false) {
-        Ok(()) => cart_save_bytes(st) != now,
-        Err(_) => false,
-    };
-    let _ = apply_payload(st, stash, false);
-    if differs { 1 } else { 0 }
+    let differs = going_back!(st, false, |m, rw, scrub, _c| scrub.save_differs(rw.as_deref(), &mut m, sample));
+    differs as i32
 }
 
 /// Build the sample's full .state image into the dingbat_state_data()
 /// buffer, put the live core back, and return the size (0 when gone).
 pub fn dingbat_rewind_scrub_state_size(st: &mut State, sample: i32) -> i32 {
-    if sample < 0 || sample as usize >= st.scrub_ids.len() || st.rewind_history.is_none() {
-        return 0;
-    }
     // By absolute ID: a positional index would slide onto a different moment
     // if anything evicted since the strip was captured.
-    let id = st.scrub_ids[sample as usize];
-    let snap = st.rewind_history.as_deref().unwrap().snapshot_by_id(id).unwrap_or_default();
-    if snap.is_empty() {
-        return 0;
-    }
-    let stash = current_payload(st);
-    st.state_image = Vec::new();
-    st.state_image = match apply_payload(st, snap, false) {
-        Ok(()) => match st.state_kind {
-            ekGBA => pack_state(&st.cores.gba_().state_bytes(true)),
-            ekGB => pack_state(&st.cores.gb_().state_bytes(true)),
-            ekNDS => pack_state(&st.cores.nds_().state_bytes(true)),
-            ekNone => Vec::new(),
-        },
-        Err(_) => Vec::new(),
-    };
-    if !stash.is_empty() {
-        let _ = apply_payload(st, stash, false);
-    }
+    let image = going_back!(st, Vec::new(), |m, rw, scrub, _c| scrub.state_image(rw.as_deref(), &mut m, sample));
+    st.state_image = image;
     st.state_image.len() as i32
 }
 
 /// Rewind the live core to `sample` and drop every newer snapshot.
 pub fn dingbat_rewind_commit(st: &mut State, sample: i32) -> i32 {
-    if st.state_kind == ekNone || st.rewind_history.is_none() {
-        return 0;
-    }
-    if sample < 0 || sample as usize >= st.scrub_ids.len() {
-        return 0;
-    }
-    let id = st.scrub_ids[sample as usize];
-    let frame = snapshot_frame(st, id);
-    let snap = st.rewind_history.as_deref_mut().unwrap().rewind_to_id(id).unwrap_or_default();
-    if snap.is_empty() {
-        return 0;
-    }
-    if caught(|| apply_payload(st, snap, true)).and_then(|r| r).is_err() {
-        return 0;
-    }
+    let committed = caught(|| {
+        going_back!(st, None, |m, rw, scrub, clip| rw.and_then(|rw| scrub.commit(rw, &mut m, sample, clip)))
+    });
+    let Ok(Some(c)) = committed else { return 0 };
     // A whole earlier moment: a fault is behind it, and so is the clip ring's
     // record of the frames after it.
     st.core_fault = String::new();
-    if frame >= 0 {
-        cut_timeline(st, frame);
-    } else {
-        let keep = (core::mem::take(&mut st.seg_payload), st.seg_ok); // the session replay starts here regardless
-        clip_reset(st);
-        (st.seg_payload, st.seg_ok) = keep;
-        st.seg_frame = 0;
-        st.last_fault_frame = -1;
-    }
-    if let Some(p) = st.cores.printer() {
-        p.resync();
+    if matches!(st.state_kind, ekGB | ekGBA) {
+        seg_begin(st, c.payload);
+        if !c.clip_cut {
+            st.last_fault_frame = -1; // the ring started over: so did its count
+        }
     }
     present_live(st);
     1
@@ -2963,169 +2718,79 @@ pub fn dingbat_load_cheats(st: &mut State, text: &str) -> String {
 // A ring of state anchors (one per second) plus a per-frame input log; replay
 // from the anchor at or before the start rebuilds the frames the player saw.
 
-fn zlib_compress(data: &[u8]) -> Vec<u8> {
-    zippy::compress(data, zippy::BEST_SPEED, zippy::dfZlib).expect("zippy")
-}
-
 fn zlib_uncompress(data: &[u8]) -> Res<Vec<u8>> {
     miniz_oxide::inflate::decompress_to_vec_zlib(data).map_err(|e| Fault::new("ZippyError", &format!("{e:?}")))
 }
 
 fn clip_reset(st: &mut State) {
-    st.clip_anchors.truncate(0);
-    st.clip_anchor_bytes = 0;
-    st.clip_inputs.truncate(0);
-    st.clip_inputs_start = 0;
-    st.clip_frame_index = 0;
-    st.clip_cur_buttons = 0;
-    st.clip_live_stash = Vec::new();
-    st.clip_replaying = false;
+    st.clip.reset();
     // The frame count restarts with no fresh start under it (a link session's
     // cores): the session replay has nothing to replay from until one comes.
     st.seg_ok = false;
 }
 
-// The cap is the states' alone: the pictures are not to cut the window short.
-fn clip_anchor_size(a: &ClipAnchor) -> isize {
-    a.packed.len() as isize
-}
-
 fn clip_note_frame(st: &mut State) {
-    // Once per canonical frame before it steps: an anchor every second, the
-    // held buttons every frame, and eviction past the window or the budget.
-    if st.clip_replaying || matches!(st.state_kind, ekNone | ekNDS) {
-        return; // no clips on the DS
+    // Once per canonical frame before it steps.
+    if st.clip.replaying {
+        return;
     }
-    if st.clip_frame_index % CLIP_SNAP_INTERVAL == 0 {
-        let payload = current_payload(st);
-        if !payload.is_empty() {
-            let mut a =
-                ClipAnchor { frame: st.clip_frame_index, packed: zlib_compress(&payload), ..Default::default() };
-            let (w, h) = if st.state_kind == ekGB { (GB_W, GB_H) } else { (GBA_W, GBA_H) };
-            let fb = live_fb(st).unwrap();
-            a.thumb = zlib_compress(&bgr555_bytes(&fb[..(w * h) as usize]));
-            a.tw = w;
-            a.th = h;
-            st.clip_anchor_bytes += clip_anchor_size(&a);
-            st.clip_anchors.push(a);
-        }
-    }
-    st.clip_inputs.push(st.clip_cur_buttons);
-    let m = if st.ahead_frame { st.clip_cur_buttons | SEG_AHEAD } else { st.clip_cur_buttons };
-    seg_note(st, m);
-    st.clip_frame_index += 1;
-    let oldest = st.clip_frame_index - CLIP_MAX_FRAMES;
-    while st.clip_anchors.len() > 1 && st.clip_anchors[1].frame <= oldest {
-        st.clip_anchor_bytes -= clip_anchor_size(&st.clip_anchors[0]);
-        st.clip_anchors.remove(0);
-    }
-    while st.clip_anchors.len() > 1 && st.clip_anchor_bytes > st.clip_cap_bytes {
-        st.clip_anchor_bytes -= clip_anchor_size(&st.clip_anchors[0]);
-        st.clip_anchors.remove(0);
-    }
-    if !st.clip_anchors.is_empty() && st.clip_inputs_start < st.clip_anchors[0].frame {
-        let drop = st.clip_anchors[0].frame - st.clip_inputs_start;
-        if drop > 0 && drop <= st.clip_inputs.len() as isize {
-            st.clip_inputs.drain(..drop as usize);
-            st.clip_inputs_start += drop;
-        }
-    }
-}
-
-fn clip_apply_payload(st: &mut State, payload: Vec<u8>) -> bool {
-    match apply_payload(st, payload, true) {
-        Ok(()) => st.state_kind != ekNone,
-        Err(_) => false,
-    }
-}
-
-fn clip_set_buttons(st: &mut State, mask: u16) {
-    for i in 0..Input::COUNT {
-        let down = (mask & (1u16 << i)) != 0;
-        let inp = Input::from_ord(i as isize).unwrap();
-        match st.state_kind {
-            ekGBA => st.cores.gba_().handle_input(inp, down),
-            ekGB => st.cores.gb_().handle_input(inp, down),
-            ekNDS | ekNone => {}
-        }
-    }
+    let State { state_kind, cores, clip, .. } = &mut *st;
+    let Some(mut m) = solo(*state_kind, cores) else { return }; // no clips on the DS
+    clip.note_frame(&mut m);
+    let b = st.clip.buttons;
+    seg_note(st, if st.ahead_frame { b | SEG_AHEAD } else { b });
 }
 
 pub fn dingbat_set_clip_cap(st: &mut State, bytes: i32) {
     if bytes > 0 {
-        st.clip_cap_bytes = bytes as isize;
+        st.clip.cap_bytes = bytes as isize;
     }
 }
 
 /// How far back a clip may start, in frames.
 pub fn dingbat_clip_history_frames(st: &mut State) -> i32 {
-    if st.state_kind == ekNone || st.clip_anchors.is_empty() {
+    if st.state_kind == ekNone {
         return 0;
     }
-    (st.clip_frame_index - st.clip_anchors[0].frame) as i32
+    st.clip.history_frames() as i32
 }
 
 /// Up to max_samples anchor thumbnails spread across the window, newest
 /// first. Returns the count.
 pub fn dingbat_clip_scrub_generate(st: &mut State, max_samples: i32) -> i32 {
-    st.clip_strip_thumbs = Vec::new();
-    st.clip_strip_ago = Vec::new();
     if st.state_kind == ekNone {
+        st.clip.strip_thumbs = Vec::new();
+        st.clip.strip_ago = Vec::new();
         return 0;
     }
-    let mut usable: Vec<usize> = Vec::new();
-    for i in (0..st.clip_anchors.len()).rev() {
-        if !st.clip_anchors[i].thumb.is_empty() {
-            usable.push(i);
-        }
-    }
-    if usable.is_empty() {
-        return 0;
-    }
-    let n = isize::min(isize::max(1, max_samples as isize), usable.len() as isize);
-    for s in 0..n {
-        let i = usable[if n == 1 { 0 } else { (s * (usable.len() as isize - 1) / (n - 1)) as usize }];
-        let Ok(pixels) = zlib_uncompress(&st.clip_anchors[i].thumb) else { continue };
-        st.clip_strip_w = st.clip_anchors[i].tw;
-        st.clip_strip_h = st.clip_anchors[i].th;
-        st.clip_strip_thumbs.extend_from_slice(&pixels);
-        st.clip_strip_ago.push(st.clip_frame_index - st.clip_anchors[i].frame);
-    }
-    st.clip_strip_ago.len() as i32
+    st.clip.scrub_generate(max_samples)
 }
 
 pub fn dingbat_clip_scrub_thumb_w(st: &mut State) -> i32 {
-    st.clip_strip_w as i32
+    st.clip.strip_w as i32
 }
 
 pub fn dingbat_clip_scrub_thumb_h(st: &mut State) -> i32 {
-    st.clip_strip_h as i32
+    st.clip.strip_h as i32
 }
 
 pub fn dingbat_clip_scrub_thumbs(st: &mut State) -> *const u8 {
-    if !st.clip_strip_thumbs.is_empty() { st.clip_strip_thumbs.as_ptr() } else { core::ptr::null() }
+    if !st.clip.strip_thumbs.is_empty() { st.clip.strip_thumbs.as_ptr() } else { core::ptr::null() }
 }
 
 pub fn dingbat_clip_scrub_release(st: &mut State) {
-    st.clip_strip_thumbs = Vec::new();
+    st.clip.strip_thumbs = Vec::new();
 }
 
 pub fn dingbat_clip_scrub_frames_ago(st: &mut State, sample: i32) -> i32 {
-    if sample < 0 || sample as usize >= st.clip_strip_ago.len() {
-        return 0;
-    }
-    st.clip_strip_ago[sample as usize] as i32
+    st.clip.strip_frames_ago(sample)
 }
 
 /// For tests/ios_api_test: the harness drops samples, so 2x is read off the
 /// APU rather than counted.
 #[cfg(feature = "test_harness")]
 pub fn core_turbo(st: &mut State) -> bool {
-    match st.state_kind {
-        ekGBA => st.cores.gba_().apu.turbo,
-        ekGB => st.cores.gb_().apu.turbo,
-        ekNDS | ekNone => false,
-    }
+    solo(st.state_kind, &mut st.cores).is_some_and(|m| m.turbo())
 }
 
 /// Arm a replay of [start_ago, end_ago) frames before now: stash the live
@@ -3133,61 +2798,16 @@ pub fn core_turbo(st: &mut State) -> bool {
 /// to the start frame. Returns the frames the replay runs, 0 with no usable
 /// history.
 pub fn dingbat_clip_begin(st: &mut State, start_ago: i32, end_ago: i32) -> i32 {
-    if matches!(st.state_kind, ekNone | ekNDS) || st.clip_replaying || st.clip_anchors.is_empty() {
-        return 0;
-    }
-    let mut start_frame = st.clip_frame_index - isize::max(0, start_ago as isize);
-    let end_frame = st.clip_frame_index - isize::max(0, end_ago as isize);
-    if start_frame < st.clip_anchors[0].frame {
-        start_frame = st.clip_anchors[0].frame;
-    }
-    if start_frame < st.clip_inputs_start {
-        start_frame = st.clip_inputs_start;
-    }
-    if end_frame <= start_frame {
-        return 0;
-    }
-    let mut pick = 0usize;
-    for i in 0..st.clip_anchors.len() {
-        if st.clip_anchors[i].frame <= start_frame {
-            pick = i;
-        } else {
-            break;
-        }
-    }
-    let Ok(anchor_payload) = zlib_uncompress(&st.clip_anchors[pick].packed) else { return 0 };
-    st.clip_live_stash = current_payload(st);
-    if st.clip_live_stash.is_empty() {
-        return 0;
-    }
-    if !clip_apply_payload(st, anchor_payload) {
-        st.clip_live_stash = Vec::new();
-        return 0;
-    }
-    st.clip_cursor = st.clip_anchors[pick].frame;
-    st.clip_end = end_frame;
-    st.clip_replaying = true;
+    let State { state_kind, cores, clip, .. } = &mut *st;
+    let Some(mut m) = solo(*state_kind, cores) else { return 0 }; // no clips on the DS
+    let Some(start) = clip.begin(&mut m, start_ago, end_ago) else { return 0 };
     apply_audio(st);
-    if let Some(p) = st.cores.printer() {
-        p.muted = true;
-    }
     // Silent pre-roll to exactly the chosen frame: its sound is dropped.
     let mode = audio::dingbat_audio_get_mode();
     audio::dingbat_audio_set_mode(2);
     let broke = caught(|| {
-        while st.clip_cursor < start_frame {
-            let idx = st.clip_cursor - st.clip_inputs_start;
-            if idx >= 0 && idx < st.clip_inputs.len() as isize {
-                let m = st.clip_inputs[idx as usize];
-                clip_set_buttons(st, m);
-            }
-            match st.state_kind {
-                ekGBA => st.cores.gba_().step_frame(),
-                ekGB => st.cores.gb_().step_frame(),
-                ekNDS | ekNone => break,
-            }
-            st.clip_cursor += 1;
-        }
+        let State { state_kind, cores, clip, .. } = &mut *st;
+        clip.preroll(&mut solo(*state_kind, cores).unwrap(), start);
     })
     .is_err();
     audio::dingbat_audio_set_mode(mode);
@@ -3197,15 +2817,27 @@ pub fn dingbat_clip_begin(st: &mut State, start_ago: i32, end_ago: i32) -> i32 {
         dingbat_clip_abort(st);
         return 0;
     }
-    (st.clip_end - st.clip_cursor) as i32
+    st.clip.remaining()
 }
 
 /// One replay frame with its logged input; its picture is then at
 /// dingbat_framebuffer. Frames remaining, or -1 once done (the live state
 /// is already back), as it is when the replay hits a core bug.
 pub fn dingbat_clip_tick(st: &mut State) -> i32 {
-    match caught(|| clip_tick_impl(st)) {
-        Ok(r) => r,
+    if !st.clip.replaying {
+        return -1;
+    }
+    let ticked = caught(|| {
+        let State { state_kind, cores, clip, .. } = &mut *st;
+        solo(*state_kind, cores).map_or(-1, |mut m| clip.tick(&mut m))
+    });
+    match ticked {
+        Ok(r) if r >= 0 => r,
+        Ok(_) => {
+            apply_audio(st);
+            present_live(st);
+            -1
+        }
         Err(_) => {
             dingbat_clip_abort(st);
             -1
@@ -3213,93 +2845,23 @@ pub fn dingbat_clip_tick(st: &mut State) -> i32 {
     }
 }
 
-fn clip_tick_impl(st: &mut State) -> i32 {
-    if !st.clip_replaying {
-        return -1;
-    }
-    if st.clip_cursor >= st.clip_end {
-        let stash = core::mem::take(&mut st.clip_live_stash);
-        let _ = clip_apply_payload(st, stash);
-        st.clip_live_stash = Vec::new();
-        st.clip_replaying = false;
-        apply_audio(st);
-        if let Some(p) = st.cores.printer() {
-            p.muted = false;
-        }
-        let m = st.clip_cur_buttons;
-        clip_set_buttons(st, m);
-        present_live(st);
-        return -1;
-    }
-    let idx = st.clip_cursor - st.clip_inputs_start;
-    if idx >= 0 && idx < st.clip_inputs.len() as isize {
-        let m = st.clip_inputs[idx as usize];
-        clip_set_buttons(st, m);
-    }
-    match st.state_kind {
-        ekGBA => st.cores.gba_().step_frame(),
-        ekGB => st.cores.gb_().step_frame(),
-        ekNDS | ekNone => return -1,
-    }
-    st.clip_cursor += 1;
-    (st.clip_end - st.clip_cursor) as i32
-}
-
 /// Bail out of a replay: the live state comes back.
 pub fn dingbat_clip_abort(st: &mut State) {
-    if !st.clip_replaying {
+    if !st.clip.replaying {
         return;
     }
-    let stash = core::mem::take(&mut st.clip_live_stash);
-    let _ = clip_apply_payload(st, stash);
-    st.clip_live_stash = Vec::new();
-    st.clip_replaying = false;
-    apply_audio(st);
-    if let Some(p) = st.cores.printer() {
-        p.muted = false;
+    let State { state_kind, cores, clip, .. } = &mut *st;
+    if let Some(mut m) = solo(*state_kind, cores) {
+        clip.finish(&mut m);
     }
-    let m = st.clip_cur_buttons;
-    clip_set_buttons(st, m);
+    st.clip.replaying = false;
+    apply_audio(st);
     present_live(st);
 }
 
 // --- Core faults: what the shell shows and the ways out ---
 // Going back and the bug report both work from the clip ring. GB and GBA
 // only; the DS keeps no clip ring.
-
-fn snapshot_frame(st: &State, id: isize) -> isize {
-    // The clip_frame_index rewind snapshot `id` starts, -1 when not recorded.
-    for i in (0..st.rewind_frames.len()).rev() {
-        if st.rewind_frames[i].0 == id {
-            return st.rewind_frames[i].1;
-        }
-        if st.rewind_frames[i].0 < id {
-            break;
-        }
-    }
-    -1
-}
-
-fn cut_timeline(st: &mut State, frame: isize) {
-    // The live core now starts `frame` of the clip ring's count: what the ring
-    // holds from there on did not happen.
-    while !st.clip_anchors.is_empty() && st.clip_anchors[st.clip_anchors.len() - 1].frame >= frame {
-        st.clip_anchor_bytes -= clip_anchor_size(&st.clip_anchors[st.clip_anchors.len() - 1]);
-        st.clip_anchors.truncate(st.clip_anchors.len() - 1);
-    }
-    let keep = (frame - st.clip_inputs_start).clamp(0, st.clip_inputs.len() as isize);
-    st.clip_inputs.truncate(keep as usize);
-    if st.clip_inputs.is_empty() {
-        st.clip_inputs_start = frame;
-    }
-    st.clip_frame_index = frame;
-    while !st.rewind_frames.is_empty() && st.rewind_frames[st.rewind_frames.len() - 1].1 > frame {
-        st.rewind_frames.truncate(st.rewind_frames.len() - 1);
-    }
-    // Only ever right after a state went onto the core, so the session replay
-    // has just begun there.
-    st.seg_frame = frame;
-}
 
 /// 1 while the core is faulted: ask after running frames.
 pub fn dingbat_fault(st: &mut State) -> i32 {
@@ -3330,24 +2892,24 @@ pub fn dingbat_fault_same(st: &mut State) -> i32 {
 /// Seconds the clip ring can go back from the fault (or from now), 0 when
 /// it cannot.
 pub fn dingbat_fault_history(st: &mut State) -> i32 {
-    if !matches!(st.state_kind, ekGB | ekGBA) || core_shared(st) || st.clip_replaying || st.clip_anchors.is_empty() {
+    if !matches!(st.state_kind, ekGB | ekGBA) || core_shared(st) || st.clip.replaying || st.clip.anchors.is_empty() {
         return 0;
     }
-    let base = if faulted(st) { st.core_fault_frame } else { st.clip_frame_index };
-    (isize::max(0, base - st.clip_anchors[0].frame) / 60) as i32
+    let base = if faulted(st) { st.core_fault_frame } else { st.clip.frame_index };
+    (isize::max(0, base - st.clip.anchors[0].frame) / 60) as i32
 }
 
 fn fault_anchor(st: &State, seconds: isize) -> isize {
     // Index of the newest anchor at least `seconds` before the fault (or now),
     // else the oldest; -1 with none.
-    if st.clip_anchors.is_empty() {
+    if st.clip.anchors.is_empty() {
         return -1;
     }
-    let base = if faulted(st) { st.core_fault_frame } else { st.clip_frame_index };
+    let base = if faulted(st) { st.core_fault_frame } else { st.clip.frame_index };
     let target = base - seconds * 60;
     let mut result = 0isize;
-    for i in 0..st.clip_anchors.len() {
-        if st.clip_anchors[i].frame <= target {
+    for i in 0..st.clip.anchors.len() {
+        if st.clip.anchors[i].frame <= target {
             result = i as isize;
         } else {
             break;
@@ -3364,30 +2926,32 @@ pub fn dingbat_fault_go_back(st: &mut State, seconds: i32) -> i32 {
         return -1;
     }
     let pick = fault_anchor(st, seconds as isize);
-    let a = st.clip_anchors[pick as usize].clone();
-    let base = if faulted(st) { st.core_fault_frame } else { st.clip_frame_index };
-    let applied = zlib_uncompress(&a.packed).and_then(|p| caught(|| apply_payload(st, p, true)).and_then(|r| r));
+    let a = st.clip.anchors[pick as usize].clone();
+    let base = if faulted(st) { st.core_fault_frame } else { st.clip.frame_index };
+    let applied = zlib_uncompress(&a.packed).and_then(|p| caught(|| apply_payload(st, p)).and_then(|r| r));
     if applied.is_err() {
         return -1;
     }
-    cut_timeline(st, a.frame);
-    if st.rewind_history.is_some() {
+    st.clip.cut(a.frame);
+    st.seg_frame = a.frame; // the session replay has just begun there
+    if let Some(rw) = st.rewind_history.as_deref_mut() {
         // The ring's newest snapshot at or before the anchor becomes its newest.
-        let rw = st.rewind_history.as_deref_mut().unwrap();
-        if !st.rewind_frames.is_empty() && rw.index_of_id(st.rewind_frames[st.rewind_frames.len() - 1].0) >= 0 {
-            let _ = rw.rewind_to_id(st.rewind_frames[st.rewind_frames.len() - 1].0);
-        } else {
-            rw.clear();
-            st.rewind_frames.truncate(0);
+        match st.clip.latest_snapshot() {
+            Some(id) if rw.index_of_id(id) >= 0 => {
+                let _ = rw.rewind_to_id(id);
+            }
+            _ => {
+                rw.clear();
+                st.clip.forget_snapshots();
+            }
         }
     }
     st.core_fault = String::new();
-    if let Some(p) = st.cores.printer() {
-        p.resync();
-    }
     st.lcd_resp.reset();
-    let m = st.clip_cur_buttons;
-    clip_set_buttons(st, m);
+    let b = st.clip.buttons;
+    if let Some(mut m) = solo(st.state_kind, &mut st.cores) {
+        m.set_buttons(b);
+    }
     present_live(st);
     ((base - a.frame + 30) / 60) as i32
 }
@@ -3454,10 +3018,10 @@ pub fn dingbat_fault_report_size(st: &mut State, seconds: i32) -> i32 {
     st.fault_report_from = -1;
     st.fault_power_on = false;
     st.fault_checks = String::new();
-    if !matches!(st.state_kind, ekGB | ekGBA) || st.clip_replaying {
+    if !matches!(st.state_kind, ekGB | ekGBA) || st.clip.replaying {
         return -1;
     }
-    let last = if faulted(st) { st.core_fault_frame } else { st.clip_frame_index - 1 };
+    let last = if faulted(st) { st.core_fault_frame } else { st.clip.frame_index - 1 };
     let start: Vec<u8>;
     if st.seg_ok && st.seg_frame <= last + 1 {
         start = st.seg_payload.clone();
@@ -3478,14 +3042,12 @@ pub fn dingbat_fault_report_size(st: &mut State, seconds: i32) -> i32 {
         if pick < 0 {
             return -1;
         }
-        let a = st.clip_anchors[pick as usize].clone();
+        let a = st.clip.anchors[pick as usize].clone();
         let Ok(s) = zlib_uncompress(&a.packed) else { return -1 };
         start = s;
         st.fault_report_from = a.frame;
         for f in a.frame..=last {
-            let idx = f - st.clip_inputs_start;
-            if idx >= 0 && idx < st.clip_inputs.len() as isize {
-                let m = st.clip_inputs[idx as usize];
+            if let Some(m) = st.clip.input_at(f) {
                 fault_run(st, m, 1);
             }
         }
@@ -3512,8 +3074,8 @@ pub fn dingbat_fault_report_size(st: &mut State, seconds: i32) -> i32 {
         }
     }
     // The whole state's fingerprint at each clip anchor after the start.
-    for k in 0..st.clip_anchors.len() {
-        let an = &st.clip_anchors[k];
+    for k in 0..st.clip.anchors.len() {
+        let an = &st.clip.anchors[k];
         if an.frame <= st.fault_report_from || an.frame > last {
             continue;
         }
