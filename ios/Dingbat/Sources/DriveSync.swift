@@ -1399,7 +1399,9 @@ final class DriveSync: ObservableObject {
     @MainActor
     private func handoff(remote: Listing, lib: DriveLibrary, live: () throws -> Void, queuedMissing: inout Bool) async throws {
         let s = GameSession.shared
-        guard let held = s.game?.fileName, lib.recents.contains(where: { $0.string("name") == held }) else { return }
+        // Not a game held by a name clash: Drive's files of its name are another game's.
+        guard let held = s.game?.fileName, !romClashHeld.contains(held),
+              lib.recents.contains(where: { $0.string("name") == held }) else { return }
         var news: [(key: String, f: DriveFile, bytes: Data)] = []
         for key in handoffKeys(held) {
             guard let f = remote.map[key], state.rmt[key] != f.modifiedTime else { continue }
@@ -1449,7 +1451,9 @@ final class DriveSync: ObservableObject {
 
     @MainActor
     private func switchToHandoff(_ game: String) async {
-        guard GameSession.shared.game?.fileName == game, let stash = handoffStash, stash.game == game else { return }
+        // Held by a name clash since it was offered.
+        guard GameSession.shared.game?.fileName == game, let stash = handoffStash, stash.game == game,
+              !romClashHeld.contains(game) else { return }
         handoffStash = nil
         handoffOffered = ""
         state.queueUp.removeAll { handoffKeys(game).contains($0) }
