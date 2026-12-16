@@ -7,7 +7,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { loadApp, settle } from "./helpers.mjs";
+import { loadApp, observers, settle, withAudio as audioOn } from "./helpers.mjs";
 
 // A game on screen: what loadRom leaves behind, without booting a core.
 const inGame = async (extra = "") => {
@@ -343,3 +343,149 @@ test("a file dropped while a clip records is refused (bug_drop_during_clip_expor
     assert.deepEqual(app.confirms, [], "no import (or its prompts) starts over the panel");
     assert.deepEqual(app.toasts, ["Finish or cancel the clip first"]);
   });
+
+// --- Holds put on the game for the player ------------------------------------
+// A lost controller's pause (`lostPadPaused`, undone by the game menu's
+// MutationObserver) and an audio interruption's (`audioHold`, undone by the
+// AudioContext's "running" statechange) play on only with nothing else
+// holding the game; under a surface that does, closing it gives the game
+// back as for one running when it opened, and on the home screen Resume does.
+
+const held = (extra = "") => {
+  observers.length = 0;
+  return inGame("menuDropdown.hidden = true; paused = false;" + extra);
+};
+// The microtask after a task that changed menuDropdown's `hidden`: every
+// observer of the menu runs, in the order they were made.
+const menuMutated = (app) => {
+  const menu = app.runIn("menuDropdown");
+  for (const o of observers) if (o.target === menu) o.cb([{ target: menu }]);
+};
+const home = (app) => !app.runIn('document.body.classList.contains("running")');
+
+test("the controller lost, then Main Menu: the game stays paused behind the home screen " +
+     "(bug_lost_pad_home_runs_game)", async () => {
+  const app = await held();
+  app.runIn("stopForLostPad()");
+  assert.equal(paused(app), true, "a lost controller stops the game");
+  assert.equal(app.runIn("lostPadPaused"), true);
+  menuMutated(app); // the menu it opened: nothing to give back yet
+  app.runIn("document.getElementById('main-menu').click()");
+  await settle();
+  menuMutated(app); // showMainMenu hid the menu
+  assert.equal(home(app), true, "the home screen is up");
+  assert.equal(paused(app), true, "the game must not run behind the home screen");
+  app.runIn("resumeGame()");
+  assert.equal(paused(app), false, "Resume gives it back");
+  assert.equal(icon(app), "Pause");
+});
+
+test("the controller lost, then the menu closed over the game: it plays on", async () => {
+  const app = await held();
+  app.runIn("stopForLostPad()");
+  menuMutated(app);
+  app.runIn("menuDropdown.hidden = true");
+  menuMutated(app);
+  assert.equal(paused(app), false);
+  assert.equal(icon(app), "Pause");
+});
+
+const withAudio = async () => {
+  const app = await held();
+  await audioOn(app);
+  app.runIn(`currentRomName = "rom.gba"; document.body.classList.add("running"); paused = false; 0`);
+  return app;
+};
+const audio = (app, st) => app.runIn(`__ctxs[0].set("${st}")`);
+
+test("audio interrupted and back with the game in view: it plays on", async () => {
+  const app = await withAudio();
+  audio(app, "interrupted");
+  assert.equal(paused(app), true, "an interruption stops the game");
+  assert.equal(icon(app), "Resume");
+  audio(app, "running");
+  assert.equal(paused(app), false);
+  assert.equal(icon(app), "Pause");
+});
+
+test("audio interrupted, paused and resumed by the player, then back: the player's choice stands",
+  async () => {
+    const app = await withAudio();
+    audio(app, "interrupted");
+    await app.document.getElementById("pause").dispatch("click");
+    await app.document.getElementById("pause").dispatch("click");
+    assert.equal(paused(app), true, "paused again by the player");
+    audio(app, "running");
+    assert.equal(paused(app), true);
+    assert.equal(icon(app), "Resume");
+  });
+
+test("audio interrupted, then Main Menu, then the audio back: the game stays paused " +
+     "(bug_audio_hold_home_runs_game)", async () => {
+  const app = await withAudio();
+  audio(app, "interrupted");
+  app.runIn("showMainMenu()");
+  assert.equal(home(app), true);
+  audio(app, "running");
+  assert.equal(paused(app), true, "the game must not run behind the home screen");
+  app.runIn("resumeGame()");
+  assert.equal(paused(app), false, "Resume gives it back");
+  assert.equal(icon(app), "Pause");
+});
+
+test("audio interrupted, Report a Bug, the audio back: frozen under the report, running once " +
+     "it closes (bug_audio_hold_under_report, bug_audio_hold_report_sticks_paused)", async () => {
+  const app = await withAudio();
+  audio(app, "interrupted");
+  app.runIn("openReportModal()");
+  audio(app, "running");
+  assert.equal(paused(app), true, "the game must not run behind the report");
+  app.runIn("closeReportModal()");
+  assert.equal(paused(app), false, "closing it gives the game back");
+  assert.equal(icon(app), "Pause");
+});
+
+test("audio interrupted, the clip picker, the audio back: frozen under it, running once it closes",
+  async () => {
+    const app = await withAudio();
+    app.runIn(CLIP_STUBS);
+    audio(app, "interrupted");
+    app.runIn("openClipScrubber()");
+    await settle();
+    audio(app, "running");
+    assert.equal(paused(app), true, "the game must not run behind the picker");
+    app.runIn("closeClipScrubber()");
+    assert.equal(paused(app), false);
+    assert.equal(icon(app), "Pause");
+  });
+
+test("audio interrupted during a clip export: the export runs on and leaves the game paused, " +
+     "as the icon says (bug_audio_interrupt_export_label)", async () => {
+  const app = await withAudio();
+  app.runIn(CLIP_STUBS);
+  app.runIn("openClipScrubber()");
+  await settle();
+  await app.document.getElementById("clip-save").dispatch("click");
+  assert.equal(app.runIn("clipReplayActive"), true, "the export armed");
+  audio(app, "interrupted");
+  assert.equal(paused(app), false, "the replay runs on");
+  app.runIn("finishRetroClip(true)");
+  assert.equal(paused(app), true, "the export ends on the interruption's pause");
+  assert.equal(icon(app), "Resume");
+  audio(app, "running");
+  assert.equal(paused(app), false, "and the audio back plays on");
+  assert.equal(icon(app), "Pause");
+});
+
+test("audio interrupted and back during a clip export: the game runs when it ends", async () => {
+  const app = await withAudio();
+  app.runIn(CLIP_STUBS);
+  app.runIn("openClipScrubber()");
+  await settle();
+  await app.document.getElementById("clip-save").dispatch("click");
+  audio(app, "interrupted");
+  audio(app, "running");
+  app.runIn("finishRetroClip(true)");
+  assert.equal(paused(app), false);
+  assert.equal(icon(app), "Pause");
+});

@@ -288,6 +288,9 @@ const makeFakeFS = () => {
 // --- App loader -------------------------------------------------------------
 
 const PIN_TIMER_MS = 100;
+// Every MutationObserver the app made and what it observes, so a test can
+// deliver the mutation the DOM would (a test clears it before loadApp).
+export const observers = [];
 
 export const loadApp = async ({ localStorageSeed = {}, confirmResult = true,
                                 touch = false, mediaDevices = true,
@@ -534,8 +537,12 @@ export const loadApp = async ({ localStorageSeed = {}, confirmResult = true,
       static revokeObjectURL() {}
     },
     ResizeObserver: class { observe() {} unobserve() {} disconnect() {} },
-    // Observed at module scope; inert here.
-    MutationObserver: class { observe() {} disconnect() {} takeRecords() { return []; } },
+    // Observed at module scope; kept, with what each observes (observers).
+    MutationObserver: class {
+      constructor(cb) { this.cb = cb; }
+      observe(target) { observers.push({ target, cb: this.cb }); }
+      disconnect() {} takeRecords() { return []; }
+    },
     FileReader: FakeFileReader,
     requestAnimationFrame: () => 0,
     cancelAnimationFrame() {},
@@ -829,6 +836,34 @@ export const gameTiles = (app) =>
 export const u8 = (...vals) => new Uint8Array(vals);
 
 export const settle = () => new Promise((r) => setTimeout(r, 0));
+
+// The page's AudioContext made, as iOS Safari's: `__ctxs[0].set(state)` fires
+// the "statechange" listener initAudio adds (inside Module.onRuntimeInitialized,
+// on the first gesture). The game state is the caller's to set again after.
+export const withAudio = async (app) => {
+  app.runIn(`
+    globalThis.__ctxs = [];
+    globalThis.AudioContext = class {
+      constructor() { this.state = "running"; this.l = []; this.currentTime = 0;
+                      this.destination = {}; this.sampleRate = 48000; __ctxs.push(this); }
+      addEventListener(t, f) { if (t === "statechange") this.l.push(f); }
+      removeEventListener() {}
+      createGain() { return { gain: { value: 1 }, connect() {}, disconnect() {} }; }
+      createBiquadFilter() { return { frequency: { value: 0 }, Q: { value: 0 }, connect() {}, disconnect() {} }; }
+      createBuffer() { return {}; }
+      createBufferSource() { return { connect() {}, start() {}, playbackRate: { value: 1 } }; }
+      createMediaStreamDestination() { return { stream: { getAudioTracks: () => [] } }; }
+      resume() { return Promise.resolve(); }
+      suspend() { return Promise.resolve(); }
+      set(st) { this.state = st; for (const f of this.l) f(); }
+    };
+    globalThis.Audio = class { constructor() { this.paused = true; } play() { return Promise.resolve(); } };
+    storageReadyResolve();
+    0`);
+  await app.runIn("Module.onRuntimeInitialized()").catch(() => {});
+  await app.dispatchDoc("click", { target: app.document.body }); // resumeAudio -> initAudio
+  assert.ok(app.runIn("__ctxs.length") >= 1, "the page made its AudioContext");
+};
 
 // Deep equality tolerant of vm-realm prototypes (assert.deepStrictEqual
 // rejects the context's Object.prototype).

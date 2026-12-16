@@ -9,7 +9,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
-import { loadApp } from "./helpers.mjs";
+import { loadApp, withAudio } from "./helpers.mjs";
 
 const NET_SOURCE =
   readFileSync(new URL("../sdputil.js", import.meta.url), "utf8") + "\n" +
@@ -83,6 +83,26 @@ test("a setup error keeps the game frozen behind the still-open Link modal " +
   assert.equal(paused(app), false);
   assert.equal(icon(app), "Pause");
 });
+
+// An audio interruption's pause on the game the modal then opens over: the
+// modal does not freeze a paused game, so the end of the interruption must
+// not run it behind the modal; dismissing the modal gives it back
+// (bug_audio_hold_under_link_modal).
+test("audio interrupted, the Link modal opened, the audio back: frozen until it is dismissed",
+  async () => {
+    const { app } = await setup();
+    await withAudio(app);
+    app.runIn(`currentRomName = "rom.gba"; document.body.classList.add("running"); paused = false; 0`);
+    app.runIn(`__ctxs[0].set("interrupted")`);
+    await app.runIn("openNetConnect(true)");
+    assert.equal(paused(app), true);
+    app.runIn(`__ctxs[0].set("running")`);
+    assert.equal(paused(app), true, "the game must not run behind the modal");
+    app.runIn("netDismissModal()");
+    await flush();
+    assert.equal(paused(app), false, "dismissing it gives the game back");
+    assert.equal(icon(app), "Pause");
+  });
 
 // A started rollback session (no wasm side: rb never inited, so netShutdown
 // skips rbTeardown), with the game on screen.

@@ -15387,6 +15387,26 @@ window.applyRemotePause = (on) => {
   if (paused !== on) togglePause(true);
 };
 
+// The end of a pause put on the game for the player (audioHold): it plays
+// on only with nothing else holding it. Under a surface that does, it is
+// that surface's to give back when it closes, as it would a game that was
+// running when it opened; on the home screen, Resume's.
+const giveBackHold = () => {
+  if (clipReplayActive) clipExportWasPaused = false;
+  else if (!document.body.classList.contains("running")) return;
+  else if (reportModal.classList.contains("open")) reportWasPaused = false;
+  else if (rewindModal.classList.contains("open")) rwWasPaused = false;
+  else if (clipModal.classList.contains("open")) clipWasPaused = false;
+  else if (typeof netModalOpen === "function" && netModalOpen()) {
+    netFrozeGame = true; // netplay.js: its close thaws the game
+    return;
+  } else {
+    if (playerPaused()) togglePause();
+    return;
+  }
+  showPauseChoice(false);
+};
+
 // iOS suppresses the synthesized click for a second finger while the first
 // is held on the touch controls, so Pause runs from pointerup; the click
 // listener (programmatic callers, keyboards) sits behind a short lockout.
@@ -18541,8 +18561,11 @@ new MutationObserver(() => {
   if (!menuDropdown.hidden || !lostPadPaused) return;
   lostPadPaused = false;
   if (padMenuBar) { padMenuBar = false; document.body.classList.remove("topbar-open"); }
-  // A dialog opened from the menu keeps the pause until the player's call.
-  if (playerPaused() && !anyModalOpen()) togglePause();
+  // A dialog opened from the menu keeps the pause until the player's call;
+  // the home screen (Main Menu), until Resume.
+  if (playerPaused() && !anyModalOpen() && document.body.classList.contains("running")) {
+    togglePause();
+  }
 }).observe(menuDropdown, { attributes: true, attributeFilter: ["hidden"] });
 
 const padMenuNav = (dir) => {
@@ -21413,14 +21436,21 @@ var Module = {
       audioCtx.addEventListener("statechange", () => {
         const st = audioCtx.state;
         if (st === "interrupted") {
-          if (!rollbackMode && document.body.classList.contains("running") &&
-              currentRomName && !playerPaused()) {
+          if (rollbackMode || !document.body.classList.contains("running") || !currentRomName) return;
+          if (clipReplayActive) {
+            // The export runs on, and leaves the game paused when it ends.
+            if (!clipExportWasPaused) {
+              clipExportWasPaused = true;
+              showPauseChoice(true);
+              audioHold = true;
+            }
+          } else if (!playerPaused()) {
             togglePause();
             audioHold = true;
           }
         } else if (st === "running" && audioHold) {
           audioHold = false;
-          if (playerPaused()) togglePause();
+          giveBackHold();
         }
       });
     };
