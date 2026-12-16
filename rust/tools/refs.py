@@ -52,6 +52,19 @@ def walk(top, skip=()):
     return out
 
 
+def stale():
+    """A core source newer than the binary (a desk's own build only: CI's
+    checkout writes every file after the binary's cache was made)."""
+    if os.environ.get('CI') or os.environ.get('DINGBAT_RS'):
+        return None
+    built = os.path.getmtime(RS)
+    for d, _, files in os.walk(os.path.join(ROOT, 'rust', 'crates', 'dingbat-core', 'src')):
+        for f in files:
+            if os.path.getmtime(os.path.join(d, f)) > built:
+                return os.path.relpath(os.path.join(d, f), ROOT)
+    return None
+
+
 def rom_sets(sets):
     """[(set, root, relative path)]"""
     out = []
@@ -148,6 +161,10 @@ def main():
     args = ap.parse_args()
     if not os.access(RS, os.X_OK):
         print(f'not built: {RS} (cargo build --release -p dingbat-cli)')
+        return 2
+    newer = stale()
+    if newer:
+        print(f'{RS} is older than {newer}: run rust/tools/ci.sh cli first')
         return 2
     roms = rom_sets(set(args.sets.split(',')))
     print(f'{len(roms)} ROMs, {FRAMES} frames, every {EVERY}, {args.jobs} at once', flush=True)
