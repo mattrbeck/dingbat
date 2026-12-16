@@ -366,20 +366,6 @@ fn main() {
         do_assert!(relative == absolute, "{} vs {}", relative, absolute);
     }
 
-    // zip_adopts_earlier_folder
-    {
-        // The folder an earlier build made (keyed by `hash` of the path as given)
-        // holds the zip's save; the new key takes it over rather than orphan it.
-        let zip = join_path(&join_path(&dir, "zips"), "z.zip");
-        let cache = join_path(&dir, "cache2");
-        let old = join_path(&cache, &format!("z-{:08x}", hash(&zip) as u32));
-        std::fs::create_dir_all(&old).unwrap();
-        write_file(&join_path(&old, "Z.sav"), b"progress");
-        let rom = extract_zip_rom(&cache, &zip, &ROM_EXTS);
-        do_assert!(rom.len() > 0 && read_file(&join_path(&parent_dir(&rom), "Z.sav")) == b"progress");
-        do_assert!(!dir_exists(&old));
-    }
-
     // zip_larger_than_it_says
     {
         // A zip gives each entry's unpacked size, and deflate can make a megabyte

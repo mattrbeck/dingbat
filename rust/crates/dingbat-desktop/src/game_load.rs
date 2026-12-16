@@ -166,11 +166,6 @@ pub fn zip_cache_dir(cache_root: &str, zip_path: &str) -> String {
     join_path(cache_root, &format!("{}-{:08x}", split_file(&canon).1, crc32(canon.as_bytes())))
 }
 
-/// Where earlier builds put it: keyed by `hash` (farmhash) of the path as given.
-fn legacy_zip_cache_dir(cache_root: &str, zip_path: &str) -> String {
-    join_path(cache_root, &format!("{}-{:08x}", split_file(zip_path).1, hash(zip_path) as u32))
-}
-
 /// The most a zip's ROM may unpack to: the largest DS cartridge. Deflate
 /// can turn a megabyte into a gigabyte, and the size a zip gives for an
 /// entry is the zip's word for it.
@@ -317,19 +312,6 @@ pub fn extract_zip_rom(cache_root: &str, zip_path: &str, exts: &[&str]) -> Strin
             return Ok(String::new());
         }
         let dest_dir = zip_cache_dir(cache_root, zip_path);
-        if !dir_exists(&dest_dir) {
-            // Earlier builds keyed the folder by `hash` of the path as given;
-            // adopt one, since it holds this zip's save.
-            for spelling in [absolute_path(zip_path), canonical_path(zip_path), zip_path.to_string()] {
-                let old = legacy_zip_cache_dir(cache_root, &spelling);
-                if dir_exists(&old) {
-                    match std::fs::rename(&old, &dest_dir) {
-                        Ok(()) => break,
-                        Err(_) => {}
-                    }
-                }
-            }
-        }
         std::fs::create_dir_all(&dest_dir).map_err(|e| e.to_string())?;
         let dest = join_path(&dest_dir, &extract_filename(&entry));
         std::fs::write(&dest, &rom).map_err(|e| e.to_string())?;
@@ -344,8 +326,7 @@ pub fn extract_zip_rom(cache_root: &str, zip_path: &str, exts: &[&str]) -> Strin
     }
 }
 
-/// The front end's path functions (POSIX separators; `\` too on Windows),
-/// and `hash`, the string hash that keyed earlier builds' zip cache folders.
+/// The front end's path functions (POSIX separators; `\` too on Windows).
 pub mod paths {
     #[inline]
     fn is_sep(c: u8) -> bool {
@@ -592,144 +573,5 @@ pub mod paths {
     /// The file's size in bytes.
     pub fn get_file_size(path: &str) -> std::io::Result<i64> {
         std::fs::File::open(path)?.metadata().map(|m| m.len() as i64)
-    }
-
-    // ---- hash(string): farmhash ----
-
-    const K0: u64 = 0xc3a5c85c97cb3127u64;
-    const K1: u64 = 0xb492b66fbe98f273u64;
-    const K2: u64 = 0x9ae16a3b2f90404fu64;
-
-    fn load4(s: &[u8], o: usize) -> u32 {
-        u32::from_le_bytes([s[o], s[o + 1], s[o + 2], s[o + 3]])
-    }
-    fn load8(s: &[u8], o: usize) -> u64 {
-        u64::from_le_bytes([s[o], s[o + 1], s[o + 2], s[o + 3], s[o + 4], s[o + 5], s[o + 6], s[o + 7]])
-    }
-    fn shift_mix(v: u64) -> u64 {
-        v ^ (v >> 47)
-    }
-    fn rot_r(v: u64, bits: u32) -> u64 {
-        (v >> bits) | (v << (64 - bits))
-    }
-    fn len16(u: u64, v: u64, mul: u64) -> u64 {
-        let mut a = (u ^ v) * mul;
-        a = a ^ (a >> 47);
-        let mut b = (v ^ a) * mul;
-        b = b ^ (b >> 47);
-        b * mul
-    }
-    fn len0_16(s: &[u8]) -> u64 {
-        let n = s.len();
-        if n >= 8 {
-            let mul = K2 + 2 * n as u64;
-            let a = load8(s, 0) + K2;
-            let b = load8(s, n - 8);
-            let c = rot_r(b, 37) * mul + a;
-            let d = (rot_r(a, 25) + b) * mul;
-            len16(c, d, mul)
-        } else if n >= 4 {
-            let mul = K2 + 2 * n as u64;
-            let a = load4(s, 0) as u64;
-            len16(n as u64 + (a << 3), load4(s, n - 4) as u64, mul)
-        } else if n > 0 {
-            let a = s[0] as u32;
-            let b = s[n >> 1] as u32;
-            let c = s[n - 1] as u32;
-            let y = a + (b << 8);
-            let z = n as u64 + (c << 2) as u64;
-            shift_mix((y as u64) * K2 ^ z * K0) * K2
-        } else {
-            K2
-        }
-    }
-    fn len17_32(s: &[u8]) -> u64 {
-        let n = s.len();
-        let mul = K2 + 2 * n as u64;
-        let a = load8(s, 0) * K1;
-        let b = load8(s, 8);
-        let c = load8(s, n - 8) * mul;
-        let d = load8(s, n - 16) * K2;
-        len16(rot_r(a + b, 43) + rot_r(c, 30) + d, a + rot_r(b + K2, 18) + c, mul)
-    }
-    fn len33_64(s: &[u8]) -> u64 {
-        let n = s.len();
-        let mul = K2 + 2 * n as u64;
-        let a = load8(s, 0) * K2;
-        let b = load8(s, 8);
-        let c = load8(s, n - 8) * mul;
-        let d = load8(s, n - 16) * K2;
-        let y = rot_r(a + b, 43) + rot_r(c, 30) + d;
-        let z = len16(y, a + rot_r(b + K2, 18) + c, mul);
-        let e = load8(s, 16) * mul;
-        let f = load8(s, 24);
-        let g = (y + load8(s, n - 32)) * mul;
-        let h = (z + load8(s, n - 24)) * mul;
-        len16(rot_r(e + f, 43) + rot_r(g, 30) + h, e + rot_r(f + a, 18) + g, mul)
-    }
-    fn weak_len32_with_seeds2(w: u64, x: u64, y: u64, z: u64, a: u64, b: u64) -> (u64, u64) {
-        let mut a = a + w;
-        let mut b = rot_r(b + a + z, 21);
-        let c = a;
-        a += x;
-        a += y;
-        b += rot_r(a, 44);
-        (a + z, b + c)
-    }
-    fn weak_len32_with_seeds(s: &[u8], o: usize, a: u64, b: u64) -> (u64, u64) {
-        weak_len32_with_seeds2(load8(s, o), load8(s, o + 8), load8(s, o + 16), load8(s, o + 24), a, b)
-    }
-    fn hash_farm(s: &[u8]) -> u64 {
-        if s.len() <= 16 {
-            return len0_16(s);
-        }
-        if s.len() <= 32 {
-            return len17_32(s);
-        }
-        if s.len() <= 64 {
-            return len33_64(s);
-        }
-        const SEED: u64 = 81;
-        let mut o: usize = 0;
-        let mut x = SEED;
-        let mut y = SEED.wrapping_mul(K1) + 113; // (wrapping_: a constant the lint folds)
-        let mut z = shift_mix(y * K2 + 113) * K2;
-        let (mut v, mut w): ((u64, u64), (u64, u64)) = ((0, 0), (0, 0));
-        x = x * K2 + load8(s, 0);
-        let eos = ((s.len() - 1) / 64) * 64;
-        let last64 = eos + ((s.len() - 1) & 63) - 63;
-        loop {
-            x = rot_r(x + y + v.0 + load8(s, o + 8), 37) * K1;
-            y = rot_r(y + v.1 + load8(s, o + 48), 42) * K1;
-            x = x ^ w.1;
-            y += v.0 + load8(s, o + 40);
-            z = rot_r(z + w.0, 33) * K1;
-            v = weak_len32_with_seeds(s, o, v.1 * K1, x + w.0);
-            w = weak_len32_with_seeds(s, o + 32, z + w.1, y + load8(s, o + 16));
-            core::mem::swap(&mut z, &mut x);
-            o += 64;
-            if o == eos {
-                break;
-            }
-        }
-        let mul = K1 + ((z & 0xff) << 1);
-        o = last64;
-        w.0 += (s.len() as u64 - 1) & 63;
-        v.0 += w.0;
-        w.0 += v.0;
-        x = rot_r(x + y + v.0 + load8(s, o + 8), 37) * mul;
-        y = rot_r(y + v.1 + load8(s, o + 48), 42) * mul;
-        x = x ^ w.1 * 9;
-        y += v.0 * 9 + load8(s, o + 40);
-        z = rot_r(z + w.0, 33) * mul;
-        v = weak_len32_with_seeds(s, o, v.1 * mul, x + w.0);
-        w = weak_len32_with_seeds(s, o + 32, z + w.1, y + load8(s, o + 16));
-        core::mem::swap(&mut z, &mut x);
-        len16(len16(v.0, w.0, mul) + shift_mix(y) * K0 + z, len16(v.1, w.1, mul) + x, mul)
-    }
-
-    /// Farmhash of the string's bytes.
-    pub fn hash(x: &str) -> isize {
-        hash_farm(x.as_bytes()) as isize
     }
 }
