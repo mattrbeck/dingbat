@@ -72,8 +72,10 @@ desktop form, if any.
   input phase, ImGui clicks only when ImGui draws. The nondeterminism moves
   to the environment (a write that fails, stops part-way or is cut by power
   loss; a peer that sends anything or vanishes; a second dingbat process
-  sharing the files), and an uncaught Nim exception is a `crashed` state
-  that records what is lost on disk.
+  sharing the files). In the packaged build a panic in a core's work closes
+  that game (`app_fault.rs` `core_fault`, a fault event in the models); one
+  anywhere else ends the app. The crash states the models keep are the
+  deleted Nim's uncaught exceptions, the record of their `bug_*` traces.
 
 ## What gets proved
 

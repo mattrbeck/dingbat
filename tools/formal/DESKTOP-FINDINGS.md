@@ -5,6 +5,37 @@ in `src/dingbat/frontend/`, plus the core procs they call (battery-save
 writers, save-state files, config, netlink). Line numbers are `src/dingbat.nim`
 at a2e038f82 unless another file is named.
 
+## Checked against the Rust (2026-12-15)
+
+The Nim frontend is gone. Each model's fixed step now follows the Rust
+desktop app at 7d69f19a, its `@models` lines and anchors name Rust items, and
+the `bug_*` traces on the old step stay as the Nim's record. Every fix in the
+table below holds in the Rust. A core panic now closes the game, not the app
+(`core_fault`, a fault event in the models, proved to keep the battery save
+unless it cut a write short, and to end the link with a BYE). New:
+
+- **`--listen`, `--connect` and `--link-auto` are undone by the Link Cable
+  window's first draw** (Medium; NetLink `bug_cli_link_cancelled_by_first_draw`).
+  `render_link_window` sets `link_tab` to each tab it draws before testing
+  the next for the pick, and a new tab bar draws Online first; the next
+  `update_link_auto` reads that as leaving the tab and cancels the Host, the
+  Join or the auto-pair. The Nim did the same.
+- **The Save States window's Save writes a parked linked frame** (Low;
+  SavePersistence `bug_window_save_while_parked`). main.rs `on_save` does not
+  wait out `link_mid_frame` as Quick Save does, so the slot can hold a core
+  stopped mid-frame. `mid_ok` is now proved only with that gate.
+- **Frame Advance pressed as a link pairs runs one paused frame through the
+  link** (Low; RunInput `bug_rust_step_request_outlives_link_start`). The
+  model's link check in the frame never shipped; `fix_no_linked_step` is
+  replaced by `linked_step_needs_late_link`. No desync (`lead_bounded`).
+- Read, not modelled: a Reset while a linked frame is parked builds the new
+  core from the `.sav` before `teardown_netlink` finishes that frame, so the
+  frame's last battery write reaches the disk but not the new core, which
+  later overwrites it (Low). `teardown_netlink` reached from `render_imgui`
+  finishes a torn frame outside `caught`, so a core panic there ends the
+  app. A BIOS path over 511 bytes is cut by the BIOS tab and saved cut on the
+  next Apply (Low, older than the port).
+
 ## Status after the fix round (2026-09-24)
 
 Every High and Medium item is fixed. Most fixes have a test in one of five
