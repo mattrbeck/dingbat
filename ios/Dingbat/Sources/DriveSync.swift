@@ -670,10 +670,12 @@ final class DriveSync: ObservableObject {
     }
 
     /// A save about to be replaced by an earlier moment's battery, kept aside
-    /// (web resumeMoment): Restore Old Save switches back.
+    /// (web resumeMoment) or by Drive's: Restore Old Save switches back. A
+    /// record from a device whose clock runs ahead does not outrank it.
     func keepReplacedSave(_ game: String, _ data: Data) {
         let now = Self.now()
-        keepOldSave(game, KeptSave(data: data, at: now, del: now, kept: now, why: "replaced"))
+        let cur = (try? Data(contentsOf: RomEntry(fileName: game).oldSaveURL)).flatMap(KeptSave.init(json:))
+        keepOldSave(game, KeptSave(data: data, at: now, del: now, kept: max(now, (cur?.kept ?? 0) + 1), why: "replaced"))
     }
 
     /// Restore: the kept save becomes the game's save, and the game's save

@@ -100,3 +100,38 @@ test("a save already on Drive is replaced without keeping a copy", async () => {
   eq(b.idb.get("save:Game.nds"), u8(3, 3, 3));
   assert.equal(b.idb.get("oldsave:Game.nds"), undefined);
 });
+
+test("an unsent save is kept over a record stamped by a clock ahead", async () => {
+  const clock = makeClock();
+  const drive = makeDrive({ clock });
+  const a = await device(drive, clock, held(u8(1, 1, 1)));
+  await pull(a); await flush(a);
+  const b = await device(drive, clock, held(u8(2, 2, 2)));
+  const ahead = clock.peek() + 3600e3;
+  b.idb.set("oldsave:Game.nds", { data: u8(9), at: ahead, del: ahead, kept: ahead, why: "replaced" });
+  await pull(b);
+  eq(b.idb.get("save:Game.nds"), u8(1, 1, 1));
+  eq(b.idb.get("oldsave:Game.nds").data, u8(2, 2, 2));
+});
+
+test("a game opened while Drive's save comes down keeps its save and its kept record", async () => {
+  const clock = makeClock();
+  const drive = makeDrive({ clock });
+  const a = await device(drive, clock, held(u8(1, 1, 1)));
+  await pull(a); await flush(a);
+  const b = await device(drive, clock, held(u8(2, 2, 2)));
+  const before = { data: u8(9), at: 1, del: clock.peek(), kept: 1, why: "deleted" };
+  b.idb.set("oldsave:Game.nds", before);
+  const id = drive.get("save:Game.nds").id;
+  b.setFetch(async (url, opts) => {
+    const res = await drive.fetch(url, opts);
+    if (String(url).includes(id) && String(url).includes("alt=media")) {
+      b.api.currentRomName = "rom.nds";
+      b.api.currentOriginalName = "Game.nds";
+    }
+    return res;
+  });
+  await pull(b);
+  eq(b.idb.get("save:Game.nds"), u8(2, 2, 2));
+  eq(b.idb.get("oldsave:Game.nds").data, u8(9));
+});

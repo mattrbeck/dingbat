@@ -4448,6 +4448,14 @@ const keepOldSave = async (game, rec) => {
   if (stored) markUpload(keptSaveKey(game));
   return stored;
 };
+// The game's save, about to be replaced, kept aside over whatever was: a
+// record from a device whose clock runs ahead does not outrank it.
+const keepReplacedSave = async (game, data) => {
+  const now = Date.now();
+  const cur = await dbGet(keptSaveKey(game)).catch(() => null);
+  return keepOldSave(game, { data: new Uint8Array(data), at: now, del: now,
+                             kept: Math.max(now, (cur?.kept || 0) + 1), why: "replaced" });
+};
 
 // Past its 30 days, a kept save leaves this device and (queued) Drive.
 const expireKeptSaves = async () => {
@@ -5448,13 +5456,11 @@ const pullSyncInner = async ({ silent = true } = {}) => {
       let bytes = live(await ahead.take(f));
       // A save here that never reached Drive is about to go: kept aside.
       let unsent = false;
-      if (name === "save:" + p.game) {
+      if (name === "save:" + p.game && !isRomLoaded(p.game) && loadingName !== p.game) {
         const mine = live(await readSyncBytes(name));
         const mySig = mine && sigOfBytes(mine);
         if (mine && mySig !== syncState.sigs[name] && mySig !== sigOfBytes(bytes)) {
-          const now = Date.now();
-          unsent = live(await keepOldSave(p.game, { data: new Uint8Array(mine), at: now, del: now,
-                                                    kept: now, why: "replaced" }));
+          unsent = live(await keepReplacedSave(p.game, mine));
         }
       }
       // Again, in the run that writes: a tap during the download has booted
@@ -11619,9 +11625,7 @@ const resumeMoment = async (name, m) => {
   }
   const cur = await dbGet("save:" + name).catch(() => null);
   if (cur?.length && rec.saveSig !== sigOfSave(cur)) {
-    const now = Date.now();
-    await keepOldSave(name, { data: new Uint8Array(cur), at: now, del: now, kept: now,
-                              why: "replaced" });
+    await keepReplacedSave(name, cur);
   }
   launchRom(name, { session: { bytes: rec.bytes, saveSig: rec.saveSig, force: true } });
   return true;
