@@ -86,6 +86,46 @@ fn gb_clock_after_online(em: &mut Em) {
     check(after != before, &format!("the clock runs on alone ({before:?} -> {after:?})"));
 }
 
+/// An online GB session that began an hour ago, then play alone: the clock
+/// has the hour, and ticks. A state kept during the session ticks too.
+fn gb_clock_catches_up(em: &mut Em) {
+    println!("GB: the clock after an online session has the session's time in it");
+    let epoch = unix_now() - 3600;
+    check(rollback_init(em, "a.gb", "b.gb", 0, epoch as f64) == 1, "a session starts");
+    let kept = em.state_gb_rollback.as_mut().map(|rb| rb.link.cores[0].state_bytes(false)).unwrap_or_default();
+    check(rollback_exit_to_single(em) == 1, "and goes on alone");
+    let r = rtc_live(em);
+    check(r[0] <= 5 && r[1..] == [0, 1, 0, 0], &format!("an hour has passed (got {r:?})"));
+    check(wasm_load_state(em, Some(&kept), 0) == 1, "a state kept in the session loads");
+    let before = rtc_live(em);
+    for _ in 0..130 {
+        loop_tick(em);
+    }
+    let after = rtc_live(em);
+    check(after != before, &format!("its clock runs ({before:?} -> {after:?})"));
+}
+
+fn gba_clock_off(em: &mut Em) -> i64 {
+    em.state_gba.as_ref().map_or(i64::MAX, |g| (g.rtc_source_seconds() - unix_now()).abs())
+}
+
+/// The GBA's clock after an online session, and from a state kept in one.
+fn gba_clock_after_online(em: &mut Em) {
+    println!("GBA: an online session's frozen clock stays with it");
+    let mut rom = vec![0u8; 0x1000];
+    rom[0x200..0x20B].copy_from_slice(b"SIIRTC_V001");
+    std::fs::write("a.gba", &rom).unwrap();
+    std::fs::write("b.gba", &rom).unwrap();
+    check(rollback_init(em, "a.gba", "b.gba", 0, EPOCH) == 1, "a GBA online session starts");
+    let kept = em.state_rollback.as_mut().map(|rb| rb.link.cores[0].state_bytes(false)).unwrap_or_default();
+    check(rollback_exit_to_single(em) == 1, "and goes on alone");
+    let d = gba_clock_off(em);
+    check(d <= 2, &format!("the clock is the host's again ({d} s off)"));
+    check(wasm_load_state(em, Some(&kept), 0) == 1, "a state kept in the session loads");
+    let d = gba_clock_off(em);
+    check(d <= 2, &format!("its clock is the host's ({d} s off)"));
+}
+
 fn printer_mid_packet(em: &mut Em) {
     if let Some(d) = em.state_gb.as_mut().and_then(|g| g.serial.driver.as_mut()) {
         d.printer_driver().printer.state = PrnState::Data;
@@ -173,6 +213,8 @@ fn main() {
     with_em(|em| {
         wasm_set_audio_silent(em, 1);
         gb_clock_after_online(em);
+        gb_clock_catches_up(em);
+        gba_clock_after_online(em);
         gb_going_back(em);
     });
     ds_lid_after_rewind(&dir);

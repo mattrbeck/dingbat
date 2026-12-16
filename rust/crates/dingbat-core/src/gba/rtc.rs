@@ -78,6 +78,14 @@ impl Gba {
         self.bus.gpio.rtc.epoch = epoch;
     }
 
+    /// The clock back on the host's.
+    pub fn thaw_rtc(&mut self) {
+        if self.bus.gpio.rtc.deterministic {
+            self.bus.gpio.rtc.deterministic = false;
+            self.bus.gpio.rtc.irq_minute = self.rtc_minutes(); // a jump, not a minute carry
+        }
+    }
+
     /// A player's state into an online session's core: the state carries
     /// the solo wall clock, so the shared one goes back after. False, the
     /// core untouched, when the state is refused.
@@ -90,8 +98,9 @@ impl Gba {
     }
 
     /// This player's core out of an online session, to play on alone: its
-    /// battery written, the cable unplugged.
+    /// clock the host's again, its battery written, the cable unplugged.
     pub fn leave_session(&mut self) {
+        self.thaw_rtc();
         self.write_save();
         self.set_sio_driver(crate::gba::SioDriver { kind: crate::gba::SioDriverKind::Null });
     }
@@ -176,9 +185,12 @@ impl Gba {
 
     /// The trailer for the clock as it stands now, latched at the source clock
     /// (the epoch when deterministic, so a replay writes identical bytes).
+    /// A clock nobody set is recorded in host local time, even when an online
+    /// session shows it in UTC: the file outlives the session.
     pub fn rtc_trailer_bytes(&self) -> [u8; 16] {
         let src = self.rtc_source_seconds();
-        let cal = src + self.rtc_bias_at(src);
+        let bias = if self.bus.gpio.rtc.bias_set { self.rtc_bias_at(src) } else { local_zone_offset(src) };
+        let cal = src + bias;
         let wd = self.rtc_weekday_of(cal);
         encode_trailer(cal, wd, self.bus.gpio.rtc.status, src)
     }

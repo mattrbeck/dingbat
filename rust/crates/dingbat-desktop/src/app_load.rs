@@ -812,6 +812,11 @@ pub fn load_state_slot(app: &mut App, slot: isize) -> bool {
     if result {
         println!("State loaded: {}", path);
         input_log_event(app, "state_load");
+        // A state kept in an online session has its clock frozen; so does a
+        // recording, on purpose.
+        if app.emu_kind == ekGBA && !app.input_log_open {
+            gba_emu!(app).unwrap().thaw_rtc();
+        }
         // The ring holds the timeline the load replaced (the web drops it too).
         app.rewind.clear();
     }

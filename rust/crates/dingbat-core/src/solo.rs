@@ -93,9 +93,13 @@ impl Solo<'_> {
 
     /// A state file onto the machine: false, the machine untouched, when it
     /// is refused. The printer starts over: its protocol is not in the state.
+    /// A GBA state kept in an online session has its clock frozen.
     pub fn load_state(&mut self, data: &[u8]) -> bool {
         let ok = both!(self, g => g.load_state_bytes(data));
         if ok {
+            if let Solo::Gba(g) = self {
+                g.thaw_rtc();
+            }
             self.printer_resync();
         }
         ok

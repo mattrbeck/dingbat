@@ -1197,6 +1197,19 @@ fn main() {
         check(t, !plain.bus.gpio.solar_present, "other RTC carts have no solar sensor", "");
     }
 
+    println!("=== A save with no clock record, first written in an online session ===");
+    {
+        let rom = make_rom(t, "rtcnorecord", &["SIIRTC_V001", "FLASH512_V131"]);
+        std::fs::write(sav_path(&rom), chip_image(0x10000, 5)).unwrap();
+        set_local_zone_offset_hook(Some(|_| 9 * 3600));
+        let mut g = boot(&rom, E);
+        g.storage.dirty = true;
+        g.write_save();
+        set_local_zone_offset_hook(None);
+        let c = parse_trailer(&trailer_of(&read_file(&sav_path(&rom)))).expect("a trailer");
+        check(t, c.seconds - c.latch == 9 * 3600, "the record is in the host's local time", &cal_str(&from_calendar_seconds(c.seconds)));
+    }
+
     let _ = std::fs::remove_dir_all(&t.dir);
     if t.failures > 0 {
         println!("\n{} failure(s)", t.failures);

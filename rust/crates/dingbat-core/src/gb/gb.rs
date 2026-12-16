@@ -348,19 +348,31 @@ impl Gb {
     }
 
     /// This player's core out of an online session, to play on alone: its
-    /// battery written, the cartridge clock back on the host's. The front end
+    /// cartridge clock back on the host's, its battery written. The front end
     /// plugs in what the cable meets now.
     pub fn leave_session(&mut self) {
-        self.cartridge.mbc_save();
         self.thaw_rtc();
+        self.cartridge.mbc_save();
     }
 
-    /// The cartridge clock back on the host's clock, running on from where
-    /// it stands.
+    /// The cartridge clock back on the host's clock: on by the time it stood
+    /// still, then running.
     pub fn thaw_rtc(&mut self) {
-        if self.cartridge.rtc_frozen_at.take().is_some() {
-            self.rtc_start();
+        let Some(epoch) = self.cartridge.rtc_frozen_at.take() else { return };
+        let c = &mut self.cartridge;
+        let stood = (c.rtc_now() - epoch).max(0);
+        match c.kind {
+            MbcKind::Mbc3(_) if c.mbc3_ref().has_rtc => c.rtc_catch_up(stood),
+            MbcKind::Huc3(_) => c.huc3_advance_to(c.huc3_ref().last_second + stood),
+            MbcKind::Tama5(_) => {
+                if (c.tama5_ref().page_reg & 0x08) != 0 {
+                    c.tama5_advance(stood);
+                }
+                c.tama5().last_second += stood;
+            }
+            _ => {}
         }
+        self.rtc_start();
     }
 
     /// The cartridge clock's first tick (none while frozen).

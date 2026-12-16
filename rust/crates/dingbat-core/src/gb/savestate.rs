@@ -1347,6 +1347,10 @@ impl Gb {
             self.memory.dma_openbus = false;
             self.memory.dma_latch = 0;
         }
+        // A state kept in an online session has the cartridge clock standing.
+        if !self.scheduler.has_event(EventType::RtcSecond) {
+            self.rtc_start();
+        }
         Ok(())
     }
 
