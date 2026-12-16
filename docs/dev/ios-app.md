@@ -72,6 +72,12 @@ the deferred edges, the 44 pt targets, the switches, the accent and the
 pull to sync against the fake Drive.
 `ios/e2e/drive-ds.mjs`: a DS game's files go up, and a save Drive never had is
 kept aside when Drive's replaces it.
+`ios/e2e/drive-clash.mjs`: another device's rename passes a different game
+of the old name by, Keep both takes a name still free, a game in memory
+held by a name clash is offered no hand-off, and the boot's ring comes down
+after quiet pulls. `ios/e2e/pause-hold.mjs`: an audio interruption's end
+leaves the game to a sheet opened during it, and one during a clip export
+keeps the game paused after it.
 
 ## What matches the web
 
@@ -139,7 +145,9 @@ kept aside when Drive's replaces it.
   Center, Notification Center, the app switcher, a call, Siri, an alarm, or
   the background (which also takes the session and flushes the save, as the
   web does on a hidden tab). It plays on when they go, unless the player
-  paused in between or iOS ends an audio interruption without "resume".
+  paused in between or iOS ends an audio interruption without "resume";
+  over a sheet or the menu opened meanwhile it plays on when that closes,
+  and on the home screen at Resume.
   Headphones unplugged or the last controller gone stop the game with the
   menu open, waiting for the player.
 - **The play screen** holds back the edge swipes (home, Notification
