@@ -29,6 +29,8 @@ final class ClipExporter: ObservableObject {
     private var writer: Writer?
     private var gen = 0
     private var wasPaused = false
+    /// GameSession.holdsBegun at the start, -1 when a hold stood then.
+    private var holdsAt = 0
     private var recTimer: Timer?
     private var recStart: CFTimeInterval = 0
 
@@ -55,6 +57,7 @@ final class ClipExporter: ObservableObject {
         let myGen = gen
         // The player's pause, not the one the range sheet took.
         wasPaused = session.paused && !AppModel.shared.sheetPausedGame
+        holdsAt = session.systemHeld ? -1 : session.holdsBegun
         session.holdForClip(true)
         setNativeAudio(true)
         dingbat_audio_capture_clear()
@@ -132,8 +135,10 @@ final class ClipExporter: ObservableObject {
         dingbat_audio_capture_clear()
         if !recording { setNativeAudio(false) }
         GameSession.shared.holdForClip(false)
-        // An interruption meanwhile keeps the game until it ends (systemRelease).
-        if AppModel.shared.screen == .play && AppModel.shared.sheet == nil && !GameSession.shared.systemHeld {
+        // An interruption during the export, or one it began under, says at
+        // its end whether the game plays on (systemRelease), not the export.
+        if AppModel.shared.screen == .play && AppModel.shared.sheet == nil
+            && GameSession.shared.holdsBegun == holdsAt {
             GameSession.shared.setPaused(wasPaused)
         }
         GameRenderer.shared.present()

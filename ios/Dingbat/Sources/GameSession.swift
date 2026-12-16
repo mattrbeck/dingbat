@@ -358,6 +358,7 @@ final class GameSession: NSObject, ObservableObject {
     func systemHold(_ why: String) {
         guard game != nil else { return }
         systemHolds.insert(why)
+        holdsBegun += 1
         if !paused {
             setPaused(true)
             pausedBySystem = true
@@ -376,6 +377,8 @@ final class GameSession: NSObject, ObservableObject {
 
     /// An interruption or the app's trip away is holding the game.
     var systemHeld: Bool { !systemHolds.isEmpty }
+    /// Holds begun so far (ClipExporter: one during an export).
+    private(set) var holdsBegun = 0
 
     /// Headphones unplugged or a controller gone mid-play: the game stops
     /// with the menu open, as the controller's menu shortcut leaves it, and
