@@ -108,6 +108,8 @@ pub struct NetSnapshot {
     pub multi_recv: [u16; 4], // SIOMULTI0-3 latches: not in state_payload,
                               // but a replay can read them before the
                               // frame's round re-latches (link.rs too)
+    pub keyinput: KEYINPUT,   // not in state_payload either: the newest keys
+                              // would meet the checkpoint's keypad interrupt
 }
 
 #[derive(Clone, Default)]
@@ -746,6 +748,7 @@ impl NetCore {
             reply_wait: self.reply_wait,
             pending_transfers: self.pending_transfers.clone(),
             multi_recv: self.gba.serial.multi_recv,
+            keyinput: self.gba.keypad.keyinput,
         }
     }
 
@@ -762,6 +765,7 @@ impl NetCore {
         self.reply_wait = s.reply_wait;
         self.pending_transfers = s.pending_transfers.clone();
         self.gba.serial.multi_recv = s.multi_recv;
+        self.gba.keypad.keyinput = s.keyinput;
     }
 
     /// Frame-boundary snapshot of the core plus our round state.
@@ -891,6 +895,11 @@ impl NetCore {
                 }
             }
         });
+        // the keys pressed since the last instruction
+        for i in iput..nc.input_log.len() {
+            let ev = nc.input_log[i];
+            nc.gba.handle_input(ev.input, ev.pressed);
+        }
         nc.replaying = false;
     }
 }
@@ -1345,4 +1354,47 @@ pub fn new_net_core(
         result.gba.set_sio_driver(SioDriver { kind: SioDriverKind::Remote });
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A core on swihalt.gba (its keypad interrupt is on A), its link up and
+    /// nothing on the cable.
+    fn speculating() -> NetCore {
+        let rom = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../tests/roms/swihalt.gba");
+        let mut gba = new_gba("", rom, false, true, false).expect("new_gba");
+        gba.post_init().expect("post_init");
+        gba.apu.owns_audio = false; // no sound queue to pace by
+        let mut nc = new_net_core(gba, 0, 0, true, NETLINK_LEAD, NETLINK_LEAD, true, true);
+        nc.hello = HelloState::Done;
+        nc.peer_done = true; // nobody to wait for
+        nc
+    }
+
+    /// 200 frames with keys changing at every frame's start; every `back`
+    /// frames (0 = never) the last 5 are rolled back and replayed.
+    fn run(back: usize) -> Vec<u8> {
+        let mut nc = speculating();
+        let mut starts = Vec::new();
+        for f in 0..200usize {
+            starts.push(nc.now());
+            nc.note_input(Input::A, f % 3 == 1);
+            nc.note_input(Input::B, f % 2 == 0);
+            if back > 0 && f >= 8 && f % back == 0 {
+                nc.rollback_and_replay(starts[f - 5]);
+            }
+            while nc.try_advance() != NetAdvance::Frame {}
+            // a round five frames back stays unconfirmed
+            nc.round_log = vec![RoundEntry { cycle: starts[f.saturating_sub(6)], ..Default::default() }];
+        }
+        nc.gba.state_payload()
+    }
+
+    #[test]
+    fn a_replay_meets_the_checkpoints_keys() {
+        let want = run(0);
+        assert!(run(7) == want, "a replay raised other keypad interrupts than the straight run");
+    }
 }

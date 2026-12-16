@@ -92,7 +92,7 @@ pub fn audio_clear() {
     q.s16s.clear();
 }
 
-/// Sleeps until the audio thread drains the queue, `ms` at most.
+/// Gives the audio thread time to play: sleeps `ms`, or what the sink does.
 pub fn audio_wait(ms: u32) {
     if let Some(s) = SINK.get() {
         return s.wait(ms);
