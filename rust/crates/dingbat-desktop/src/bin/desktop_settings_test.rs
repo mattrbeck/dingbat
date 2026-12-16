@@ -1,4 +1,4 @@
-//! Unit tests for the desktop app's settings (common/config.rs). Whatever the
+//! Unit tests for the desktop app's settings (config.rs). Whatever the
 //! Settings window can store must come back from the file unchanged (guards a
 //! keypad key binding dropped on the next start); a save must keep what a
 //! second dingbat window saved, never overwrite a file it could not read, and
@@ -10,8 +10,8 @@
 use std::collections::HashMap;
 use std::fs;
 
-use dingbat_core::common::config::*;
 use dingbat_core::common::input::Input;
+use dingbat_desktop::config::*;
 use dingbat_desktop::window_restore::*;
 
 fn check(failures: &mut isize, cond: bool, msg: &str) {
@@ -86,7 +86,7 @@ fn main() {
 
     println!("Key bindings survive a restart");
     {
-        let path = j(&dir, "roundtrip.yml");
+        let path = j(&dir, "roundtrip.json");
         let mut cfg = Config::with_defaults();
         // The widget unbinds the key an input had when it takes a new one
         cfg.keybindings = HashMap::new();
@@ -102,11 +102,16 @@ fn main() {
         check(f, get_or(&back.keybindings, KP_8, Input::R) == Input::UP, "keypad 8 still bound to UP");
         check(f, get_or(&back.keybindings, E_ACUTE, Input::R) == Input::A, "e-acute still bound to A");
         check(f, back.keybindings == cfg.keybindings, "every binding comes back");
+        cfg.keybindings = HashMap::new();
+        cfg.controller_bindings = HashMap::new();
+        cfg.save_config_file(&path);
+        let back = load_config_file(&path);
+        check(f, back.keybindings.is_empty() && back.controller_bindings.is_empty(), "every key unbound stays unbound");
     }
 
     println!("Every stored setting round-trips");
     {
-        let path = j(&dir, "fields.yml");
+        let path = j(&dir, "fields.json");
         let mut cfg = Config::with_defaults();
         cfg.explorer_dir = j(&dir, "roms: \"odd\" #name");
         cfg.recents = vec![j(&dir, "a b.gba"), j(&dir, "c-d.gb")];
@@ -143,7 +148,7 @@ fn main() {
     {
         // Two dingbat processes read the file at start; a save must not write its
         // whole, stale copy over the other's changes.
-        let path = j(&dir, "two.yml");
+        let path = j(&dir, "two.json");
         Config::with_defaults().save_config_file(&path);
         let mut a = load_config_file(&path);
         let mut b = load_config_file(&path);
@@ -169,7 +174,7 @@ fn main() {
 
     println!("A damaged file is moved aside, never overwritten");
     {
-        let path = j(&dir, "bad.yml");
+        let path = j(&dir, "bad.json");
         const GARBAGE: &str = "keybindings: [unclosed\n  volume: {\n";
         fs::write(&path, GARBAGE).unwrap();
         let mut cfg = load_config_file(&path);
@@ -204,7 +209,7 @@ fn main() {
         // holds for any user, root included).
         let blocker = j(&dir, "not_a_dir");
         fs::write(&blocker, "").unwrap();
-        let path = j(&blocker, "dingbat.yml");
+        let path = j(&blocker, "dingbat.json");
         let mut cfg = Config::with_defaults();
         // save_config_file returns nothing and cannot fail; a panic would
         // abort the test.
@@ -215,15 +220,58 @@ fn main() {
         cfg.notice = String::new();
         cfg.save_config_file(&path);
         check(f, !raised && cfg.notice.len() == 0, "reported once, not on every save");
-        cfg.save_config_file(&j(&dir, "writable.yml"));
+        cfg.save_config_file(&j(&dir, "writable.json"));
         check(f, cfg.save_error.len() == 0, "a later good write clears it");
         cfg.save_config_file(&path);
         check(f, cfg.notice.len() > 0, "and a new failure is reported again");
     }
 
+    println!("A value of the wrong type falls back; the rest of the file holds");
+    {
+        let path = j(&dir, "types.json");
+        let text = r#"{"volume": "loud", "mute": 3, "color_correction": null, "frame_size": 2.5,
+            "rewind": false, "keybindings": {"up": "up", "nokey": "a", "z": "jump", "x": 1},
+            "controller_bindings": [1], "recents": ["/a.gba", 7], "gba": 5, "gb": {"rumble": "no"},
+            "nds": {"hd": "3", "beta": 1, "bios9": "/b/bios9.bin"}, "volume_db": -3}"#;
+        fs::write(&path, text).unwrap();
+        let cfg = load_config_file(&path);
+        let d = Config::with_defaults();
+        check(f, cfg.notice.is_empty() && !cfg.rewind, "the file is read");
+        check(f, cfg.volume == 100 && cfg.frame_size == 3, "a number that is not a whole one: the default");
+        check(f, !cfg.mute && cfg.color_correction, "a switch that is not true or false: as it was read before");
+        check(
+            f,
+            cfg.keybindings == HashMap::from([(0x40000052, Input::UP)]),
+            "only the bindings that name a key and an input",
+        );
+        check(f, cfg.controller_bindings == d.controller_bindings, "a table that is not one: the defaults");
+        check(f, cfg.recents == vec!["/a.gba".to_string()], "only the recents that are paths");
+        check(f, cfg.use_hle && cfg.gb_rumble, "a section that is not one, and a setting in one: defaults");
+        check(f, cfg.nds_hd == 1 && !cfg.ds_beta && cfg.nds_bios9_path == "/b/bios9.bin", "the DS's too");
+        fs::write(&path, format!("\u{FEFF}{}", r#"{"volume": 9}"#)).unwrap();
+        check(f, load_config_file(&path).volume == 9, "a byte-order mark is read past");
+    }
+
+    println!("A hostile file is refused, not a crash");
+    {
+        let deep = |n: usize| format!(r#"{{"x": {}{}}}"#, "[".repeat(n), "]".repeat(n));
+        check(f, parse_config_text(&deep(100)).is_some(), "100 deep is read");
+        check(f, parse_config_text(&deep(1_000_000)).is_none(), "a million deep is not read");
+        check(f, parse_config_text(&r#"{"a":"#.repeat(1_000_000)).is_none(), "nor a million open objects");
+        check(
+            f,
+            parse_config_text("[1]").is_none() && parse_config_text("").is_none(),
+            "nor a file that is not an object",
+        );
+        let path = j(&dir, "deep.json");
+        fs::write(&path, deep(1_000_000)).unwrap();
+        let cfg = load_config_file(&path);
+        check(f, cfg.notice.len() > 0 && file_exists_(&format!("{}.bad", path)), "it is moved aside, with a notice");
+    }
+
     println!("Command-line BIOS options hold for one run");
     {
-        let path = j(&dir, "cli.yml");
+        let path = j(&dir, "cli.json");
         let bios = j(&dir, "gba_bios.bin");
         fs::write(&bios, vec![0u8; 0x4000]).unwrap();
         let mut chosen = Config::with_defaults();
@@ -334,24 +382,25 @@ fn main() {
 
     println!("Frame size is saved");
     {
-        let path = j(&dir, "frame.yml");
+        let path = j(&dir, "frame.json");
         let mut cfg = Config::with_defaults();
         cfg.frame_size = 6;
         cfg.save_config_file(&path);
         check(f, load_config_file(&path).frame_size == 6, "6x comes back");
-        fs::write(&path, "---\nframe_size: 99\n").unwrap();
+        fs::write(&path, r#"{"frame_size": 99}"#).unwrap();
         check(f, load_config_file(&path).frame_size == 8, "a hand-edited size is clamped");
     }
 
     println!("A key this build no longer knows is ignored and dropped on the next save");
     {
-        let path = j(&dir, "retired.yml");
-        fs::write(&path, "---\nspeed_mode: true\nrewind: false\n").unwrap();
+        let path = j(&dir, "retired.json");
+        fs::write(&path, r#"{"speed_mode": true, "rewind": false}"#).unwrap();
         let mut cfg = load_config_file(&path);
         check(f, cfg.notice.len() == 0 && !cfg.rewind, "the file loads; its other keys hold");
         cfg.volume = 50;
         cfg.save_config_file(&path);
         check(f, !read_file(&path).contains("speed_mode"), "the retired key is gone after a save");
+        check(f, read_file(&path).contains("\n  \"volume\": 50,\n"), "one setting a line, to edit by hand");
         check(f, !load_config_file(&path).rewind, "the kept keys survive the save");
     }
 
@@ -359,7 +408,7 @@ fn main() {
     {
         // has_unapplied_edits applies the widgets to a copy of cfg and compares
         // what save_config would write.
-        let mut cfg = load_config_file(&j(&dir, "none.yml"));
+        let mut cfg = load_config_file(&j(&dir, "none.json"));
         cfg.keybindings.insert(KP_8, Input::SELECT);
         let mut pending = cfg.clone();
         check(f, pending.same_file(&cfg), "an untouched copy: nothing to ask about");
@@ -416,7 +465,7 @@ fn main() {
 
     println!("Fullscreen at start follows the platform");
     {
-        let path = j(&dir, "fs.yml");
+        let path = j(&dir, "fs.json");
         let mut cfg = Config::with_defaults();
         check(f, !cfg.fullscreen, "a fresh install starts in a window");
         cfg.fullscreen = true;
@@ -513,8 +562,8 @@ fn main() {
         // Defaults rev 2 turned pitch_correct_ff and audio_lowpass on. A file from
         // before it wrote `false` for both with every save, so it takes the new
         // defaults; once rewritten at rev 2, a `false` is the user's and stays.
-        let path = j(&dir, "rev.yml");
-        fs::write(&path, "---\nvolume: 40\npitch_correct_ff: false\naudio_lowpass: false\n").unwrap();
+        let path = j(&dir, "rev.json");
+        fs::write(&path, r#"{"volume": 40, "pitch_correct_ff": false, "audio_lowpass": false}"#).unwrap();
         let mut old = load_config_file(&path);
         check(
             f,
@@ -526,9 +575,9 @@ fn main() {
         let text = read_file(&path);
         check(
             f,
-            text.contains("defaults_rev: 2")
-                && text.contains("pitch_correct_ff: true")
-                && text.contains("audio_lowpass: true"),
+            text.contains("\"defaults_rev\": 2")
+                && text.contains("\"pitch_correct_ff\": true")
+                && text.contains("\"audio_lowpass\": true"),
             "the next save writes them at rev 2",
         );
         let mut again = load_config_file(&path);

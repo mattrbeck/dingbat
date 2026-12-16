@@ -60,7 +60,7 @@ pub fn render_load_notice(app: &mut App) {
     render_notice("Open ROM##notice", &mut app.load_notice, &mut app.load_notice_hint);
 }
 
-/// The settings file was moved aside or could not be written (common/config.rs).
+/// The settings file was moved aside or could not be written (config.rs).
 /// Never over the state notice.
 pub fn render_config_notice(app: &mut App) {
     if app.fault_text.len() > 0 || app.state_notice.len() > 0 {

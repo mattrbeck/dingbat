@@ -13,7 +13,7 @@
 -- @models rust/crates/dingbat-desktop/src/file_explorer.rs: new_file_explorer shown render_file_explorer close
 -- @models rust/crates/dingbat-desktop/src/game_load.rs: is_rom_file
 -- @models rust/crates/dingbat-desktop/src/cheats_widget.rs: attach
--- @models rust/crates/dingbat-core/src/common/config.rs: with_defaults reset_to_defaults default_keybindings default_controller_bindings controller_button_name controller_button_from_name gba_bios_file_ok boot_settings parse_config parse_config_text move_aside config_entries same_file load_config_file load_config save_config_file save_config key_name_to_code key_code_to_name keycode_file_name keycode_from_file_name
+-- @models rust/crates/dingbat-desktop/src/config.rs: with_defaults reset_to_defaults default_keybindings default_controller_bindings controller_button_name controller_button_from_name gba_bios_file_ok boot_settings parse_config parse_config_text move_aside config_entries same_file load_config_file load_config save_config_file save_config key_name_to_code key_code_to_name keycode_file_name keycode_from_file_name
 -- @models rust/crates/dingbat-desktop/src/window_restore.rs: restores_windows system_restores_windows start_fullscreen observe
 /-
 # Settings: the config editor, the input-capture widgets, and the config file
@@ -355,14 +355,14 @@ meet), so every binding survives (desktop_settings_test round-trips a keypad
 key and e-acute). Controller buttons: save writes only named ones
 (`controller_button_name`), and the widget binds only named ones.
 Everything else round-trips (bools, the clamped volume, the recents list
-through yaml_str's quoting); `defaults_rev: 2` is written first, so a file
+as JSON strings); `"defaults_rev": 2` is written first, so a file
 this build wrote keeps pitch_correct_ff / audio_lowpass. -/
 def persist (fx : Fix) (c : Cfg) : Cfg :=
   { c with kb := fun k => if k.named || fx.numericKeys then c.kb k else none,
            pad := fun b => if b < 15 then c.pad b else none }
 
 inductive Disk where
-  | missing           -- no ~/.config/dingbat/dingbat.yml
+  | missing           -- no ~/.config/dingbat/dingbat.json
   | ok (c : Cfg)      -- the file save_config(c) wrote
   | bad               -- a file parse_config_text rejects
 

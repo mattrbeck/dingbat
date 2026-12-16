@@ -9,6 +9,7 @@
 pub mod sys;
 
 // No SDL, ImGui or GL: what the headless desktop tests import.
+pub mod config;
 pub mod game_load;
 pub mod game_lock;
 pub mod held_input;

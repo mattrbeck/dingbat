@@ -44,11 +44,11 @@ check() {  # check <what> <got> <want>
   else echo "  FAIL  $1: got '$2', want '$3'"; fails=$((fails + 1)); fi
 }
 
-# run <rom> <yml extra lines> <commands>: one session, commands acked in order
+# run <rom> <settings, each led by a comma> <commands>: one session, commands acked in order
 run() {
   rm -rf "$work/home" "$work/drive"
   mkdir -p "$work/home/.config/dingbat" "$work/drive"
-  printf -- '---\nmute: true\n%s' "$2" > "$work/home/.config/dingbat/dingbat.yml"
+  printf '{"mute": true%s}\n' "$2" > "$work/home/.config/dingbat/dingbat.json"
   printf '%s\n' "$3" > "$work/drive/cmd"
   HOME="$work/home" DINGBAT_DRIVE="$work/drive" DINGBAT_INPUT_LOG="$work/input.log" \
     "$bin" "$1" > "$work/out.log" 2>&1
@@ -265,7 +265,7 @@ for b in rom[0x134:0x14d]: x = (x - b - 1) & 0xFF
 rom[0x14d] = x
 open(sys.argv[1], 'wb').write(rom)
 EOF
-  yml="$work/home/.config/dingbat/dingbat.yml"
+  settings="$work/home/.config/dingbat/dingbat.json"
   run tests/roms/inputrec.gba "" "1 show
 2 sleep 500
 3 state
@@ -275,7 +275,7 @@ EOF
 7 quit"
   check "starts windowed, GBA 3x" "$(ack 3)" "ok fullscreen=0 window=720x480"
   check "AppKit's toggle: SDL flags it" "$(ack 6 | cut -d' ' -f1-2)" "ok fullscreen=1"
-  check "the app took it up (saved at quit)" "$(grep -c '^fullscreen: true' "$yml")" "1"
+  check "the app took it up (saved at quit)" "$(grep -c '"fullscreen": true' "$settings")" "1"
   run tests/roms/inputrec.gba "" "1 show
 2 sleep 500
 3 fullscreen os
@@ -287,7 +287,7 @@ EOF
 9 state
 10 quit"
   check "back to a window, Game Boy-shaped" "$(ack 9)" "ok fullscreen=0 window=480x432"
-  check "the app saw it leave" "$(grep -c '^fullscreen: false' "$yml")" "1"
+  check "the app saw it leave" "$(grep -c '"fullscreen": false' "$settings")" "1"
 fi
 
 if [ "$fails" -eq 0 ]; then echo "all passed"; else echo "$fails failed"; exit 1; fi

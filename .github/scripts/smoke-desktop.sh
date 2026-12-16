@@ -42,8 +42,8 @@ scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 # ~/.config/dingbat on Linux and macOS, %APPDATA%\dingbat on Windows
 mkdir -p "$scratch/home/.config/dingbat" "$scratch/appdata/dingbat"
-printf -- '---\nmute: true\n' > "$scratch/home/.config/dingbat/dingbat.yml"
-cp "$scratch/home/.config/dingbat/dingbat.yml" "$scratch/appdata/dingbat/"
+printf '{"mute": true}\n' > "$scratch/home/.config/dingbat/dingbat.json"
+cp "$scratch/home/.config/dingbat/dingbat.json" "$scratch/appdata/dingbat/"
 export HOME="$scratch/home"
 if command -v cygpath > /dev/null; then
   APPDATA=$(cygpath -w "$scratch/appdata")

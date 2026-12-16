@@ -5,10 +5,10 @@
 //! game_load's `paths` ones.
 #![forbid(unsafe_code)]
 
+use crate::config::*;
 use crate::game_load::paths::{join_path, normalize_path, parent_dir};
 use crate::sys::imgui::*;
 use crate::util::*;
-use dingbat_core::common::config::*;
 
 #[derive(Clone, Debug, Default)]
 struct FileEntry {

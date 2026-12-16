@@ -4,10 +4,10 @@
 //! render/reset/apply_to/apply carry the type as a suffix, so the app's glob import sees each once.
 #![forbid(unsafe_code)]
 
+use crate::config::*;
 use crate::file_explorer::*;
 use crate::sys::imgui::*;
 use crate::util::*;
-use dingbat_core::common::config::*;
 
 const RED_TEXT_COL: ImVec4 = ImVec4 { x: 1.0f32, y: 0.5f32, z: 0.5f32, w: 1.0f32 };
 const BUF_SIZE: usize = 512;

@@ -1,7 +1,6 @@
 pub mod atomicfile;
 pub mod audio_out;
 pub mod cheats;
-pub mod config;
 pub mod fastpack;
 pub mod host;
 pub mod inflate_bound;

@@ -62,8 +62,8 @@ and GBA cores, 2026-11-19, not by fuzzing ROMs).
   (MBC5's reach), 32 MiB for GBA (the cartridge bus). A DS direct boot copies the
   header's ARM9/ARM7 binaries only where GBATEK allows them (main RAM, or ARM7 WRAM
   for the ARM7); any other header boots nothing (`nds/boot.rs`).
-- **config.yaml nests at most 64 deep** (`common/config.rs`): the reader and the tree
-  it builds recurse.
+- **The desktop's settings file** (`dingbat.json`, `dingbat-desktop/src/config.rs`) is
+  read by serde_json, which refuses nesting past 128.
 
 ### A link friend
 
@@ -134,8 +134,8 @@ and GBA cores, 2026-11-19, not by fuzzing ROMs).
 - **The desktop's online link** has no different-game question and does not bind to
   loopback only. Desktop builds are not published now.
 - **The desktop link's message parser** (`online_link.rs`) is not fuzzed.
-- **ROMs, battery saves and config.yaml are fuzzed on the Rust core only**
-  (`rust/tools/fuzz.sh gbrom|gbarom|ndsrom|gbsave|gbasave|config`: each ROM or save
+- **ROMs and battery saves are fuzzed on the Rust core only**
+  (`rust/tools/fuzz.sh gbrom|gbarom|ndsrom|gbsave|gbasave`: each ROM or save
   booted and run a few frames, a panic the finding). `ndsrom`
   starts from a made-up header (no DS ROMs in the repo) and runs one frame.
 - **A first-visit Update in Chrome may stall for about 30 s**: the Updating card's

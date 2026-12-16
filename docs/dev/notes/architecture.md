@@ -31,7 +31,7 @@ tuning constants in `knobs.rs` (`knob!`). `dingbat-core` is `#![forbid(unsafe_co
 
 Under `rust/crates/dingbat-core/src/`.
 
-`common/`: `cheats`, `config` (YAML), `input`, `linkproto` (network wire format),
+`common/`: `cheats`, `input`, `linkproto` (network wire format),
 `resampler`, `rewind` (ring of compressed XOR deltas), `scheduler` (one instance per
 core), `serialize` (`.state` header; payload changes bump the per-core
 `GBA_PAYLOAD_VERSION`/`GB_PAYLOAD_VERSION` with a migration, guarded by
@@ -57,7 +57,8 @@ runs in CI), which `bus` lays down as the stub image before balancing its checks
 
 `nds/`: docs/nds/spec.md, "Layout".
 
-`rust/crates/dingbat-desktop/src/`: the native GUI and its ImGui widgets.
+`rust/crates/dingbat-desktop/src/`: the native GUI and its ImGui widgets; `config`
+(the settings file, `dingbat.json`).
 
 ## Web front-end (`web/`)
 

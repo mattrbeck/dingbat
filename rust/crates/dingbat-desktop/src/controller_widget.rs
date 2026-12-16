@@ -6,10 +6,10 @@
 //! keys in the pinned order of util.rs `hash_slot_order`.
 #![forbid(unsafe_code)]
 
+use crate::config::*;
 use crate::sys::imgui::*;
 use crate::sys::sdl::*;
 use crate::util::*;
-use dingbat_core::common::config::*;
 use dingbat_core::common::input::*;
 use std::collections::HashMap;
 
@@ -56,7 +56,7 @@ pub fn wants_input_controller_widget(w: &ControllerWidget) -> bool {
 
 pub fn button_released(w: &mut ControllerWidget, button: i32) {
     // Buttons past DPAD_RIGHT (paddles, touchpad on newer SDL) have no name in
-    // the table and would not round-trip through the yaml config.
+    // the table and would not round-trip through the settings file.
     if controller_button_name(button).len() == 0 {
         return;
     }

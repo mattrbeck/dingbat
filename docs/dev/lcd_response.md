@@ -145,8 +145,8 @@ swamp a 3 %-of-tick quantity. Native: use retired instructions.
 
 ## Settings migration
 
-`parse_enabled` (native `lcd_response:`) and `LCD_LEGACY_ON` (web
-`loadVideoSettings`) must agree:
+How the web reads an older setting (`LCD_LEGACY_ON`, `loadVideoSettings`;
+`parse_enabled` takes the same names):
 
 | stored | becomes |
 |---|---|

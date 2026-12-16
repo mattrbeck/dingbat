@@ -2,7 +2,7 @@
 //! file, or a link peer's), a packed stream, a zip, a ROM, a battery save.
 //! One binary; the target is the first argument:
 //!
-//!   fuzz <gbstate|gbastate|ndsstate|inflate|zip|gbrom|gbarom|gbsave|gbasave|ndsrom|config> <file-or-dir>...
+//!   fuzz <gbstate|gbastate|ndsstate|inflate|zip|gbrom|gbarom|gbsave|gbasave|ndsrom> <file-or-dir>...
 //!
 //! Every file given is replayed through `test_one_input` (directories are
 //! walked, sorted), as the CI step replays tests/fuzz/regress with
@@ -44,8 +44,8 @@ use std::path::{Path, PathBuf};
 #[path = "../../../dingbat-desktop/src/bin/support/zip_writer.rs"]
 mod zip_writer;
 
-pub const TARGETS: [&str; 11] =
-    ["gbstate", "gbastate", "ndsstate", "inflate", "zip", "gbrom", "gbarom", "gbsave", "gbasave", "ndsrom", "config"];
+pub const TARGETS: [&str; 10] =
+    ["gbstate", "gbastate", "ndsstate", "inflate", "zip", "gbrom", "gbarom", "gbsave", "gbasave", "ndsrom"];
 
 struct GbMachine {
     gb: Box<gb::Gb>,
@@ -659,9 +659,9 @@ fn gba_save_one(f: &mut Fuzz, data: &[u8]) {
     }
 }
 
-// ---------------- ndsrom, config ----------------
+// ---------------- ndsrom ----------------
 // A DS ROM boots directly (its header places the binaries) on the HLE BIOS
-// and runs a frame. A config file is read as the apps read config.yaml.
+// and runs a frame.
 
 const NDS_ROM_FRAMES: usize = 1;
 
@@ -699,16 +699,6 @@ fn nds_rom_one(f: &mut Fuzz, data: &[u8]) {
     }
 }
 
-fn config_setup(f: &mut Fuzz) {
-    use dingbat_core::common::config::{Config, render_entries};
-    f.seeds.push(render_entries(&Config::with_defaults().config_entries()).into_bytes());
-    f.seeds.push(b"a: [1, {b: c}, 'd']\nkeys:\n  - up: 1\n    down: \"2\"\n".to_vec());
-}
-
-fn config_one(f: &mut Fuzz, data: &[u8]) {
-    let _ = dingbat_core::common::config::parse_config_text(&String::from_utf8_lossy(data));
-}
-
 // ---------------- the runner ----------------
 
 fn setup(f: &mut Fuzz) {
@@ -723,7 +713,6 @@ fn setup(f: &mut Fuzz) {
         "gbsave" => gb_save_setup(f),
         "gbasave" => gba_save_setup(f),
         "ndsrom" => nds_rom_setup(f),
-        "config" => config_setup(f),
         _ => unreachable!(),
     }
 }
@@ -740,7 +729,6 @@ fn one(f: &mut Fuzz, data: &[u8]) {
         "gbsave" => gb_save_one(f, data),
         "gbasave" => gba_save_one(f, data),
         "ndsrom" => nds_rom_one(f, data),
-        "config" => config_one(f, data),
         _ => unreachable!(),
     }
 }

@@ -40,7 +40,7 @@ sleep 1
 code="E2E$$"
 
 mkdir -p "$work/home/.config/dingbat" "$work/drive"
-printf -- '---\nmute: true\n' > "$work/home/.config/dingbat/dingbat.yml"
+printf '{"mute": true}\n' > "$work/home/.config/dingbat/dingbat.json"
 shot=${OUT_SHOT:-$work/shot.png}
 # The app plays to the stop frame by itself. Once both sides have logged
 # their checksum (however slow the runner), the driver shoots and quits it:

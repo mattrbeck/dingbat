@@ -219,9 +219,6 @@ jobs:
       - name: Fuzz ndsrom
         if: ${{ !cancelled() }}
         run: rust/tools/fuzz.sh ndsrom 60
-      - name: Fuzz config
-        if: ${{ !cancelled() }}
-        run: rust/tools/fuzz.sh config 60
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

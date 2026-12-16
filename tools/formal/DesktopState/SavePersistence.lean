@@ -11,7 +11,7 @@
 -- @models rust/crates/dingbat-desktop/src/game_load.rs: flush_batteries extract_zip_rom zip_cache_dir
 -- @models rust/crates/dingbat-desktop/src/game_lock.rs: files_key states_key try_lock claim claim_files claim_states release abandon commit_one commit
 -- @models rust/crates/dingbat-core/src/common/atomicfile.rs: write_save_file write_file_atomic write_file_atomic_staged
--- @models rust/crates/dingbat-core/src/common/config.rs: load_config_file load_config save_config_file save_config move_aside
+-- @models rust/crates/dingbat-desktop/src/config.rs: load_config_file load_config save_config_file save_config move_aside
 -- @models rust/crates/dingbat-core/src/common/serialize.rs: parse_state_payload read_state_payload write_state_file
 -- @models rust/crates/dingbat-core/src/gba/storage.rs: write_save
 -- @models rust/crates/dingbat-core/src/gba/gba.rs: new_storage handle_saves
@@ -57,7 +57,7 @@ read it:
   `load_rom` (`load_cheats`), rewritten by `on_cheats_changed` ->
   `save_cheats` (`write_file_atomic`, no fsync), removed when the list is
   empty.
-* **Config** `dingbat.yml`: `load_config` once in `main` (an unparsable file
+* **Config** `dingbat.json`: `load_config` once in `main` (an unparsable file
   is moved to `.bad`); the command line's BIOS choices go to
   `app.boot_overrides`, never into the config. `save_config_file` re-reads
   the file and writes only the keys this window changed since it last read
@@ -319,7 +319,7 @@ structure St where
   sav     : SavPath → Option Bat   -- .sav files
   cht     : SavPath → Option Nat   -- .cht files: the game whose cheat list it holds
   st      : StPath → Option StF    -- .state files
-  cfgDisk : Option Cfg             -- dingbat.yml
+  cfgDisk : Option Cfg             -- dingbat.json
   clock   : Nat
   -- ghost state (not in the code; for stating properties)
   loads     : List (Bool × Rom × StF)          -- applied state loads: linked?, into, file

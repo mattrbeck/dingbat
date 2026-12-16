@@ -6,11 +6,11 @@
 //! keys in the pinned order of util.rs `hash_slot_order`.
 #![forbid(unsafe_code)]
 
+use crate::config::*;
 use crate::held_input::*;
 use crate::sys::imgui::*;
 use crate::sys::sdl::*;
 use crate::util::*;
-use dingbat_core::common::config::*;
 use dingbat_core::common::input::*;
 use std::collections::HashMap;
 

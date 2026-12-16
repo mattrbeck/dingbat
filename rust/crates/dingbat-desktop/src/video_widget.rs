@@ -4,9 +4,9 @@
 //! carry the type as a suffix, so the app's glob import sees each once.
 #![forbid(unsafe_code)]
 
+use crate::config::*;
 use crate::sys::imgui::*;
 use crate::util::*;
-use dingbat_core::common::config::*;
 
 #[derive(Clone, Debug, Default)]
 pub struct VideoWidget {

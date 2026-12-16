@@ -9,6 +9,7 @@
 #![forbid(unsafe_code)]
 
 use crate::bios_selection::*;
+use crate::config::*;
 use crate::controller_widget::*;
 use crate::file_explorer::*;
 use crate::general_widget::*;
@@ -17,7 +18,6 @@ use crate::notice::*;
 use crate::sys::imgui::*;
 use crate::util::*;
 use crate::video_widget::*;
-use dingbat_core::common::config::*;
 
 #[derive(Clone, Default)]
 pub struct ConfigEditor {

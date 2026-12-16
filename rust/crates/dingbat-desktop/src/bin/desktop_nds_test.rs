@@ -16,11 +16,11 @@
 #[path = "support/zip_writer.rs"]
 mod zip_writer;
 
-use dingbat_core::common::config::*;
 use dingbat_core::common::input::{DsInput, Input::*};
 use dingbat_core::common::rewind::*;
 use dingbat_core::common::serialize::{StateRejectKind, last_state_reject_kind};
 use dingbat_core::nds::{Nds, input as ds_input, savestate};
+use dingbat_desktop::config::*;
 use dingbat_desktop::game_load::paths::file_exists;
 use dingbat_desktop::game_load::paths::*;
 use dingbat_desktop::game_load::*;
@@ -112,12 +112,12 @@ fn main() {
     {
         let mut cfg = Config::with_defaults();
         check(!cfg.ds_beta, "DS beta defaults off");
-        let path = join_path(&dir, "off.yml");
+        let path = join_path(&dir, "off.json");
         cfg.save_config_file(&path);
         let text = read_text(&path);
         // The key, quoted: a path in the file (the checkout's own) may hold "nds".
         check(!text.contains("\"nds\""), "a default file names nothing of the DS");
-        check(text.ends_with("  sgb_border: true\n"), "and ends where it always did");
+        check(text.ends_with("\"sgb_border\": true\n  }\n}\n"), "and ends where it always did");
         // Keys a build without DS beta never wrote are still not written when
         // the DS's own settings are at their defaults
         let back = load_config_file(&path);
@@ -177,7 +177,7 @@ fn main() {
         cfg.nds_firmware_path = "/b/firmware.bin".to_string();
         cfg.nds_keybindings = HashMap::from([('i' as i32, DsInput::X), ('u' as i32, DsInput::Y)]);
         cfg.nds_controller_bindings = HashMap::new();
-        let path = join_path(&dir, "on.yml");
+        let path = join_path(&dir, "on.json");
         cfg.save_config_file(&path);
         let mut back = load_config_file(&path);
         check(back.ds_beta, "DS beta");
@@ -199,9 +199,9 @@ fn main() {
         back.nds_keybindings = default_ds_keybindings();
         back.nds_controller_bindings = default_ds_controller_bindings();
         back.save_config_file(&path);
-        Config::with_defaults().save_config_file(&join_path(&dir, "default.yml"));
+        Config::with_defaults().save_config_file(&join_path(&dir, "default.json"));
         let a_text = read_text(&path);
-        let b_text = read_text(&join_path(&dir, "default.yml"));
+        let b_text = read_text(&join_path(&dir, "default.json"));
         let a: Vec<&str> = a_text.lines().collect();
         let b: Vec<&str> = b_text.lines().collect();
         check(!read_text(&path).contains("\"nds\"") && a.len() == b.len(), "off again: no DS section");
@@ -226,24 +226,25 @@ fn main() {
     {
         let mut cfg = Config::with_defaults();
         check(cfg.nds_hd == 1, "native by default");
-        let path = join_path(&dir, "hd.yml");
+        let path = join_path(&dir, "hd.json");
         cfg.nds_hd = 3;
         cfg.save_config_file(&path);
         let text = read_text(&path);
-        check(text.contains("\nnds:\n  hd: 3\n"), "3x is written under nds: hd");
+        check(text.contains("\n  \"nds\": {\n    \"hd\": 3\n  }\n"), "3x is written under nds: hd");
         check(!text.contains("beta"), "on its own (DS beta is not written with it)");
         let mut back = load_config_file(&path);
         check(back.nds_hd == 3 && back.same_file(&cfg), "and reads back");
         back.nds_hd = 1;
         back.save_config_file(&path);
-        Config::with_defaults().save_config_file(&join_path(&dir, "hd_default.yml"));
+        Config::with_defaults().save_config_file(&join_path(&dir, "hd_default.json"));
         check(
-            read_text(&path).lines().count() == read_text(&join_path(&dir, "hd_default.yml")).lines().count()
+            read_text(&path).lines().count() == read_text(&join_path(&dir, "hd_default.json")).lines().count()
                 && !read_text(&path).contains("\"nds\"")
-                && !read_text(&path).contains("hd:"),
+                && !read_text(&path).contains("\"hd\""),
             "native again: the line goes",
         );
-        std::fs::write(&path, read_text(&join_path(&dir, "hd_default.yml")) + "nds:\n  hd: 9\n").unwrap();
+        std::fs::write(&path, read_text(&join_path(&dir, "hd_default.json")).replacen('{', r#"{"nds": {"hd": 9},"#, 1))
+            .unwrap();
         check(load_config_file(&path).nds_hd == 4, "a value past 4x reads as 4x");
         let mut r = load_config_file(&path);
         r.reset_to_defaults();

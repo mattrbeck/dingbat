@@ -248,7 +248,7 @@ pub fn resolve(on: bool, gba: bool, cgb: bool, sgb: bool) -> LcdPanel {
     }
 }
 
-/// Tolerant parse for config files: `auto` and the panel names are all ON;
+/// Tolerant parse of a setting: `auto` and the panel names are all ON;
 /// unknown is off (docs/dev/lcd_response.md, "Settings migration").
 pub fn parse_enabled(s: &str) -> bool {
     matches!(

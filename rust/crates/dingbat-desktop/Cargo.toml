@@ -44,7 +44,7 @@ dingbat-applepack = { path = "../dingbat-applepack" }
 # pkg-config (Homebrew's 3.4 on a Mac; the packaged builds' static one, built
 # by .github/scripts/build-sdl3.sh); never built from source here.
 sdl3-sys = { version = "0.7", optional = true }
-# online_link.rs's messages
+# online_link.rs's messages, config.rs's settings file
 serde_json = "1"
 # online_link.rs's random ids
 getrandom = "0.3"

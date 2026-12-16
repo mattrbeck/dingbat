@@ -119,7 +119,7 @@ order:
     rust/tools/ci.sh signaling
     rust/tools/ci.sh cli
     rust/tools/ci.sh refs check # DINGBAT_ROM_CACHE, DINGBAT_NDS_ROMS
-    rust/tools/fuzz.sh gbstate  # also gbastate, inflate, zip, gbrom, gbarom, gbsave, gbasave, ndsrom, config
+    rust/tools/fuzz.sh gbstate  # also gbastate, inflate, zip, gbrom, gbarom, gbsave, gbasave, ndsrom
 
 - **changes** decides which jobs a push needs (`ci_changes.py`).
 - **tests**: `generated` first (the HLE BIOS images and the GBA dispatch

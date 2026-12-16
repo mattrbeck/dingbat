@@ -22,7 +22,6 @@ pub use std::time::SystemTime;
 
 pub use dingbat_core::common::atomicfile::*;
 pub use dingbat_core::common::cheats::*;
-pub use dingbat_core::common::config::*;
 pub use dingbat_core::common::input::*;
 pub use dingbat_core::common::lcd_response::*;
 pub use dingbat_core::common::linksync::*;
@@ -40,6 +39,7 @@ pub use dingbat_desktop::sys::imgui::*;
 pub use dingbat_desktop::sys::sdl::*;
 
 pub use dingbat_desktop::cheats_widget::*;
+pub use dingbat_desktop::config::*;
 pub use dingbat_desktop::config_editor::*;
 pub use dingbat_desktop::controller_widget::*;
 pub use dingbat_desktop::file_explorer::*;
@@ -68,7 +68,7 @@ pub use dingbat_desktop::{game_load, game_lock, gb_debug, gba_debug, held_input,
 // `active` is OnlineLink's (lcd_response's is not used here).
 pub use dingbat_desktop::online_link::active;
 // The binding keycode mask: config.rs's (SDL's is the same value).
-pub use dingbat_core::common::config::SDLK_SCANCODE_MASK;
+pub use dingbat_desktop::config::SDLK_SCANCODE_MASK;
 #[cfg(feature = "gui_driver")]
 pub use dingbat_desktop::gui_driver;
 
