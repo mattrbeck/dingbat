@@ -1,6 +1,6 @@
 # Privacy
 
-Last updated 15 December 2026. Covers dingbat.gg and the dingbat app for iPhone and iPad.
+Last updated 16 December 2026. Covers dingbat.gg and the dingbat app for iPhone and iPad.
 
 dingbat has no accounts of its own, no ads and no analytics, and it does not track you. Your games and saves stay on your device unless you use one of the optional features below.
 
@@ -23,7 +23,7 @@ If you sign in with Google, dingbat asks for two things:
 - **A hidden folder in your Drive that only dingbat uses.** dingbat cannot see your other files.
 - **Your email address,** to show which account is signed in. It is kept on your device.
 
-dingbat then copies these to that folder, so your other devices can fetch them: your games, saves, save states, the last picture from each game, your library list, and your save webhook address if you set one. Nintendo DS games and their saves are not copied. The files sit in your Google account. dingbat's developer cannot see them.
+dingbat then copies these to that folder, so your other devices can fetch them: your games, saves, save states, the last picture from each game, your library list, and your save webhook address if you set one. The files sit in your Google account. dingbat's developer cannot see them.
 
 Signing in, and staying signed in, passes Google's sign-in codes and tokens through `signal.dingbat.gg`. The server hands them on and does not store them. Your device keeps the tokens.
 
