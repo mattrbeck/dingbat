@@ -22,13 +22,20 @@ import notify
 ///                                               head, and its run started
 ///   com.mattrb.dingbat.debug.pictures-stop      the run's Stop
 ///   com.mattrb.dingbat.debug.sheet-clip         Save a Clip, over the game
+///   com.mattrb.dingbat.debug.sheet-close        the sheet up closes
+///   com.mattrb.dingbat.debug.clip-export        Clip that! of the last 10 s
+///   com.mattrb.dingbat.debug.open-next          "Open in dingbat" of the file
+///                                               in tmp/e2e-open/<n>, n = 1, 2, ...
+///   com.mattrb.dingbat.debug.rom-clash-both     the same-name question's Keep both
+///   com.mattrb.dingbat.debug.pull               a quiet Drive pull, as the poll's
 ///
 /// The interruption and route notifications are the ones AVAudioSession
 /// posts, with the userInfo it gives them, so what runs is the app's own
 /// observers; the pad is a real GameController connection.
 ///
 /// State: `com.mattrb.dingbat.debug.state` (notify_get_state), bit 0 the game
-/// paused, bit 1 the menu open, bit 2 a game running, bits 8-15 the first
+/// paused, bit 1 the menu open, bit 2 a game running, bit 3 the sync's ring
+/// (DriveSync.Status.syncing), bits 8-15 the first
 /// extended gamepad's playerIndex + 1 (0 none), bits 16-24 what the last
 /// GCControllerDidDisconnect saw (lastDisconnect). Motion: bit 40 the game
 /// menu has been drawn part-way in, bit 41 part-way out, bit 42 either with
@@ -78,6 +85,19 @@ enum DebugEvents {
             }),
             ("pictures-stop", { AddPictures.debugLog("stop"); AddPictures.shared.cancel() }),
             ("sheet-clip", { AppModel.shared.openSheet(.clip) }),
+            ("sheet-close", { SheetNav.close() }),
+            ("clip-export", {
+                ClipExporter.shared.exportClip(startAgo: 600, endAgo: 0, slug: "clip10s", label: "The last 10s")
+            }),
+            ("open-next", {
+                opened += 1
+                let dir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("e2e-open/\(opened)")
+                guard let f = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil))?.first
+                else { return }
+                Task { @MainActor in await AppModel.shared.openIncoming(f) }
+            }),
+            ("rom-clash-both", { AppModel.shared.answerRomClash(.both) }),
+            ("pull", { Task { @MainActor in await DriveSync.shared.pull() } }),
         ]
         for (name, run) in handlers {
             var token: Int32 = 0
@@ -98,6 +118,8 @@ enum DebugEvents {
     /// At the last GCControllerDidDisconnect: extended pads still listed + 1,
     /// and bit 8 whether the one gone had an extended profile.
     private static var lastDisconnect: UInt64 = 0
+    /// Files opened so far through open-next.
+    private static var opened = 0
 
     private static func interruption(_ type: AVAudioSession.InterruptionType, resume: Bool) {
         var info: [AnyHashable: Any] = [AVAudioSessionInterruptionTypeKey: type.rawValue]
@@ -115,6 +137,7 @@ enum DebugEvents {
         if s.paused { v |= 1 }
         if m.menuOpen { v |= 2 }
         if s.game != nil { v |= 4 }
+        if DriveSync.shared.status == .syncing { v |= 8 }
         if let c = GCController.controllers().first(where: { $0.extendedGamepad != nil }) {
             v |= UInt64((c.playerIndex.rawValue + 1) & 0xFF) << 8
         }
