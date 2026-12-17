@@ -280,14 +280,19 @@ final class NetLink: ObservableObject {
         return 180
     }()
     static let resumePairDeadline: TimeInterval = 20
-    /// DEBUG builds take `-link-accept-mismatch` (tests): the different-game
-    /// question answers itself yes.
-    static let acceptMismatch: Bool = {
+    /// DEBUG builds (tests) answer the different-game question themselves:
+    /// `-link-accept-mismatch` yes, `-link-decline-mismatch` no, each once
+    /// the question has been up `-link-mismatch-after <s>` seconds (0).
+    static let autoMismatch: (yes: Bool, after: TimeInterval)? = {
         #if DEBUG
-        return ProcessInfo.processInfo.arguments.contains("-link-accept-mismatch")
-        #else
-        return false
+        let a = ProcessInfo.processInfo.arguments
+        var after: TimeInterval = 0
+        if let i = a.firstIndex(of: "-link-mismatch-after"), i + 1 < a.count,
+           let v = TimeInterval(a[i + 1]) { after = v }
+        if a.contains("-link-decline-mismatch") { return (false, after) }
+        if a.contains("-link-accept-mismatch") { return (true, after) }
         #endif
+        return nil
     }()
     /// The friend's gap is at most about twice the prediction window.
     static let sentLogMax = 128
@@ -1078,7 +1083,16 @@ final class NetLink: ObservableObject {
                     rb.needRom = true
                     rb.mismatchAsked = true
                     mismatchTitle = rb.peerTitle
-                    if Self.acceptMismatch { answerMismatch(true) } else { askingMismatch = true }
+                    if let auto = Self.autoMismatch, auto.after == 0 {
+                        answerMismatch(auto.yes)
+                    } else {
+                        askingMismatch = true
+                        if let auto = Self.autoMismatch {
+                            DispatchQueue.main.asyncAfter(deadline: .now() + auto.after) { [weak self] in
+                                if self?.askingMismatch == true { self?.answerMismatch(auto.yes) }
+                            }
+                        }
+                    }
                 }
             } else {
                 sendOurState(rb, s)
