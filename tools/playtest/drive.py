@@ -26,7 +26,8 @@ whether the game has just been saved. Then:
   - checkpoints are taken the first time a screen reads as the title, the
     first time it reads as play, and at the save
   - it stops once the save reads as done, or the lead emulator's battery
-    file (`flush`ed after every step) has been written (then runs 120 frames so the
+    file (`flush`ed after every step) has been written; then it waits
+    until every emulator's battery file has stopped changing (then runs 120 frames so the
     battery write lands), or after --max-steps
 
 [load] is then played the same way from each emulator's own save, until
@@ -56,8 +57,10 @@ HOLD, AFTER = 6, 40
 LOOP = 3               # a screen seen this often is a loop
 SEEK_SAVE = ('The game is in play now: find a way to save. Open the menus (START, or A or B outside a menu) '
              'and look for an entry like Save, Record, Diary or Rest; in a town, a save point, inn or church.')
-SAVE_WRITE = 120       # frames after the save reads done, for the write
+SAVE_WRITE = 60        # frames past the last battery write, then the checkpoint
 SURE = 0.8             # a yes/no answer counts from this probability
+PLAY_AFTER = 60        # with no title seen, "in play" counts from this step
+TEXTS = 3              # lines of game text remembered for the prompt
 
 CHECKS = {
     'title': 'The screen is the game\'s title screen (the logo, usually with PRESS START).',
@@ -90,6 +93,7 @@ class Driver:
         self.dir = os.path.join(OUT, 'drive', name)
         os.makedirs(os.path.join(self.dir, 'screens'), exist_ok=True)
         self.history, self.prev = [], None
+        self.texts = []
         self.seen, self.tried = {}, {}
         self.checkpoints = set()
         self.calls, self.cost, self.steps = 0, 0.0, 0
@@ -103,6 +107,11 @@ class Driver:
         h = self.lead.hash()
         png = os.path.join(self.dir, 'screens', f'{self.sess.section}-{self.steps:04}-{h[:8]}.png')
         img.write_png(png, img.upscale(img.read_ppm(ppm), 2))
+        # directions given in a text box are gone once it closes: keep the
+        # last few sentences the game showed
+        text = self.sess.reader.read(ppm, key=h)['text'].replace(' | ', ' ')
+        if len(text.split()) >= 4 and not any(text in t or t in text for t in self.texts[-1:]):
+            self.texts = (self.texts + [text[:160]])[-TEXTS:]
         return h, png
 
     def do(self, *lines):
@@ -134,6 +143,30 @@ class Driver:
         tok, cost = decide.tokens_and_cost(model[1], r)
         self.cost += cost or 0
 
+    def settle(self, most=20):
+        """Waits in steps of 60 frames until no emulator's battery file has
+        changed for two steps: emulators write a save at different speeds
+        (mGBA takes longer over a Gen3 flash save than dingbat)."""
+        def files():
+            out = {}
+            for n, ex in self.sess.execs.items():
+                try:
+                    ex.emu.cmd('flush')
+                except emulib.DriverError:
+                    continue        # no flush (the second reference)
+                p = ex.emu.save_path
+                out[n] = open(p, 'rb').read() if os.path.exists(p) else b''
+            return out
+        last, still = files(), 0
+        for _ in range(most):
+            self.do('wait 60')
+            now = files()
+            still = still + 1 if now == last else 0
+            last = now
+            if still >= 2:
+                return True
+        return False
+
     def written(self):
         """The lead emulator's battery file as it stands (`flush` first)."""
         try:
@@ -157,6 +190,9 @@ class Driver:
         self.seen[h] = self.seen.get(h, 0) + 1
         tried = self.tried.setdefault(h, set())
         note = []
+        if self.texts:
+            note.append('Text the game showed recently, oldest first: '
+                        + ' / '.join(f'"{t}"' for t in self.texts) + '.')
         if self.seek_save and 'in_play' in self.checkpoints:
             note.append(SEEK_SAVE)
         if self.seen[h] >= LOOP:
@@ -174,9 +210,12 @@ class Driver:
         record = {'step': self.steps, 'frame': self.lead.frame, 'screen': h, 'flags': flags,
                   'choice': button.get('choice'), 'confidence': button.get('confidence'),
                   'escalated': bool(button.get('escalated')), 'pressed': None, 'rejected': []}
-        for flag in ('title', 'playing'):
-            if flags.get(flag, 0) >= SURE:
-                self.checkpoint('title' if flag == 'title' else 'in_play')
+        if flags.get('title', 0) >= SURE:
+            self.checkpoint('title')
+        # an intro or attract demo can look like play: before the title it
+        # is not
+        if flags.get('playing', 0) >= SURE and ('title' in self.checkpoints or self.steps >= PLAY_AFTER):
+            self.checkpoint('in_play')
         if flags.get('saved', 0) >= SURE:
             record['pressed'] = 'SAVED'
             self.trace.write(json.dumps(record) + '\n')
@@ -239,6 +278,8 @@ def drive(rom, name, title, goal, model, fallback, escalate, emus, rtc, max_step
     try:
         saved = d.play(CHECKS, max_steps, 'saved')
         if saved:
+            if not d.settle():
+                log('[new] a battery file was still changing after 1200 frames')
             d.do(f'wait {SAVE_WRITE}')
             d.checkpoint('saved')
         new_script = d.sess.render()
@@ -273,7 +314,7 @@ def drive(rom, name, title, goal, model, fallback, escalate, emus, rtc, max_step
     with open(rom, 'rb') as f:
         f.seek(0xAC)
         code = f.read(4).decode('ascii', 'replace')
-    head = [f'@title {title}', f'@file {os.path.basename(rom)}', f'@game {code}',
+    head = [f'@title {title}', f'@file {os.path.basename(rom)}', f'@game {code}', f'@chip {rominfo["chip"]}' + (' + RTC' if rominfo['rtc'] else ''),
             f'@frozen {",".join(saves or emus)}']
     if not saved:
         head.append('@save skip: drive.py did not reach a save')

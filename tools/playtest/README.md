@@ -320,8 +320,16 @@ back to a screen seen three times, is rewound and the next likeliest button
 tried; an unsure answer (`--escalate`) goes to a second model. Once in play
 the prompt asks for a way to save (`--hint` says where, when known), and
 the save counts as done when the lead emulator's battery file changes, even
-if the model missed the screen. Checkpoints go where the model says the
-screen is the title and the game in play, and after the save. Run `playtest.py shorten` and `run` on what it writes.
+if the model missed the screen; the route then waits until every
+emulator's battery file has stopped changing (mGBA writes a Gen3 flash save
+slower than dingbat). The last few sentences the game showed stay in the
+prompt, since directions vanish when a text box closes. Checkpoints go
+where the model says the screen is the title and the game in play (only
+after the title, or after 60 steps: an intro can look like play), and after
+the save. A driven route presses every ~46 frames, so `shorten` finds
+little to cut in it. What it cannot do yet: explore a map to reach a
+story-gated save (Medabots), or find a save it is not told about (Monster
+Rancher Advance). Run `playtest.py shorten` and `run` on what it writes.
 
 ## Game list
 
