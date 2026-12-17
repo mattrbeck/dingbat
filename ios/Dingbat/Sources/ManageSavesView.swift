@@ -67,8 +67,14 @@ struct ManageSavesView: View {
             guard let p = AppModel.shared.pendingImport else { return }
             AppModel.shared.pendingImport = nil
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-                if p.fileName.lowercased().hasSuffix(".state") { importState(p.data) }
-                else { importSave(p.data, fileName: p.fileName) }
+                if p.fileName.lowercased().hasSuffix(".state") {
+                    // It came from outside the app: the player says so before it replaces the game.
+                    ask = SheetAsk(title: "Load state?",
+                                   message: "\"\(p.fileName)\" will replace where you are in the running game.",
+                                   confirm: "Load") { importState(p.data) }
+                } else {
+                    importSave(p.data, fileName: p.fileName)
+                }
             }
         }
         .alert(notice ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
