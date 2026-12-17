@@ -34,82 +34,49 @@ jobs:
         # file the clients would misread never goes out.
         run: node tools/status/validate.mjs web/status.json
 
-      - name: Name the core's build
-        # web/em.{js,wasm} and web/nds/nds.{js,wasm}: the Rust core and its
-        # DS core (rust/web-em/build.sh). Their bytes follow from the git
-        # trees below, the toolchain and Emscripten: an unchanged build
-        # comes from the cache, not a release build of both. test.yml's wasm
-        # job names it the same way, so either workflow's build is the
-        # other's cache hit.
-        id: core-key
-        run: |
-          set -eo pipefail
-          trees=$(for p in rust/Cargo.lock rust/Cargo.toml rust/.cargo rust/crates/dingbat-core \
-                rust/crates/dingbat-em rust/crates/dingbat-em-nds rust/web-em; do
-              git rev-parse "HEAD:$p" 2>/dev/null || echo "none $p"
-            done | sha256sum | cut -c1-16)
-          echo "key=web-core-${{ runner.os }}-rust${RUST_VERSION}-emsdk4.0.23-${trees}" >> "$GITHUB_OUTPUT"
-
-      - name: Cache the core's build
-        id: core-cache
-        uses: actions/cache@v4
-        with:
-          path: |
-            web/em.js
-            web/em.wasm
-            web/nds/nds.js
-            web/nds/nds.wasm
-          key: ${{ steps.core-key.outputs.key }}
-
-      - name: Cache Emscripten
-        if: steps.core-cache.outputs.cache-hit != 'true'
-        uses: actions/cache@v4
-        with:
-          path: ~/emsdk
-          key: emsdk-${{ runner.os }}-4.0.23
-
+      # The core (web/em.{js,wasm}, web/nds/nds.{js,wasm}) and the toolchain
+      # that builds it come from no cache: any job on main can write a cache
+      # entry, test.yml's run third-party code (npm, rust-cache, browsers),
+      # and what this job builds is what every player is offered as an
+      # update. The build is reproducible, so an unchanged core still hashes
+      # as the live one ("Pick the version").
       - name: Install Emscripten
-        # As test.yml's wasm job (the two share the cache above).
-        if: steps.core-cache.outputs.cache-hit != 'true'
         run: .github/scripts/install-emsdk.sh 4.0.23
 
       - name: Install Rust
-        if: steps.core-cache.outputs.cache-hit != 'true'
         run: |
           .github/scripts/retry.sh 3 rustup toolchain install "$RUST_VERSION" \
             --profile minimal --target wasm32-unknown-emscripten --no-self-update
           echo "RUSTUP_TOOLCHAIN=$RUST_VERSION" >> "$GITHUB_ENV"
 
-      - name: Cache cargo's registry
-        if: steps.core-cache.outputs.cache-hit != 'true'
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-          key: cargo-registry-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
-          restore-keys: cargo-registry-${{ runner.os }}-
-
       - name: Build the core's WASM
-        # The crates first (a network fetch, retried), then the build from
-        # them, as Cargo.lock pins them.
-        if: steps.core-cache.outputs.cache-hit != 'true'
+        # The crates first (a network fetch, retried, each checked against
+        # Cargo.lock's checksum), then the build from them.
         run: |
           set -eo pipefail
           (cd rust && ../.github/scripts/retry.sh 3 cargo fetch --locked)
           CARGO_FLAGS="--locked --offline" JOBS=4 rust/web-em/build.sh
 
       - name: Check the core's build
-        # A cache hit included: sw.js precaches em.{js,wasm} and lists the DS
-        # core's two.
+        # sw.js precaches em.{js,wasm} and lists the DS core's two.
         run: |
           for f in web/em.js web/em.wasm web/nds/nds.js web/nds/nds.wasm; do
             test -s "$f" || { echo "::error::$f is missing or empty"; exit 1; }
           done
 
-      - name: Leave out the DS dev page
-        # tools/serve_nds_dev.sh's standalone core page and its probes.
-        run: rm -f web/nds.html web/nds/nds-page.js web/nds/audio-probe.mjs web/nds/shot.mjs
+      - name: Leave out what only development uses
+        # Served from the site's origin, a test or bench page shares the
+        # players' storage and service worker (bench/settings.html
+        # unregisters it; lattest.html adds a game to the library) and has
+        # no CSP. The DS dev page is tools/serve_nds_dev.sh's.
+        run: |
+          set -eo pipefail
+          cd web
+          rm -rf bench e2e tests types signaling node_modules
+          rm -f serve.py lattest.html lattest-bridge.js package.json package-lock.json ./*.test.mjs \
+            nds.html nds/nds-page.js nds/audio-probe.mjs nds/shot.mjs
+          left=$(find . -name '*.test.mjs' -o -name '*.e2e.mjs' -o -name 'lattest*' -o -name 'serve*.py')
+          [ -z "$left" ] || { echo "::error::development files left in the site: $left"; exit 1; }
 
       - name: Stamp the core's size
         # em.wasm's decoded size, for the download progress a launch waiting
@@ -206,10 +173,7 @@ jobs:
         run: |
           set -eo pipefail
           content=$(cd web && find . -type f \
-              ! -path './bench/*' ! -path './e2e/*' ! -path './tests/*' \
-              ! -path './types/*' ! -path './signaling/*' ! -path './node_modules/*' \
-              ! -name '*.test.mjs' ! -name 'package.json' ! -name 'package-lock.json' \
-              ! -name 'serve.py' ! -name 'lattest.html' ! -name 'lattest-bridge.js' ! -name 'status.json' \
+              ! -path './node_modules/*' ! -name 'status.json' \
               ! -name 'notices.txt' ! -name 'licence.txt' -print0 \
             | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -c1-16)
           live=$(curl -fsS --max-time 30 \

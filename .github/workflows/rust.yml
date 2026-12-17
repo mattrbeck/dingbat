@@ -65,7 +65,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Rust
         run: .github/scripts/retry.sh 3 rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-unknown-emscripten
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: rust -> target
           # main's only: a branch restores main's.
@@ -150,11 +150,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Rust
         run: .github/scripts/retry.sh 3 rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target x86_64-unknown-linux-musl
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: rust -> target
-          key: signaling
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # No build cache: this binary goes on the server that holds the
+      # Google client secret, and any job on main can write a cache entry.
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -184,7 +181,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Rust
         run: .github/scripts/retry.sh 3 rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: rust -> target/fuzz
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -248,7 +245,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Rust
         run: .github/scripts/retry.sh 3 rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-unknown-emscripten
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: rust -> target
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -293,7 +290,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Rust
         run: .github/scripts/retry.sh 3 rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: rust -> target
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -319,7 +316,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Rust
         run: .github/scripts/retry.sh 3 rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: rust -> target
           save-if: ${{ github.ref == 'refs/heads/main' }}
