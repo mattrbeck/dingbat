@@ -194,7 +194,7 @@ pub fn render_online_section(app: &mut App) {
         igTextWrapped(&if title.is_empty() {
             "Your friend is playing a different game.".to_string()
         } else {
-            format!("Your friend is playing \u{201c}{}\u{201d}.", title)
+            format!("Your friend is playing \"{}\".", title)
         });
         igTextWrapped("To link different games, you'll each send the other a temporary copy of your game.");
         if igButton("Cancel##online_mismatch", ImVec2 { x: 0.0, y: 0.0 }) {
