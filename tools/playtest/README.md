@@ -273,6 +273,39 @@ finding (an emulator that reaches a screen late has a timing difference), not
 something the script should wait out. Add `@title`/`@file` and save it as
 `scripts/<sha1>.play`.
 
+## Shortening a route
+
+```
+playtest.py shorten <sha1>            # writes out/shorten/<sha1>.play and out/shorten/<sha1[:12]>/report.json
+playtest.py shorten <sha1> --write    # replaces scripts/<sha1>.play
+```
+
+Replays the script in lockstep on its `@frozen` emulators plus `dingbat`
+and, from a save state at each step, cuts every `wait`, `press ... after=`
+and `tap` to the fewest frames that still reach the same checkpoint screen on
+all of them, plus `--margin` frames (default 4, as when a script is frozen).
+It also tries a press of A or START at the start of a long wait (`--skip`),
+which is how an intro that a button skips gets skipped. The new route is
+replayed from boot at the end: it must reach the same checkpoints and, in
+`[new]`, write a save of the same size (and the same player fields, for
+games with a decoder in `saves.py`). Steps after a section's last checkpoint
+are left alone. A checkpoint whose screen moved from the original's (a clock
+on screen, a different menu entry) is printed as DRIFT to look at.
+
+A shortened script is a new baseline for the train: the game's next train
+plays it as a changed script.
+
+## Decision models as drivers (experimental)
+
+`decide.py` scores hosted decision models (Gemini Decision, Jev, and others
+through OpenRouter) on the screens the corpus already has: `decide.py data`
+replays scripts and keeps the screen before each input with the button the
+script pressed; `decide.py eval --model BACKEND:MODEL` asks each model which
+button to press and writes `out/decide/report.md` (agreement, latency, cost).
+Keys come from `OPENROUTER_API_KEY`, `GEMINI_API_KEY`, `TYPESAFE_API_KEY`;
+`--dry-run` builds the requests and sends nothing. Answers are cached by
+request.
+
 ## Game list
 
 `games.json` is the target list: the popular library plus carts whose save
@@ -294,6 +327,8 @@ found in the ROM.
 | `pipeline.py` | `run`: the whole flow and report |
 | `library.py` | ROM lookup by SHA-1 |
 | `freeze.py` / `freeze_all.py` | condition script -> frozen input timeline |
+| `shorten.py` | `shorten`: the same route in fewer frames (`tests/test_shorten.py`) |
+| `decide.py` | decision models scored against the corpus's own inputs (`tests/test_shorten.py`) |
 | `audio.py` | audio features, comparison, WAV clips |
 | `report.py` | suite -> findings (who stands alone at each difference) |
 | `divergences.py` | suite -> every frame, load, save and harness difference with a triage tier (S1 act ... S4 noted, R reference-side) from who stands alone, how big, and whether it lasts; `--prev` marks what is new (`tests/test_divergences.py`) |

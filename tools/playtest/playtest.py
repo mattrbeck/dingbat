@@ -9,6 +9,7 @@ emulator. See README.md.
   playtest.py serve NAME --rom ROM [--emus ...] [--save FILE | --save-dir DIR]
   playtest.py do NAME STEP...
   playtest.py freeze SHA1|SCRIPT [--rom ROM] [--write]
+  playtest.py shorten SHA1|SCRIPT [--rom ROM] [--write]
   playtest.py sha1 ROM
 """
 import argparse
@@ -57,6 +58,16 @@ def main():
     p.add_argument('--rtc', type=int, default=DEFAULT_RTC)
     p.add_argument('--write', action='store_true',
                    help='move the condition script to scripts/source/ and write the frozen one in its place')
+
+    p = sub.add_parser('shorten', help='the same route in fewer frames (shorten.py)')
+    p.add_argument('script', help='script path, or the sha1 of scripts/<sha1>.play')
+    p.add_argument('--rom')
+    p.add_argument('--rtc', type=int, default=DEFAULT_RTC)
+    p.add_argument('--emus', default=None,
+                   help="default: the script's @frozen emulators and dingbat (the shipped HLE BIOS)")
+    p.add_argument('--margin', type=int, default=session.SLACK, help='frames kept past the shortest that passes')
+    p.add_argument('--skip', default='A,START', help='keys tried at the start of a long wait (empty: none)')
+    p.add_argument('--write', action='store_true', help='replace scripts/<sha1>.play (default: out/shorten/)')
 
     p = sub.add_parser('do')
     p.add_argument('name')
@@ -122,6 +133,8 @@ def main():
                       lockstep=not args.no_lockstep)
     elif args.cmd == 'freeze':
         sys.exit(freeze_cmd(args))
+    elif args.cmd == 'shorten':
+        sys.exit(shorten_cmd(args))
     elif args.cmd == 'do':
         replies = session.send(args.name, args.steps, args.out)
         if args.json:
@@ -349,6 +362,34 @@ def freeze_cmd(args):
         print(f'frozen: {path} (condition script kept in scripts/source/)')
     else:
         print(frozen)
+    return 0
+
+
+def shorten_cmd(args):
+    import script
+    import shorten
+    path = args.script
+    if not os.path.exists(path) and re.fullmatch(r'[0-9a-f]{40}', path):
+        path = os.path.join(HERE, 'scripts', path + '.play')
+    sha1 = os.path.basename(path)[:-5]
+    rom = args.rom or resolve(args.out, sha1)
+    if args.emus:
+        emus = args.emus.split(',')
+    else:
+        meta = script.parse(open(path).read())['meta']
+        emus = (meta.get('frozen') or ','.join(session.AUTHORING)).split(',')
+        emus += [] if 'dingbat' in emus else ['dingbat']
+    try:
+        text, report = shorten.shorten(path, rom, args.out, args.rtc, emus, margin=args.margin,
+                                       skip=[k for k in args.skip.split(',') if k])
+    except shorten.ShortenFailed as e:
+        print(f'SHORTEN FAILED: {e}')
+        return 1
+    dest = path if args.write else os.path.join(args.out, 'shorten', sha1 + '.play')
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    open(dest, 'w').write(text)
+    json.dump(report, open(os.path.join(args.out, 'shorten', sha1[:12], 'report.json'), 'w'), indent=1)
+    print(f'written: {dest}')
     return 0
 
 
