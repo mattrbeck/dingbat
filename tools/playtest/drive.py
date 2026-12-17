@@ -26,7 +26,7 @@ whether the game has just been saved. Then:
   - checkpoints are taken the first time a screen reads as the title, the
     first time it reads as play, and at the save
   - it stops once the save reads as done, or the lead emulator's battery
-    file (`flush`ed after every step) has been written; then it waits
+    file (`flush`ed after every step) has been written after the title; then it waits
     until every emulator's battery file has stopped changing (then runs 120 frames so the
     battery write lands), or after --max-steps
 
@@ -94,6 +94,7 @@ class Driver:
         os.makedirs(os.path.join(self.dir, 'screens'), exist_ok=True)
         self.history, self.prev = [], None
         self.texts = []
+        self.split = None      # (step, frame, key) since which the emulators' screens differ
         self.seen, self.tried = {}, {}
         self.checkpoints = set()
         self.calls, self.cost, self.steps = 0, 0.0, 0
@@ -239,15 +240,24 @@ class Driver:
             # let the game run, which a fade or a timer needs
             record['pressed'] = looping or 'WAIT'
             self.act(record['pressed'])
+        # a route that parts the emulators for good (a random preset name,
+        # a timer) leaves saves that cannot be compared; an intro a frame
+        # apart that comes back together does not count
+        if len({ex.emu.hash() for ex in self.sess.execs.values()}) <= 1:
+            self.split = None
+        elif self.split is None:
+            self.split = (self.steps, self.lead.frame, record['pressed'])
         self.history.append('waited' if record['pressed'] == 'WAIT' else f'pressed {record["pressed"]}')
         self.prev = png
         # the battery file says a save happened even when the screen
         # saying so goes by unrecognised
         now = self.battery is not None and self.written()
-        record['battery'] = bool(now and now != self.battery and now.strip(b'\xff') and now.strip(b'\0')
-                                 and 'in_play' in self.checkpoints)
-        if now is not False and 'in_play' not in self.checkpoints:
-            self.battery = now      # a game may format its save at boot
+        # a game may format its save at boot; after the title a write is
+        # the game's own (a profile, a new file, a save)
+        armed = 'title' in self.checkpoints or 'in_play' in self.checkpoints or self.steps >= PLAY_AFTER
+        record['battery'] = bool(armed and now and now != self.battery and now.strip(b'\xff') and now.strip(b'\0'))
+        if now is not False and not armed:
+            self.battery = now
         self.trace.write(json.dumps(record) + '\n')
         self.trace.flush()
         return 'saved' if record['battery'] else None
@@ -277,6 +287,9 @@ def drive(rom, name, title, goal, model, fallback, escalate, emus, rtc, max_step
     saved = False
     try:
         saved = d.play(CHECKS, max_steps, 'saved')
+        if d.split:
+            log(f'[new] the emulators\' screens differ from step {d.split[0]} (frame {d.split[1]}, '
+                f'after {d.split[2]}) to the end: check the route\'s saves before trusting it')
         if saved:
             if not d.settle():
                 log('[new] a battery file was still changing after 1200 frames')
@@ -286,7 +299,7 @@ def drive(rom, name, title, goal, model, fallback, escalate, emus, rtc, max_step
     finally:
         d.sess.close()
         d.trace.close()
-    report['new'] = {'saved': saved, 'steps': d.steps, 'calls': d.calls, 'cost': round(d.cost, 4),
+    report['new'] = {'saved': saved, 'split': d.split, 'steps': d.steps, 'calls': d.calls, 'cost': round(d.cost, 4),
                      'frames': d.lead.frame}
     savedir = os.path.join(d.sess.dir, 'saves')
     rominfo = saveslib.rom_info(rom)
