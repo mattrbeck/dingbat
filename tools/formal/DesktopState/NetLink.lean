@@ -5,6 +5,7 @@
 -- @models rust/crates/dingbat-desktop/src/app_fault.rs: caught guard_core core_fault
 -- @models rust/crates/dingbat-desktop/src/app_netlink.rs: render_link_window render_netlink_linked render_link_local render_link_network teardown_netlink linked_now establish_netlink link_ready link_cancel_setup link_auto_stop link_mid_frame service_netlink service_link_setup update_link_auto
 -- @models rust/crates/dingbat-desktop/src/main.rs: main new on_load
+-- @models rust/crates/dingbat-desktop/src/link_tabs.rs: new ask begin
 -- @models rust/crates/dingbat-desktop/src/link_cable.rs: init_link_cable close_server close_conn drop_pending cancel_setup begin_connecting auto_start auto_stop start_host start_join auto_listen begin_handshake poll_handshake connect_state connect_timeout start_connect service_setup update_auto teardown parse_host_port start_cli
 -- @models rust/crates/dingbat-core/src/gba/netlink.rs: poll_socket advance step_frame_for set_paused_net_link idle_net_link begin_net_link poll_hello abandon close shutdown
 -- @models rust/crates/dingbat-core/src/gba/netcore.rs: try_advance handle_msg handle_hello finish_unanswered master_complete remote_sio_driver_detached set_paused mid_frame new_net_core
@@ -13,7 +14,7 @@
 # The desktop network link cable
 
 Models the desktop app's Link Cable (`rust/crates/dingbat-desktop/src/`) at
-7d69f19a (2026-12-15). Written in 2026-09 against the Nim frontend at
+879966bdb (2026-12-16). Written in 2026-09 against the Nim frontend at
 a2e038f82: `step`, `pstep`, `rstep` and every `bug_*` on them are the record
 of that code. The fixed side (`stepF`, `pstepF`, `rstepF`) followed the fix
 rounds as shipped; this pass checked it against the Rust and brought it in
@@ -28,6 +29,23 @@ as the next word); `parse_host_port` takes its port through dingbat-util's
 `_` after a digit). `load_rom` passes no frozen GB clock to `build_core`;
 `load_state_slot` is refused while linked as before, and thaws a GBA clock
 only after a load. No state, event or step changed.
+
+879966bdb: the window's tab is `LinkTabs` (link_tabs.rs). `ask` (the
+command line's `--listen`, `--connect`, `--link-auto`) sets the tab and a
+pick; `begin` passes SetSelected for the picked tab, ends the pick when that
+tab draws, and while the pick holds a tab drawn before it (a new bar's
+first, Online) no longer changes the tab (`pick`, `drawF`). `stepR` is the
+fixed side as it was at 7d69f19a, kept for
+`bug_cli_link_cancelled_by_first_draw`. The pending flags are one `Pending`
+(`process_pending_state` and `core_fault` as before for this machine).
+
+Checked again against 017af9e56 (2026-12-16): after its loop `main` writes
+the saves still pending (`guard_core(app, process_pending_saves)`), after
+`teardown_netlink` has sent BYE and finished a torn frame, so a Save the
+window queued while parked is written from a whole frame; `on_delete` drops
+a queued Save of its slot first. Neither touches the link or this
+machine's state (the saves are `SavePersistence`'s). No state, event or
+step changed.
 
 | Rust | what the model takes from it |
 |---|---|
@@ -66,7 +84,8 @@ same phases in the same order every iteration:
 5. present: `render_imgui`. The Link Cable window draws one tab (`draw`),
    then menu clicks and the window's buttons run.
 6. After the loop: `link_auto_stop`, `link_cancel_setup`,
-   `teardown_netlink` (BYE), online `quitting`, `flush_saves`.
+   `teardown_netlink` (BYE), online `quitting`, the pending saves
+   (`guard_core(app, process_pending_saves)`), `flush_saves`.
 
 So the model is a program counter over those phases. User events are only
 accepted where the code receives them (SDL events in phase 3, ImGui clicks in
@@ -107,17 +126,16 @@ counterexample traces, and the code as it is now (`stepF`, `pstepF`,
   (`frameBye`), or a `NetLinkError` (EOF, reset, bad data, the stall
   timeout), with whether the core was parked at S+D of an exchange
   (`reply_wait`) when it raised. Part B models the clocks behind that.
-* The tabs: `tab` is `app.link_tab`, the tab the window drew last;
+* The tabs: `tab` is `app.link_tabs.tab`, the tab showing; `pick` is
+  `app.link_tabs.pick`, set by `ask` until the asked-for tab draws;
   `tabShown` is `app.link_tab_shown`, what `update_link_auto` last saw. The
   window draws any tab (`draw t`): ImGui changes it only after a click in
   the frame before, or on a SetSelected, and the model allows every
-  sequence. A new tab bar draws its first tab (Online), and
-  `render_link_window` sets `link_tab` to each tab it draws before testing
-  the next tab for the pick, so Online's draw clears the pick before the
-  picked tab is reached. Run headless against the vendored ImGui 1.92.4,
-  the window's loop drew Online on each of the first four frames; with the
-  pick kept apart, ImGui still draws Online first and the picked tab from
-  the second frame.
+  sequence. A new tab bar draws its first tab (Online) once before it takes
+  a SetSelected (run headless against the vendored ImGui 1.92.4: the picked
+  tab from the second frame). At 7d69f19a `render_link_window` set
+  `link_tab` to each tab it drew, so Online's draw cleared the pick before
+  the picked tab was reached (`stepR`).
 * The online link (app_online.rs, online_link.rs) is another machine and is
   taken as never active. With it active, the Local and Network tabs show
   only "Off while linked online" and `update_auto` starts nothing.
@@ -191,11 +209,13 @@ the listener, nobody frozen or stranded). `regress_partA`,
 traces on it. Nothing waits on the network but the 3 s close drain
 (`noNetWaitF_reachable`, `regress_net_waits`).
 
-Refuted for the Rust: `--listen`, `--connect` and `--link-auto` open the
-window asking for the Network or Local tab, but the new tab bar draws the
-Online tab, and the next `update_link_auto` takes that for the player
-leaving the asked-for tab and cancels the Host, the Join or the
-auto-pairing (`bug_cli_link_cancelled_by_first_draw`).
+Fixed in 879966bdb: at 7d69f19a `--listen`, `--connect` and `--link-auto`
+opened the window asking for the Network or Local tab, but the new tab bar
+drew the Online tab, and the next `update_link_auto` took that for the
+player leaving the asked-for tab and cancelled the Host, the Join or the
+auto-pairing (`bug_cli_link_cancelled_by_first_draw`, on `stepR`). Now no
+tab the window draws of its own accord cancels them (`cli_link_kept`,
+`cli_auto_kept`, for every run; `regress_cli_link_kept`).
 
 ## Found by reading, not modelled
 
@@ -208,10 +228,10 @@ auto-pairing (`bug_cli_link_cancelled_by_first_draw`).
   from `render_imgui` (Disconnect, File > Open or Recent, Emulation > Reset
   through `load_rom`) or after the loop, that frame runs outside `caught`:
   a core panic there ends the app instead of closing the game.
-* The Save States window's Save (`on_save`, in `render_imgui`) is not held
-  back by `link_mid_frame` as `process_pending_state` is: it can write a
-  state of a linked core parked inside a frame, possibly at S+D of an
-  exchange. Not checked whether such a state loads cleanly.
+* Fixed in 879966bdb: the Save States window's Save (`on_save`) was not
+  held back by `link_mid_frame` as `process_pending_state` is, and could
+  write a state of a linked core parked inside a frame. It now waits
+  (`Pending::slot_save`; `SavePersistence.mid_ok`).
 * The Local tab shows nothing of a handshake in progress: `auto` is off
   once a peer answers, so for that moment (up to the 30 s HELLO deadline)
   it reads "Open this tab in another dingbat window to link the two.".
@@ -299,7 +319,9 @@ structure St where
   rewinding : Bool := false        -- app.rewinding
   running   : Bool := true         -- app.running
   menu      : Bool := false        -- show_menu_bar(): the mouse moved recently
-  tab       : Tab := .online       -- app.link_tab
+  tab       : Tab := .online       -- app.link_tabs.tab
+  pick      : Bool := false        -- app.link_tabs.pick (the Rust at 879966bdb): `tab` was asked
+                                   -- for and has not been drawn yet
   tabShown  : Tab := .online       -- app.link_tab_shown
   -- ghosts
   desync    : Bool := false        -- the linked core's state was replaced outside the link protocol
@@ -882,11 +904,11 @@ def helloF (s : St) (h : Hs) : St :=
 
 /-- `establish_netlink` / `start_cli`: `--listen` is Host, `--connect` Join,
     begun before the loop with the Link Cable window open and asked to show
-    the Network tab (`link_tab_pick`). The peer, its connect and its
-    handshake are later phase-4 events. (A refused bind leaves only a status
-    line, as `wHost false` does.) -/
+    the Network tab (`link_tabs.ask(ltNetwork)`). The peer, its connect and
+    its handshake are later phase-4 events. (A refused bind leaves only a
+    status line, as `wHost false` does.) -/
 def cliF (s : St) (listen : Bool) : St :=
-  { loadRom s .gba with pc := .emu, win := true, tab := .network, status := .empty,
+  { loadRom s .gba with pc := .emu, win := true, tab := .network, pick := true, status := .empty,
                         setup := (if listen = true then .listening else .connecting),
                         server := listen }
 
@@ -970,8 +992,11 @@ def bootStepF (s : St) : Boot → St
   | .auto k =>
       { loadRom s k with win := (k.mk s.gen).isGba,
                          tab := (if (k.mk s.gen).isGba = true then .computer else s.tab),
+                         pick := (if (k.mk s.gen).isGba = true then true else s.pick),
                          pc := .emu }
-  | .badPort => { loadRom s .gba with pc := .emu, win := true, tab := .network, status := .cliBad }
+  | .badPort =>
+      { loadRom s .gba with pc := .emu, win := true, tab := .network, pick := true,
+                            status := .cliBad }
   | .cli .gb _ => { loadRom s .gb with pc := .emu }
   | .cli .gba listen => cliF s listen
 
@@ -1013,7 +1038,21 @@ def uiStepF (s : St) : Ev → St
       else { teardownF (cancelSetup (autoStop s)) with pc := .exited }
   | _ => s
 
-def stepF (s : St) (e : Ev) : St :=
+/-- The window draws tab `t` (`render_link_window`; nothing while it is
+    closed). The Rust (`LinkTabs::begin`): drawing the tab asked for ends
+    the pick; another tab drawn while the pick holds (a new bar's first tab)
+    leaves `tab` as asked; with no pick, `tab` is the tab drawn. `old`: the
+    Rust at 7d69f19a, where `render_link_window` set `link_tab` to every tab
+    it drew. -/
+def drawF (old : Bool) (s : St) (t : Tab) : St :=
+  if s.win = false then s
+  else if old = true then { s with tab := t }
+  else if t = s.tab then { s with pick := false }
+  else if s.pick = true then s
+  else { s with tab := t }
+
+/-- `old = false` is the Rust; `old = true` is it at 7d69f19a (`drawF`). -/
+def stepFX (old : Bool) (s : St) (e : Ev) : St :=
   match e with
   | .boot b => if s.pc = .boot then bootStepF s b else s
   | .emu o => if s.pc = .emu then { emuStepF s o with pc := .pend } else s
@@ -1039,11 +1078,16 @@ def stepF (s : St) (e : Ev) : St :=
   | .mouse b => if s.pc = .input then { s with menu := b } else s
   | .endInput => if s.pc = .input then { s with pc := .svc } else s
   | .svc o => if s.pc = .svc then { serviceSetupF (updateLinkAutoF s) o with pc := .draw } else s
-  | .draw t => if s.pc = .draw then { s with tab := (if s.win = true then t else s.tab), pc := .ui }
-               else s
+  | .draw t => if s.pc = .draw then { drawF old s t with pc := .ui } else s
   | e => if s.pc = .ui then uiStepF s e else s
 
+/-- The Rust. -/
+def stepF : St → Ev → St := stepFX false
+/-- The Rust at 7d69f19a (through 25fa12b58): the tabs as they were. -/
+def stepR : St → Ev → St := stepFX true
+
 def runF (s : St) (es : List Ev) : St := es.foldl stepF s
+def runR (s : St) (es : List Ev) : St := es.foldl stepR s
 
 inductive ReachableF : St → Prop where
   | init : ReachableF init
@@ -1096,7 +1140,7 @@ theorem Inv.congr {s t : St} (h : Inv s) (h1 : t.nl = s.nl) (h2 : t.core = s.cor
 theorem Inv.frame {s t : St} (h : Inv s)
     (e : t = { s with pc := t.pc, paused := t.paused, pendLoad := t.pendLoad, running := t.running,
                       menu := t.menu, win := t.win, winPrev := t.winPrev, host := t.host,
-                      freeze := t.freeze, gen := t.gen }) : Inv t := by
+                      freeze := t.freeze, gen := t.gen, pick := t.pick }) : Inv t := by
   rw [e]; exact h.congr rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
 
 theorem Inv.withStatus {s : St} (h : Inv s) (st : Status) (hst : st ≠ .linked) :
@@ -1451,7 +1495,7 @@ theorem safe_uiStepF {s : St} (h : Safe s) (hu : s.pc = .ui) (e : Ev) : Safe (ui
 
 theorem safe_stepF {s : St} (h : Safe s) (e : Ev) : Safe (stepF s e) := by
   have hi := h.inv
-  cases e <;> simp only [stepF] <;> (try split) <;> (try exact h)
+  cases e <;> simp only [stepF, stepFX] <;> (try split) <;> (try exact h)
   · exact safe_bootStepF h (by assumption) _
   · exact safe_of_inv ((inv_emuStepF hi _).frame rfl) (by simp)
   · exact safe_of_inv (hi.frame rfl) (by simp)
@@ -1487,7 +1531,7 @@ theorem safe_stepF {s : St} (h : Safe s) (e : Ev) : Safe (stepF s e) := by
     have hsy := h.drawSynced hd
     refine safe_of_inv ?_ (by simp)
     obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12⟩ := hi
-    constructor <;> (repeat' split) <;> simp_all
+    constructor <;> simp only [drawF] <;> (repeat' split) <;> simp_all
   all_goals exact safe_uiStepF h (by assumption) _
 
 theorem safeF_reachable {s : St} (h : ReachableF s) : Safe s := by
@@ -1652,15 +1696,19 @@ theorem freeze_uiStepF (s : St) (e : Ev) :
     | exact Or.inl trivial
     | exact Or.inl (by unfold loadStateF; split <;> rfl)
 
+theorem freeze_drawF (o : Bool) (s : St) (t : Tab) : (drawF o s t).freeze = s.freeze := by
+  unfold drawF; (repeat' split) <;> rfl
+
 theorem freeze_stepF (s : St) (e : Ev) :
     (stepF s e).freeze = s.freeze ∨ (stepF s e).freeze = .closeDrain := by
-  cases e <;> simp only [stepF] <;> (repeat' split) <;>
+  cases e <;> simp only [stepF, stepFX] <;> (repeat' split) <;>
     first
     | exact Or.inl rfl
     | exact Or.inl (freeze_bootStepF s _)
     | exact Or.inl ((freeze_serviceSetupF (updateLinkAutoF s) _).trans (freeze_updateLinkAutoF s))
     | exact Or.inl (freeze_emuStepF s _)
     | exact Or.inl (freeze_pendStepF s _)
+    | exact Or.inl (freeze_drawF false s _)
     | exact freeze_uiStepF s _
 
 theorem noNetWait_stepF {s : St} (h : NoNetWait s) (e : Ev) : NoNetWait (stepF s e) := by
@@ -1710,41 +1758,217 @@ theorem regress_net_waits :
       it .emuSkip false [] (.refused false false true) [] .network)).freeze = .none := by
   decide
 
-/-! ### Refuted for the Rust -/
+/-! ### The command line's tab
 
-/-- `--listen PORT` opens the window asking for the Network tab
-    (`establish_netlink`: `link_tab = ltNetwork`, `link_tab_pick`). The new
-    tab bar draws Online first, which sets `link_tab` to Online before the
-    loop reaches the Network tab, so no SetSelected is passed (run headless
-    against the vendored ImGui). Even with the pick kept, ImGui draws
-    Online on the bar's first frame. So the second `update_link_auto` sees the Network tab
-    left for Online and cancels the Host: the window stays on the Online
-    tab, and the Network tab, once clicked, shows the Host/Join form and no
-    status. `--connect` loses its Join the same way, and a handshake already
-    begun is abandoned with a BYE. `--link-auto` (`main`: `link_tab =
-    ltLocal`, `link_tab_pick`) probes for one iteration, then stops. -/
+At 7d69f19a (`stepR`) `--listen`, `--connect` and `--link-auto` were
+cancelled by the window's own first frame; 879966bdb keeps the asked-for tab
+until it has been drawn (`LinkTabs`, `pick`). -/
+
+/-- **Fixed in 879966bdb.** At 7d69f19a `--listen PORT` opened the window
+    asking for the Network tab (`establish_netlink`: `link_tab = ltNetwork`,
+    `link_tab_pick`). The new tab bar draws Online first, which set
+    `link_tab` to Online before the loop reached the Network tab, so no
+    SetSelected was passed (run headless against the vendored ImGui). So the
+    second `update_link_auto` saw the Network tab left for Online and
+    cancelled the Host. `--connect` lost its Join the same way, and a
+    handshake already begun was abandoned with a BYE. `--link-auto`
+    (`main`: `link_tab = ltLocal`, `link_tab_pick`) probed for one
+    iteration, then stopped. -/
 theorem bug_cli_link_cancelled_by_first_draw :
-    (let s := runF init ([.boot (.link .gba false .ok)] ++
+    (let s := runR init ([.boot (.link .gba false .ok)] ++
        it .emuSkip false [] .idle [] .online ++ it .emuSkip false [] .idle [] .online)
      s.setup = .none ∧ s.server = false ∧ s.nl = none ∧ s.win = true ∧ s.tab = .online ∧
        s.status = .empty) ∧
-    (let s := runF init ([.boot (.cli .gba false)] ++
+    (let s := runR init ([.boot (.cli .gba false)] ++
        it .emuSkip false [] .idle [] .online ++ it .emuSkip false [] .idle [] .online)
      s.setup = .none ∧ s.nl = none ∧ s.win = true ∧ s.status = .empty) ∧
-    (let s := runF init ([.boot (.auto .gba)] ++ it .emuSkip false [] .idle [] .online)
+    (let s := runR init ([.boot (.auto .gba)] ++ it .emuSkip false [] .idle [] .online)
      s.auto = true ∧ s.setup = .connecting) ∧
-    (let s := runF init ([.boot (.auto .gba)] ++
+    (let s := runR init ([.boot (.auto .gba)] ++
        it .emuSkip false [] .idle [] .online ++ it .emuSkip false [] .idle [] .online ++
        it .emuSkip false [] .idle [] .online)
      s.auto = false ∧ s.setup = .none ∧ s.nl = none ∧ s.win = true) := by
   decide
 
-/-- Had the first frame drawn the Network tab, the Host would stay up. -/
+/-- At 7d69f19a, had the first frame drawn the Network tab, the Host would
+    have stayed up. -/
 theorem ok_cli_link_kept_if_network_drawn :
-    let s := runF init ([.boot (.link .gba false .ok)] ++
+    let s := runR init ([.boot (.link .gba false .ok)] ++
       it .emuSkip false [] .idle [] .network ++ it .emuSkip false [] .idle [] .network)
     s.setup = .listening ∧ s.server = true := by
   decide
+
+/-- The Rust: the same frames, Online drawn every time, keep the Host, the
+    Join and the auto-pairing, and the window on the tab asked for; once
+    ImGui draws that tab the pick is over. -/
+theorem regress_cli_link_kept :
+    (let s := runF init ([.boot (.link .gba false .ok)] ++
+       it .emuSkip false [] .idle [] .online ++ it .emuSkip false [] .idle [] .online)
+     s.setup = .listening ∧ s.server = true ∧ s.tab = .network ∧ s.pick = true) ∧
+    (let s := runF init ([.boot (.cli .gba false)] ++
+       it .emuSkip false [] .idle [] .online ++ it .emuSkip false [] .idle [] .network)
+     s.setup = .connecting ∧ s.tab = .network ∧ s.pick = false) ∧
+    (let s := runF init ([.boot (.auto .gba)] ++
+       it .emuSkip false [] .idle [] .online ++ it .emuSkip false [] .idle [] .online ++
+       it .emuSkip false [] .idle [] .computer ++ it .emuSkip false [] .idle [] .computer)
+     s.auto = true ∧ s.setup = .connecting ∧ s.tab = .computer ∧ s.pick = false) := by
+  decide
+
+/-- An event that only the window itself could make end a pairing: the loop
+    runs (a frame with nothing from a link, the pending check, input done,
+    the mouse, the end of the iteration), the network has nothing new
+    (`svc .idle`), and ImGui draws a tab of its own accord: any tab while the
+    pick holds (a new bar draws its first tab before it takes the pick), the
+    tab showing after it. A click on another tab, Cancel, a menu item or a
+    game load is the player's and is left out. -/
+def ownEv (s : St) : Ev → Bool
+  | .emu .frame => true
+  | .emuSkip => true
+  | .pend _ => true
+  | .pendHeld => true
+  | .endInput => true
+  | .mouse _ => true
+  | .svc .idle => true
+  | .endUi => true
+  | .draw t => s.pick || t == s.tab
+  | _ => false
+
+/-- Every event of a run is `ownEv` where it happens. -/
+def OwnRun : St → List Ev → Prop
+  | _, [] => True
+  | s, e :: es => ownEv s e = true ∧ OwnRun (stepF s e) es
+
+/-- The window open on the tab `T` it was asked for, a GBA game, no link. -/
+structure Asked (T : Tab) (s : St) : Prop where
+  win     : s.win = true
+  nl      : s.nl = none
+  gba     : s.core.isGba = true
+  tab     : s.tab = T
+  shown   : s.tabShown = .online ∨ s.tabShown = T
+  running : s.running = true
+  local'  : T = .computer → s.winPrev = true ∧ s.tabShown = .computer
+  either  : T = .network ∨ T = .computer
+
+theorem serviceSetupF_idle (s : St) (h1 : s.nl = none) (h2 : s.core.isGba = true) :
+    serviceSetupF s .idle = s := by
+  unfold serviceSetupF
+  split
+  · simp_all
+  · split
+    · simp_all
+    · split <;> simp_all
+
+theorem updateLinkAutoF_asked {T : Tab} {s : St} (h : Asked T s) :
+    updateLinkAutoF s = { s with tabShown := T } := by
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩ := h
+  rcases h8 with rfl | rfl
+  · rcases h5 with h5 | h5
+    · simp [updateLinkAutoF, tabsAfter, leaveTab, h1, h2, h4, h5]
+    · simp [updateLinkAutoF, tabsAfter, h1, h4, h5]
+  · obtain ⟨h7a, h7b⟩ := h7 rfl
+    simp [updateLinkAutoF, tabsAfter, updAuto, h1, h4, h7a, h7b]
+
+theorem asked_step {T : Tab} {s : St} (h : Asked T s) {e : Ev} (he : ownEv s e = true) :
+    Asked T (stepF s e) ∧ (stepF s e).setup = s.setup ∧ (stepF s e).auto = s.auto ∧
+    (stepF s e).server = s.server := by
+  have hs := h
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩ := h
+  cases e
+  case svc o =>
+    cases o <;> simp [ownEv] at he
+    have hu := updateLinkAutoF_asked hs
+    have hv := serviceSetupF_idle { s with tabShown := T } h2 h3
+    simp only [stepF, stepFX]
+    split
+    · rw [hu, hv]
+      exact ⟨⟨h1, h2, h3, h4, Or.inr rfl, h6, fun hT => ⟨(h7 hT).1, hT⟩, h8⟩, rfl, rfl, rfl⟩
+    · exact ⟨hs, rfl, rfl, rfl⟩
+  case draw t =>
+    simp only [ownEv, Bool.or_eq_true, beq_iff_eq] at he
+    simp only [stepF, stepFX]
+    split
+    · unfold drawF
+      split
+      · rename_i hw; rw [h1] at hw; cases hw
+      · split
+        · rename_i ho; cases ho
+        · split
+          · exact ⟨⟨h1, h2, h3, h4, h5, h6, h7, h8⟩, rfl, rfl, rfl⟩
+          · split
+            · exact ⟨⟨h1, h2, h3, h4, h5, h6, h7, h8⟩, rfl, rfl, rfl⟩
+            · rename_i ht hp
+              rcases he with he | he
+              · exact absurd he hp
+              · exact absurd he ht
+    · exact ⟨hs, rfl, rfl, rfl⟩
+  case emu o =>
+    cases o <;> simp [ownEv] at he
+    have he' : emuStepF s .frame = s := by simp [emuStepF, h2]
+    simp only [stepF, stepFX]
+    split
+    · rw [he']
+      exact ⟨⟨h1, h2, h3, h4, h5, h6, h7, h8⟩, rfl, rfl, rfl⟩
+    · exact ⟨hs, rfl, rfl, rfl⟩
+  case pend ok =>
+    simp only [stepF, stepFX]
+    split
+    · have hp : pendStepF s ok = s ∨ pendStepF s ok = { s with pendLoad := false } := by
+        unfold pendStepF loadStateF loadState
+        (repeat' split) <;> simp_all [linkedHere]
+      rcases hp with hp | hp <;> rw [hp] <;>
+        exact ⟨⟨h1, h2, h3, h4, h5, h6, h7, h8⟩, rfl, rfl, rfl⟩
+    · exact ⟨hs, rfl, rfl, rfl⟩
+  case endUi =>
+    have hu : uiStepF s .endUi = { s with pc := .emu } := by simp [uiStepF, h6]
+    simp only [stepF, stepFX]
+    split
+    · rw [hu]; exact ⟨⟨h1, h2, h3, h4, h5, h6, h7, h8⟩, rfl, rfl, rfl⟩
+    · exact ⟨hs, rfl, rfl, rfl⟩
+  all_goals simp [ownEv] at he
+  all_goals simp only [stepF, stepFX]
+  all_goals (repeat' split) <;> exact ⟨⟨h1, h2, h3, h4, h5, h6, h7, h8⟩, rfl, rfl, rfl⟩
+
+theorem asked_run {T : Tab} : ∀ (es : List Ev) (s : St), Asked T s → OwnRun s es →
+    Asked T (runF s es) ∧ (runF s es).setup = s.setup ∧ (runF s es).auto = s.auto ∧
+    (runF s es).server = s.server
+  | [], _, h, _ => ⟨h, rfl, rfl, rfl⟩
+  | e :: es, s, h, ⟨he, hr⟩ => by
+    obtain ⟨h', e1, e2, e3⟩ := asked_step h he
+    obtain ⟨h'', f1, f2, f3⟩ := asked_run es (stepF s e) h' hr
+    exact ⟨h'', f1.trans e1, f2.trans e2, f3.trans e3⟩
+
+/-- **The Rust: a command-line Host or Join is never cancelled by the
+    window's own drawing.** After `--listen PORT` or `--connect HOST:PORT`,
+    however many frames run and whatever tabs ImGui draws of its own accord,
+    the Host keeps listening, the Join keeps connecting, and the window keeps
+    the Network tab, until the network or the player does something. -/
+theorem cli_link_kept (listen : Bool) (es : List Ev)
+    (h : OwnRun (runF init [.boot (.cli .gba listen)]) es) :
+    (runF (runF init [.boot (.cli .gba listen)]) es).setup =
+      (if listen then .listening else .connecting) ∧
+    (runF (runF init [.boot (.cli .gba listen)]) es).server = listen ∧
+    (runF (runF init [.boot (.cli .gba listen)]) es).tab = .network := by
+  have h0 : Asked .network (runF init [.boot (.cli .gba listen)]) := by
+    cases listen <;> constructor <;> decide
+  obtain ⟨h1, e1, _, e3⟩ := asked_run es _ h0 h
+  refine ⟨?_, ?_, h1.tab⟩
+  · rw [e1]; cases listen <;> decide
+  · rw [e3]; cases listen <;> decide
+
+/-- **The Rust: `--link-auto`'s pairing is never cancelled by the window's
+    own drawing.** The first `update_link_auto` starts it; from there,
+    whatever tabs ImGui draws of its own accord, it keeps probing and the
+    window keeps the Local tab. -/
+theorem cli_auto_kept (es : List Ev)
+    (h : OwnRun (runF init [.boot (.auto .gba), .emuSkip, .pend false, .endInput, .svc .idle]) es) :
+    let s0 := runF init [.boot (.auto .gba), .emuSkip, .pend false, .endInput, .svc .idle]
+    (runF s0 es).auto = true ∧ (runF s0 es).setup = .connecting ∧ (runF s0 es).tab = .computer := by
+  intro s0
+  have h0 : Asked .computer s0 := by constructor <;> decide
+  obtain ⟨h1, e1, e2, _⟩ := asked_run es _ h0 h
+  refine ⟨?_, ?_, h1.tab⟩
+  · rw [e2]; decide
+  · rw [e1]; decide
 
 /-! ## Part B: two processes over one socket
 

@@ -47,6 +47,20 @@ hand-written YAML reader). What that changes here:
   arguments), into `app.boot_overrides` as before.
 No state, event or step changed.
 
+Checked again against 879966bdb (2026-12-16): `load_rom`, `core_fault`,
+`render_imgui`, `handle_input` and `main` now keep their pending requests in
+one `Pending` (pending.rs), `load_rom` writes the outgoing game's pending
+saves through `process_pending_saves`, the window's Save waits out a parked
+linked frame, Frame Advance is refused at the frame while linked, and the
+Link Cable window's tab is `LinkTabs`. None of it reads or writes a setting,
+the config file or a capture. No state, event or step changed.
+
+Checked again against 017af9e56 (2026-12-16): after its loop `main` writes
+the saves still pending (`guard_core(app, process_pending_saves)`) before
+`flush_saves`, and `on_delete` drops a queued Save of its slot. Neither
+reads or writes a setting, the config file or a capture. No state, event or
+step changed.
+
 History: first written against the Nim app at a2e038f82, whose behaviour is
 the `real` switches; every `bug_*` theorem is a trace of that code and stays
 as its record. The fix round's switches (`Fix`) were each checked against

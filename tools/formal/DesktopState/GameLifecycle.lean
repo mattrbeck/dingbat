@@ -1,5 +1,6 @@
 -- What this models, for tools/formal/anchors.mjs (which lists stale models):
--- @models rust/crates/dingbat-desktop/src/app_load.rs: flush_saves load_rom reset_game current_rom_path state_file_path cheat_file_path save_state_slot load_state_slot delete_state_slot refresh_state_slots process_pending_state
+-- @models rust/crates/dingbat-desktop/src/app_load.rs: flush_saves load_rom reset_game current_rom_path state_file_path cheat_file_path save_state_slot load_state_slot delete_state_slot refresh_state_slots process_pending_saves process_pending_state
+-- @models rust/crates/dingbat-desktop/src/pending.rs: take_step slot_save slot_delete states_due clear
 -- @models rust/crates/dingbat-desktop/src/app_ui.rs: render_imgui
 -- @models rust/crates/dingbat-desktop/src/app_input.rs: handle_input open_dropped
 -- @models rust/crates/dingbat-desktop/src/app_netlink.rs: link_ready teardown_netlink linked_now link_cancel_setup link_auto_stop service_link_setup service_netlink render_netlink_linked render_link_network render_link_window update_link_auto
@@ -28,7 +29,7 @@ app (`rust/crates/dingbat-desktop/src/`) at 7d69f19a, checked against it on
 
 | Rust                                                       | what the model takes from it |
 |------------------------------------------------------------|------------------------------|
-| app_load.rs `load_rom`                                     | missing file and empty zip refused first; `flush_saves`; `claim_files`, `build_core`, `claim_states` (each may refuse: a notice, the old game runs on); `link_auto_stop`, `link_cancel_setup`, `teardown_netlink`, online `disconnect`; a pending Quick Save saved from the outgoing core; `flush_saves`; `commit`; the swap; rewind cleared; `cur_path`; recents; `paused`/`pending_*` cleared; `mark_stale` |
+| app_load.rs `load_rom`                                     | missing file and empty zip refused first; `flush_saves`; `claim_files`, `build_core`, `claim_states` (each may refuse: a notice, the old game runs on); `link_auto_stop`, `link_cancel_setup`, `teardown_netlink`, online `disconnect`; the pending saves written from the outgoing core (`process_pending_saves`: a Quick Save, and the window's Saves queued while a linked frame was parked, which never happens here); `flush_saves`; `commit`; the swap; rewind cleared; `cur_path`; recents; `paused` cleared, `pending.clear()`; `mark_stale` |
 | `reset_game`                                               | `load_rom(cur_path)` |
 | game_load.rs `extract_zip_rom`, `zip_cache_dir`            | one cache folder per zip: crc32 of its canonical path |
 | `build_core`                                               | a `.gb` under 0x150 bytes or an empty file refused by length; a constructor's io error is a notice |
@@ -37,14 +38,14 @@ app (`rust/crates/dingbat-desktop/src/`) at 7d69f19a, checked against it on
 | gba.rs / gb.rs `handle_saves`                              | a battery write every 280896 / 70224 cycles (one frame) |
 | atomicfile.rs `write_save_file` (app_fault.rs `save_writer`) | temp file, sync, rename: a write cut short leaves the last complete one |
 | persist.rs `state_file_name`, `state_file_path`            | `states/<rom file name>-<identity>[.slotN].state` |
-| `save_state_slot`, `load_state_slot` (refused while linked; clears rewind; thaws a GBA clock), `delete_state_slot`, `refresh_state_slots`, `process_pending_state` | slots |
+| `save_state_slot`, `load_state_slot` (refused while linked; clears rewind; thaws a GBA clock), `delete_state_slot`, `refresh_state_slots`, `process_pending_saves`, `process_pending_state`; pending.rs `Pending` | slots |
 | gba `load_storage_state`, gb `load_mbc_state`              | a restored battery is marked dirty only if it differs |
 | save_states_widget.rs `render_save_states_widget`, `mark_stale`; main.rs `on_open` / `on_save` / `on_load` / `on_delete` | the Save States window; `mark_stale` makes the next draw refill the grid before any button acts |
 | app_ui.rs `render_imgui`                                   | File > Open ROM, Recent, Clear, Quick Save, Quick Load (off while linked), Save States, Exit; Emulation > Reset, Link Cable (a GB or GBA game) |
 | app_input.rs `handle_input`, `open_dropped`                | Ctrl/Cmd + R, P, S, L (off while linked), Q; the rewind key; a dropped file; SDL quit |
 | app_netlink.rs, link_cable.rs                              | `update_link_auto`/`update_auto` (auto-pair while This computer shows; closing the window cancels any setup), `service_link_setup`/`service_setup` (no GBA game: setup cancelled), `begin_handshake`, `poll_handshake` → `linked_now` (rewind cleared), `service_netlink` (read even while paused; BYE ends the link), `render_netlink_linked` (Disconnect), `render_link_network` (Host), `teardown` (BYE, the core back to the app) |
 | app_fault.rs `caught`, `guard_core`, `core_fault`          | a core panic closes the game |
-| main.rs `main`                                             | the loop (below); after it `link_auto_stop`, `link_cancel_setup`, `teardown_netlink`, online `quitting`, `flush_saves` |
+| main.rs `main`                                             | the loop (below); after it `link_auto_stop`, `link_cancel_setup`, `teardown_netlink`, online `quitting`, `guard_core(app, process_pending_saves)`, `flush_saves` |
 
 ## The main loop is a program counter
 
@@ -124,8 +125,8 @@ boundaries are the only interleaving points.
   `core_fault` and quit end it as they end the cable), the game locks
   (`claim_files`/`claim_states` refuse at the same point and with the same
   outcome as `build_core`; whether they do depends on another process:
-  `SavePersistence`). `pending_step` is harmless across a load (`paused` is
-  cleared). Config file writes other than `recents` are `Settings`'.
+  `SavePersistence`). `load_rom` clears a Frame Advance request with the
+  rest (`pending.clear()`). Config file writes other than `recents` are `Settings`'.
 * `lost`, `faultLost`, `unseenDelete`, `pendFor`, `Core.id` and `hist`'s tag
   are ghosts. `curPath` is a ghost in `step` (the path of the last successful
   load) and `app.cur_path` in `stepF`.
@@ -142,6 +143,38 @@ clocks are not modelled. After a load `load_state_slot` thaws a GBA clock
 the state froze (one kept from an online session; not while recording an
 input log): the battery and the rewind ring go as before. `main` reads its options through
 dingbat-util's `Opts`, the same forms.
+
+## Checked again against 879966bdb (2026-12-16)
+
+No state, event or step changed. The pending flags are one `Pending`
+(pending.rs). `process_pending_state` is `process_pending_saves` (the Quick
+Save, then any Saves the window queued) and then the Quick Load, run when
+`states_due`: something is pending and the linked core is not parked inside
+a frame. This machine's frames are never parked, so the window's Save
+(`on_save` → `Pending::slot_save`) writes at once, as `ssSave` does, and the
+queue stays empty (`SavePersistence` models it). `load_rom` writes the
+pending saves of the outgoing game the same way and clears the rest, Frame
+Advance's request too; `core_fault` clears them (`pending.clear()`), as it
+did. A paused frame runs only when asked for and unlinked
+(`pending.take_step`), as `frameX` already had it.
+
+## Checked again against 198ef2dae (2026-12-16)
+
+`Pending::slot_delete(0)` also clears `save`: the window's Delete of the
+Quick slot drops a Quick Save still waiting (`unsave`, in `ssDelete` of
+`stepF`). Here that is a Ctrl+S earlier in the same iteration
+(`bug_quick_slot_delete_undone` on the old step, which the Rust shared;
+`regress_quick_slot_delete_undone`). `Keep` and `fixF_safe` hold as before.
+
+## Checked again against 017af9e56 (2026-12-16)
+
+`main` now runs `guard_core(app, process_pending_saves)` after its loop's
+teardown, before `flush_saves`: `exitX true` writes a pending Quick Save
+(`savePendingF`, as `load_rom` does; `regress_quick_save_lost_at_quit`).
+A panic there is `core_fault`'s; at quit it is not modelled. `on_delete`
+first drops a Save the window queued for the slot (`Pending::slot_delete`);
+the queue stays empty here, so `ssDelete` is unchanged. A queued Save that
+fails sets the state notice; notices are not modelled here.
 
 ## Contents
 
@@ -160,7 +193,8 @@ dingbat-util's `Opts`, the same forms.
   `bug_reset_while_linked_runs_outgoing_core`, `bug_gb_switch_keeps_link`,
   `bug_link_setup_crash_after_gb_switch`, `bug_quit_leaves_link_up`,
   `bug_save_states_grid_stale_delete`,
-  `bug_reset_after_clear_is_noop`, `bug_quick_save_dropped_by_switch`, and the
+  `bug_reset_after_clear_is_noop`, `bug_quick_save_dropped_by_switch`,
+  `bug_quick_save_lost_at_quit`, `bug_quick_slot_delete_undone`, and the
   identity ones `bug_battery_shared_by_stem`, `bug_state_slot_shared_by_file_name`,
   `bug_zip_identity_split`.
 * The Rust: `fixF_safe` (no crash, no lost battery, the link never drives a
@@ -544,6 +578,11 @@ def loadSlotX (fix : Bool) (s : St) (c : Core) (i : Slot) : St :=
 def saveSlotX (fix : Bool) (s : St) (c : Core) (i : Slot) : St :=
   { s with states := updSt s.states (stKeyX fix c.rom) i (some (snapOf c)) }
 
+/-- The Save States window's Delete of slot `i`: the Rust drops a Quick Save
+still waiting when `i` is the Quick slot (`Pending::slot_delete`, since
+198ef2dae). -/
+def unsave (fix : Bool) (i : Slot) (b : Bool) : Bool := if fix && i == .q then false else b
+
 /-- `process_pending_state`: Quick Save, then Quick Load, slot 0. -/
 def processPendingX (fix : Bool) (s : St) : St :=
   match s.cur with
@@ -630,7 +669,7 @@ def resetX (fix : Bool) (s : St) : St :=
 /-- The frame phase of `main`: rewind pop, else a frame of the app's core, or,
 linked with a GBA core loaded, of the netlink's core; then the rewind push
 (not while linked). Paused, no frame; in `stepF`, unlinked, a due frame is a
-frame advance (`pending_step`, off while linked). -/
+frame advance (`pending.take_step`, refused while linked). -/
 def frameX (fix : Bool) (s : St) (due early late : Bool) : St :=
   let s0 := { s with pc := .pend }
   if !due then s0
@@ -656,10 +695,11 @@ def frameX (fix : Bool) (s : St) (due early late : Bool) : St :=
         else { r.1 with cur := some r.2.1,
                         hist := if s.link == .linked then s.hist else some (c.id, r.2.1.ram) }
 
-/-- After the loop: the Rust ends the link (the peer hears BYE) and runs
-`flush_saves`; the old code ran only `flush_gb_save`. -/
+/-- After the loop: the Rust ends the link (the peer hears BYE), writes a
+pending Quick Save (`guard_core(app, process_pending_saves)`, since
+017af9e56) and runs `flush_saves`; the old code ran only `flush_gb_save`. -/
 def exitX (fix : Bool) (s : St) : St :=
-  let s1 := flushCur fix (if fix then teardown s else s)
+  let s1 := flushCur fix (if fix then savePendingF (teardown s) else s)
   { s1 with pc := .done, lost := s1.lost || dirtyW s1.cur || dirtyW s1.orphan }
 
 def isGba (s : St) : Bool :=
@@ -728,7 +768,9 @@ def body (fix : Bool) (s : St) : Ev → St
       if s.ssWin && s.ssUsed i then
         let k := stKeyX fix c.rom
         let unseen := s.ssShows != some k && (s.states k i).isSome
-        refreshX fix { s with states := updSt s.states k i none, unseenDelete := s.unseenDelete || unseen }
+        -- the Rust (198ef2dae): `slot_delete` of the Quick slot drops a waiting Quick Save
+        refreshX fix { s with states := updSt s.states k i none, unseenDelete := s.unseenDelete || unseen,
+                              pendSave := unsave fix i s.pendSave }
       else s
     | none => s
   | .ssLoad i =>                                                   -- on_load
@@ -923,6 +965,27 @@ theorem bug_quick_save_dropped_by_switch :
                        iter idle [] [])
     s.states .aGba .q = none ∧ s.states .bGba .q = none := by decide
 
+/-- **A Quick Save pressed just before Quit was dropped** (Ctrl+S, then
+Ctrl+Q in the same `handle_input` batch): nothing after the loop wrote it.
+The Rust did the same until 017af9e56. -/
+theorem bug_quick_save_lost_at_quit :
+    let s := run init (iter idle [.drop .aGba] [] ++ iter idle [.ctrlS, .quit] [])
+    s.pc = .done ∧ s.states .aGba .q = none := by decide
+
+/-- Ctrl+S, then, in the same iteration, the Save States window's Delete of
+the Quick slot (slot 1 of the grid), which holds an earlier Quick Save. -/
+def delQuickTrace : List Ev :=
+  iter idle [.drop .aGba] [] ++ iter idle [.ctrlS] [] ++ iter idle [.ctrlS] [.ssOpen, .ssDelete .q] ++
+  iter idle [] []
+
+/-- **The Quick slot came back after its Delete.** The Quick Save asked for
+earlier in the same iteration still waited, and the next
+`process_pending_state` wrote it. The Rust did the same until 198ef2dae. -/
+theorem bug_quick_slot_delete_undone :
+    let s := run init delQuickTrace
+    s.states .aGba .q ≠ none ∧ (run init (iter idle [.drop .aGba] [] ++ iter idle [.ctrlS] [] ++
+      iter idle [.ctrlS] [.ssOpen, .ssDelete .q])).states .aGba .q = none := by decide
+
 /-! ### Identity: which file each game's artefacts go to -/
 
 /-- **Same stem, other extension: one `.sav`.** `/r/P.gb` and `/r/P.gbc` both
@@ -1107,6 +1170,23 @@ theorem keep_dropCur {k : Bool} {s : St} (h : Keep k s) : Keep k (dropCur s) := 
 theorem keep_teardown {k : Bool} {s : St} (h : Keep k s) : Keep k (teardown s) :=
   keep_eqs h rfl rfl rfl rfl rfl rfl rfl rfl
 
+/-- Clearing a pending Quick Save keeps `Keep`. -/
+theorem keep_unsave {k : Bool} {s t : St} (h : Keep k s) (hc : t.cur = s.cur) (hh : t.hist = s.hist)
+    (hn : t.nextId = s.nextId) (hr : t.recents = s.recents) (hp : t.curPath = s.curPath)
+    (hl : t.pendLoad = s.pendLoad) (hf : t.pendFor = s.pendFor)
+    (hs : t.pendSave = true → s.pendSave = true) : Keep k t where
+  pend := by
+    intro hq
+    rw [hc, hf]
+    apply h.pend
+    rcases hq with hq | hq
+    · exact Or.inl (hs hq)
+    · exact Or.inr (hl ▸ hq)
+  hist := by rw [hh, hc]; exact h.hist
+  core := by rw [hc, hn]; exact h.core
+  recent := by rw [hc, hr]; exact h.recent
+  path := by rw [hc, hp]; exact h.path
+
 theorem keep_refreshX (fix : Bool) {k : Bool} {s : St} (h : Keep k s) : Keep k (refreshX fix s) := by
   unfold refreshX
   split
@@ -1283,9 +1363,9 @@ theorem keep_frameX (fix : Bool) {k : Bool} {s : St} (due early late : Bool) (h 
                 exact Or.inr ⟨c, hc, hh.1⟩
 
 theorem keep_exitX (fix : Bool) {k : Bool} {s : St} (h : Keep k s) : Keep k (exitX fix s) := by
-  have h0 : Keep k (if fix then teardown s else s) := by
+  have h0 : Keep k (if fix then savePendingF (teardown s) else s) := by
     split
-    · exact keep_teardown h
+    · exact keep_savePendingF (keep_teardown h)
     · exact h
   exact keep_eqs (keep_flushCur fix h0) rfl rfl rfl rfl rfl rfl rfl rfl
 
@@ -1390,7 +1470,10 @@ theorem keep_body (fix : Bool) {s : St} (e : Ev) (h : Keep fix s) : Keep fix (bo
     simp only [body]
     split
     · split
-      · exact keep_refreshX _ (keep_eqs h rfl rfl rfl rfl rfl rfl rfl rfl)
+      · refine keep_refreshX _ (keep_unsave h rfl rfl rfl rfl rfl rfl rfl ?_)
+        intro hp; unfold unsave at hp; split at hp
+        · cases hp
+        · exact hp
       · exact h
     · exact h
   | ssLoad i =>
@@ -1741,13 +1824,21 @@ theorem safe_teardown {s : St} (h : Safe s) : Safe (teardown s) :=
   ⟨h.nocrash, by simp [teardown, h.nolost, h.noorphan, dirtyW], rfl,
     fun hk => absurd rfl hk, h.grid, h.seen⟩
 
+theorem safe_saveSlotF {s : St} (c : Core) (i : Slot) (h : Safe s) : Safe (saveSlotX true s c i) :=
+  safe_same h rfl rfl rfl rfl rfl rfl rfl rfl
+
+theorem safe_savePendingF {s : St} (h : Safe s) : Safe (savePendingF s) := by
+  unfold savePendingF
+  split
+  · split
+    · exact safe_saveSlotF _ _ h
+    · exact h
+  · exact h
+
 theorem safe_exitF {s : St} (h : Safe s) : Safe (exitX true s) := by
   unfold exitX
   simp only [ite_true]
-  exact safe_exit_flush (safe_teardown h)
-
-theorem safe_saveSlotF {s : St} (c : Core) (i : Slot) (h : Safe s) : Safe (saveSlotX true s c i) :=
-  safe_same h rfl rfl rfl rfl rfl rfl rfl rfl
+  exact safe_exit_flush (safe_savePendingF (safe_teardown h))
 
 theorem safe_loadSlotF {s : St} {c : Core} (i : Slot) (h : Safe s) (hc : s.cur = some c) :
     Safe (loadSlotX true s c i) := by
@@ -2069,6 +2160,14 @@ theorem regress_save_states_grid_stale_delete :
 theorem regress_reset_after_clear_is_noop :
     let s := runF init (iter idle [.drop .aGba] [.clear] ++ iter wEarly [] [])
     ((stepF (runF s [idle, .pend]) .ctrlR).cur.map Core.id) = some 2 := by decide
+
+theorem regress_quick_slot_delete_undone :
+    let s := runF init delQuickTrace
+    s.states .aGba .q = none ∧ s.pendSave = false := by decide
+
+theorem regress_quick_save_lost_at_quit :
+    let s := runF init (iter idle [.drop .aGba] [] ++ iter idle [.ctrlS, .quit] [])
+    s.pc = .done ∧ s.states .aGba .q ≠ none := by decide
 
 theorem regress_quick_save_dropped_by_switch :
     let s := runF init (iter idle [.drop .aGba] [] ++ iter idle [.ctrlS, .drop .bGba] [] ++

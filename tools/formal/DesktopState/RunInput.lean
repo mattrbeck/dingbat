@@ -4,6 +4,7 @@
 -- @models rust/crates/dingbat-desktop/src/app_load.rs: load_rom reset_game process_pending_state
 -- @models rust/crates/dingbat-desktop/src/app_netlink.rs: linked_now service_link_setup service_netlink teardown_netlink link_mid_frame
 -- @models rust/crates/dingbat-desktop/src/main.rs: main
+-- @models rust/crates/dingbat-desktop/src/pending.rs: take_step clear
 -- @models rust/crates/dingbat-desktop/src/held_input.rs: held take_changes core_replaced bindable_key route_key pad_added pad_removed pad_button pad_stick pad_trigger trigger_held apply_trigger
 -- @models rust/crates/dingbat-desktop/src/keybindings_widget.rs: wants_input_keybindings_widget key_released apply_keybindings_widget reset_keybindings_widget
 -- @models rust/crates/dingbat-desktop/src/controller_widget.rs: wants_input_controller_widget button_released apply_controller_widget reset_controller_widget
@@ -12,10 +13,24 @@
 /-
 # Run/pause state and the input path of the desktop app
 
-Models the Rust desktop app (`rust/crates/dingbat-desktop/src/`) at 7d69f19a
-(2026-12-15). Part 1 is the old code the first audit found (a2e038f82, the
+Models the Rust desktop app (`rust/crates/dingbat-desktop/src/`) at 879966bdb
+(2026-12-16). Part 1 is the old code the first audit found (a2e038f82, the
 Nim frontend); it stays as the record of what was fixed. Part 2 (`stepF`) is
-the code now: held_input.rs and the handle_input that calls it.
+the code now: held_input.rs and the handle_input that calls it; `stepR` is
+Part 2 as it was at 7d69f19a, before Frame Advance looked at the link.
+
+879966bdb (pending.rs): `stepping` is `pending.take_step(paused, linked)`,
+which takes the request and runs it only while no link is up, so a request
+accepted just before a link paired is dropped (`fix_no_linked_step`).
+`load_rom` and `core_fault` clear every pending request
+(`pending.clear()`), Frame Advance's too. The pending flags are one
+`Pending`; no other step changed.
+
+Checked again against 017af9e56 (2026-12-16): `main` writes the pending
+saves after its loop (`process_pending_saves`) and `on_delete` drops a
+queued Save of its slot (`Pending::slot_delete`). Neither reads or writes
+input, pause, speed or the Frame Advance request. No state, event or step
+changed.
 
 Checked again against 25fa12b58 (2026-12-16, the Rust cleanup): pure moves
 for this machine. `main` reads its options through dingbat-util's `Opts`
@@ -28,8 +43,9 @@ GB clock to `build_core`. No state, event or step changed.
 `main` runs one `while app.running` loop whose phases run in a fixed order,
 and `pc` is the phase:
 
-* `emu`     -- the frame, under `caught`: `stepping = paused && pending_step`,
-               `pending_step = false`; if `rewinding` (and no link) pop a rewind
+* `emu`     -- the frame, under `caught`: `stepping` is
+               `pending.take_step(paused, linked)` (it clears the request;
+               part 1 and `stepR`: `paused && pending_step`); if `rewinding` (and no link) pop a rewind
                snapshot every 33 ms, else run one frame if `!paused || stepping`
                and (`stepping` or the pacing gate says due); a linked GBA runs
                through `step_frame_for`; push rewind history. Then
@@ -152,13 +168,13 @@ old code never sets them.
   (`bug_rewind_sticks_*`); kept now (`fix_rewind_only_while_held`).
 * (c) Frame advance runs one frame per request, only while paused: **kept**
   (`paused_frames_are_requested`). The Frame Advance menu item and Cmd+N are
-  refused while linked, but nothing checks at the frame: a request made just
-  before a link comes up runs that paused frame through the link, in the old
-  code and in the Rust (`bug_step_request_outlives_link_start`,
-  `bug_rust_step_request_outlives_link_start`). The model of the fix had
-  claimed a check at the frame that never shipped; what holds is
-  `linked_step_needs_late_link`. Harmless to the link (NetLink's
-  `lead_bounded`).
+  refused while linked; at 7d69f19a nothing checked at the frame, so a
+  request made just before a link came up ran that paused frame through the
+  link, in the old code and in that Rust (`bug_step_request_outlives_link_start`,
+  `bug_rust_step_request_outlives_link_start` on `stepR`, where
+  `linked_step_needs_late_link` is what held). **Fixed in 879966bdb**:
+  `take_step` checks at the frame; no paused frame ever runs through the link
+  (`fix_no_linked_step`, `regress_step_request_outlives_link_start`).
 * (d) The menu shows what runs: kept now (`fix_radio`); in the old code the
   2x check mark stayed on once the trigger engaged over 2x
   (`bug_trigger_with_2x_checks_both`), and Tab's key repeat flipped it.
@@ -1011,10 +1027,10 @@ app_input.rs `handle_input`; `desktop_input_test` replays these traces on it):
    on (Tab latched it) or while linked does nothing, nor does its release.
    load_rom re-applies a held trigger.
 5. **Link gating**: the Fast Forward / 2x Speed / Frame Advance menu items are
-   disabled while linked, as Tab and Cmd+N are refused. Nothing checks at the
-   frame: `stepping` is `paused && pending_step`, so a request accepted just
-   before a link comes up runs through it (`emulateF` = `emulateA`; the
-   earlier model had a check here that never shipped).
+   disabled while linked, as Tab and Cmd+N are refused. The frame checks too:
+   `stepping` is `pending.take_step(paused, linked)`, so a request accepted
+   just before a link comes up is taken and dropped (`emulateF false`;
+   `emulateF true` = `emulateA` is 7d69f19a, `stepR`).
 6. **A capture ends with Settings.** handle_input consults a capture only
    while `app.ce.open` (`capturing_keys` / `capturing_buttons`);
    `render_config_editor` clears both `visible` flags every frame before the
@@ -1022,7 +1038,8 @@ app_input.rs `handle_input`; `desktop_input_test` replays these traces on it):
    both captures (`end_captures`).
 7. Tab (and the other toggles) ignore key repeats.
 8. `load_rom` ends the link and first takes a Quick Save still pending for the
-   outgoing game (`loadF`).
+   outgoing game (`process_pending_saves`), then clears every request,
+   Frame Advance's too (`loadF`).
 
 `stepF` is `step` with these changes; the core's bits are recomputed by
 `coreOf` after every event. -/
@@ -1109,17 +1126,24 @@ def coreOf (ph : Phys) (a : App) : App :=
            cRight := a.gright || (ph.pad1 && ph.p1r) || (ph.pad2 && ph.p2r) || a.st1 || a.st2 }
 
 /-- load_rom: a Quick Save still pending is the outgoing game's and is taken
-first, the link ends (teardown_netlink), then the fresh core; then
+first (`process_pending_saves`), the link ends (teardown_netlink), then the
+fresh core and `pending.clear()` (a Frame Advance request goes too; at
+7d69f19a it stayed, harmless while `paused` was off); then
 `new_core_takes_held_input`: the fresh core runs at normal speed and the
 trigger is seen afresh, so one still pulled engages again. -/
 def loadF (ph : Phys) (a : App) : App :=
-  ffF ph { loadA (pendingA a) with linked := false, padFF := false, trigFF := false }
+  ffF ph { loadA (pendingA a) with linked := false, padFF := false, trigFF := false,
+                                   pendingStep := false }
 
-/-- 5: the emulate phase as it was; the link is not looked at here. -/
-def emulateF (a : App) (due : Bool) : App := emulateA a due
+/-- 5: the emulate phase. `stepping` is `pending.take_step(paused, linked)`:
+the request is taken, and runs a paused frame only while no link is up.
+`late = true` is the Rust at 7d69f19a, where `stepping` was
+`paused && pending_step` and did not look at the link. -/
+def emulateF (late : Bool) (a : App) (due : Bool) : App :=
+  emulateA { a with pendingStep := a.pendingStep && (late || !a.linked) } due
 
-def stepF0 (s : State) : Ev → State
-  | .emulate due => { s with a := emulateF s.a due }
+def stepF0L (late : Bool) (s : State) : Ev → State
+  | .emulate due => { s with a := emulateF late s.a due }
   | .key k d => keyStepF s k d
   | .focusLost => resetWith keyStepF s
   | .padBtn p dp d => { ph := s.ph.setBtn p dp d, a := padBtnF s.a d }
@@ -1136,13 +1160,18 @@ def stepF0 (s : State) : Ev → State
     { s with a := { s.a with settingsOpen := false, imActive := false, kbSel := 0, ctlSel := 0 } }
   | e => step s e
 
-def stepF (s : State) (e : Ev) : State :=
-  let t := stepF0 s e
+def stepFL (late : Bool) (s : State) (e : Ev) : State :=
+  let t := stepF0L late s e
   { t with a := coreOf t.ph t.a }
+
+/-- The Rust. -/
+def stepF : State → Ev → State := stepFL false
+/-- The Rust at 7d69f19a: Frame Advance did not look at the link. -/
+def stepR : State → Ev → State := stepFL true
 
 /-- What the fixed code keeps, apart from the merge itself (which `coreOf`
 establishes after every event). -/
-structure InvF0 (s : State) : Prop where
+structure InvF0 (late : Bool) (s : State) : Prop where
   gz    : s.a.gz = true → s.ph.kz = true
   gs    : s.a.gs = true → s.ph.ks = true
   gr    : s.a.gright = true → s.ph.kright = true
@@ -1153,7 +1182,7 @@ structure InvF0 (s : State) : Prop where
   capK  : s.a.kbSel ≠ 0 → s.a.settingsOpen = true
   capP  : s.a.ctlSel ≠ 0 → s.a.settingsOpen = true
   lsl   : (s.a.pendingStep = true → s.a.linked = true → s.a.ranPausedLinked < s.a.lateLinks) ∧
-          s.a.ranPausedLinked ≤ s.a.lateLinks
+          s.a.ranPausedLinked ≤ s.a.lateLinks ∧ (late = false → s.a.ranPausedLinked = 0)
   rwl   : s.a.rewinding = true → s.a.linked = false
 
 /-! ### The fixed key arm, field by field -/
@@ -1208,7 +1237,8 @@ theorem setKey_key (ph : Phys) (k j : Key) (d : Bool) :
     (ph.setKey k d).key j = if k = j then d else ph.key j := by
   cases k <;> cases j <;> rfl
 
-theorem keyStepF_inv (s : State) (k : Key) (d : Bool) (h : InvF0 s) : InvF0 (keyStepF s k d) := by
+theorem keyStepF_inv (late : Bool) (s : State) (k : Key) (d : Bool) (h : InvF0 late s) :
+    InvF0 late (keyStepF s k d) := by
   obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩ := h
   obtain ⟨f1, f2, f3, f4, f5, f6, f7⟩ :=
     keyF_frame s.a (s.ph.setKey k d).kcmd (s.ph.setKey k d).kshift (d && s.ph.key k) k d
@@ -1324,32 +1354,52 @@ theorem presentA_frame (a : App) (due : Bool) :
     (presentA a due).pendingStep = a.pendingStep ∧ (presentA a due).lateLinks = a.lateLinks := by
   unfold presentA; split <;> simp
 
+/-- 5: with `take_step` (`late = false`) a paused frame never runs through
+the link. -/
+theorem emulateF_rpl (late : Bool) (a : App) (due : Bool) :
+    (emulateF late a due).ranPausedLinked = a.ranPausedLinked ∨
+    ((emulateF late a due).ranPausedLinked = a.ranPausedLinked + 1 ∧ a.pendingStep = true ∧
+      a.linked = true ∧ late = true) := by
+  unfold emulateF
+  rcases emulateA_rpl { a with pendingStep := a.pendingStep && (late || !a.linked) } due with
+    r | ⟨r, hp, hl⟩
+  · exact Or.inl r
+  · right
+    simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hp hl
+    refine ⟨r, hp.1, hl, ?_⟩
+    rcases hp.2 with h | h
+    · exact h
+    · rw [hl] at h; cases h
+
 set_option maxHeartbeats 4000000 in
-theorem invF0_step {s : State} {e : Ev} (h : InvF0 s) (he : en s e = true) :
-    InvF0 (stepF0 s e) := by
+theorem invF0_step {late : Bool} {s : State} {e : Ev} (h : InvF0 late s) (he : en s e = true) :
+    InvF0 late (stepF0L late s e) := by
   cases e with
-  | key k d => exact keyStepF_inv s k d h
+  | key k d => exact keyStepF_inv late s k d h
   | focusLost =>
-    exact resetWith_pres keyStepF InvF0 (fun s k hs _ => keyStepF_inv s k false hs) s h
+    exact resetWith_pres keyStepF (InvF0 late) (fun s k hs _ => keyStepF_inv late s k false hs) s h
   | emulate due =>
     obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩ := h
-    obtain ⟨e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13, e14⟩ := emulateA_frame s.a due
+    obtain ⟨e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13, e14⟩ :=
+      emulateA_frame { s.a with pendingStep := s.a.pendingStep && (late || !s.a.linked) } due
+    have hr := emulateF_rpl late s.a due
+    simp only [emulateF] at hr
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-      simp only [stepF0, emulateF, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13,
+      simp only [stepF0L, emulateF, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13,
         e14] <;>
       first
       | assumption
       | exact ⟨fun hp => absurd hp (by decide), by
-          rcases emulateA_rpl s.a due with r | ⟨r, hp, hl⟩ <;> rw [r]
+          rcases hr with r | ⟨r, hp, hl, hlate⟩ <;> rw [r]
           · exact h10.2
-          · exact h10.1 hp hl⟩
+          · exact ⟨h10.1 hp hl, fun hf => by rw [hf] at hlate; cases hlate⟩⟩
   | trig p on =>
     obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩ := h
     have hr := ffF_radio (s.ph.setTrg p on) s.a h7
     obtain ⟨e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13⟩ :=
       ffF_frame (s.ph.setTrg p on) s.a
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-      simp only [stepF0, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13] <;>
+      simp only [stepF0L, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13] <;>
       cases p <;> simp_all [Phys.setTrg]
   | padRemove p =>
     obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩ := h
@@ -1358,14 +1408,14 @@ theorem invF0_step {s : State} {e : Ev} (h : InvF0 s) (he : en s e = true) :
     obtain ⟨e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13⟩ :=
       ffF_frame ((s.ph.rest p).setConn p false) (setStF s.a p false)
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-      simp only [stepF0, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13] <;>
+      simp only [stepF0L, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13] <;>
       cases p <;> simp_all [setStF, Phys.rest, Phys.setConn]
   | present due =>
     obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩ := h
     obtain ⟨e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13, e14, e15⟩ :=
       presentA_frame s.a due
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-      simp only [stepF0, step, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13, e14,
+      simp only [stepF0L, step, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13, e14,
         e15] <;>
       assumption
   | stick p on =>
@@ -1373,13 +1423,13 @@ theorem invF0_step {s : State} {e : Ev} (h : InvF0 s) (he : en s e = true) :
     simp only [en, Bool.and_eq_true] at he
     cases p <;> simp only [Phys.conn] at he <;>
       refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-      simp only [stepF0, setStF, Phys.setStk] <;> simp_all
+      simp only [stepF0L, setStF, Phys.setStk] <;> simp_all
   | padAdd p =>
     obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩ := h
     simp only [en, Bool.and_eq_true, Bool.not_eq_true'] at he
     cases p <;> simp only [Phys.conn] at he <;>
       refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-      simp only [stepF0, step, Phys.rest, Phys.setConn] <;> simp_all
+      simp only [stepF0L, step, Phys.rest, Phys.setConn] <;> simp_all
   | padBtn p dp d =>
     obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩ := h
     have hb : ∀ a : App, (padBtnF a d) = a ∨ (padBtnF a d) = { a with ctlSel := a.ctlSel - 1 } := by
@@ -1401,45 +1451,47 @@ theorem invF0_step {s : State} {e : Ev} (h : InvF0 s) (he : en s e = true) :
     simp only [Phys.key] at ez es er eb
     rcases hb s.a with hb | hb <;>
       refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-      simp only [stepF0, hb, ep1, ep2, eq1, eq2, ez, es, er, eb] <;>
+      simp only [stepF0L, hb, ep1, ep2, eq1, eq2, ez, es, er, eb] <;>
       first | assumption | (intro g; exact h9 (by omega)) | simp_all
   | menuStep =>
     obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩ := h
-    simp only [stepF0, step]
+    simp only [stepF0L, step]
     split
     · exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩
     · rename_i hl
       exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, ⟨fun _ hl' => absurd hl' hl, h10.2⟩, h11⟩
   | linkUp =>
     obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩ := h
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> simp only [stepF0, step] <;>
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> simp only [stepF0L, step] <;>
       cases hp : s.a.pendingStep <;> simp_all <;> omega
   | menuFF =>
     obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩ := h
-    simp only [stepF0, step]
+    simp only [stepF0L, step]
     split
     · exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩
     · exact ⟨h1, h2, h3, h4, h5, h6, menuFFA_radio s.a h7, h8, h9, h10, h11⟩
   | menu2x =>
     obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩ := h
-    simp only [stepF0, step]
+    simp only [stepF0L, step]
     split
     · exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩
     · exact ⟨h1, h2, h3, h4, h5, h6, menu2xA_radio s.a h7, h8, h9, h10, h11⟩
   | drop | menuReset =>
     obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩ := h
     have hr := ffF_radio s.ph
-      { loadA (pendingA s.a) with linked := false, padFF := false, trigFF := false }
+      { loadA (pendingA s.a) with linked := false, padFF := false, trigFF := false,
+                                  pendingStep := false }
       (by simp [loadA])
     obtain ⟨e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13⟩ :=
-      ffF_frame s.ph { loadA (pendingA s.a) with linked := false, padFF := false, trigFF := false }
+      ffF_frame s.ph { loadA (pendingA s.a) with linked := false, padFF := false, trigFF := false,
+                                                 pendingStep := false }
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-      simp only [stepF0, loadF, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13] <;>
+      simp only [stepF0L, loadF, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13] <;>
       simp_all [loadA, pendingA_fields]
   | _ =>
     obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩ := h
     simp only [en, Bool.and_eq_true, beq_iff_eq] at he
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> simp only [stepF0, step] <;>
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> simp only [stepF0L, step] <;>
       simp_all
 
 theorem coreOf_frame (ph : Phys) (a : App) :
@@ -1453,28 +1505,34 @@ theorem coreOf_frame (ph : Phys) (a : App) :
   simp [coreOf]
 
 /-- The fixed code's invariant: `InvF0` and the merge. -/
-structure InvF (s : State) : Prop where
-  base : InvF0 s
+structure InvF (late : Bool) (s : State) : Prop where
+  base : InvF0 late s
   core : s.a.cA = (s.a.gz || (s.ph.pad1 && s.ph.p1a) || (s.ph.pad2 && s.ph.p2a)) ∧
          s.a.cR = s.a.gs ∧
          s.a.cRight = (s.a.gright || (s.ph.pad1 && s.ph.p1r) || (s.ph.pad2 && s.ph.p2r) ||
                        s.a.st1 || s.a.st2)
 
-theorem invF_init : InvF init := by
+theorem invF_init (late : Bool) : InvF late init := by
   refine ⟨⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_⟩ <;> simp [init]
 
-theorem invF_step {s : State} {e : Ev} (h : InvF s) (he : en s e = true) : InvF (stepF s e) := by
+theorem invF_step {late : Bool} {s : State} {e : Ev} (h : InvF late s) (he : en s e = true) :
+    InvF late (stepFL late s e) := by
   have h0 := invF0_step h.base he
   obtain ⟨c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, c15⟩ :=
-    coreOf_frame (stepF0 s e).ph (stepF0 s e).a
+    coreOf_frame (stepF0L late s e).ph (stepF0L late s e).a
   obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11⟩ := h0
   refine ⟨⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_⟩ <;>
-    simp only [stepF, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, c15] <;>
+    simp only [stepFL, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, c15] <;>
     first | assumption | simp [coreOf]
 
-theorem invF_reach {s : State} (h : Reach stepF s) : InvF s := by
+theorem invF_reach {s : State} (h : Reach stepF s) : InvF false s := by
   induction h with
-  | init => exact invF_init
+  | init => exact invF_init false
+  | step _ he ih => exact invF_step ih he
+
+theorem invR_reach {s : State} (h : Reach stepR s) : InvF true s := by
+  induction h with
+  | init => exact invF_init true
   | step _ he ih => exact invF_step ih he
 
 /-- **(a), fixed: no stuck buttons.** Whatever the interleaving of keys, Cmd,
@@ -1518,21 +1576,36 @@ theorem fix_radio {s : State} (h : Reach stepF s) : bothChecked s = false := by
   simp only [bothChecked]
   cases h1 : s.a.sync <;> cases h2 : s.a.turbo <;> simp_all
 
-/-- **Every paused frame that runs through the link was asked for before the
-link came up.** The fix round's model claimed none runs (`fix_no_linked_step`,
-on a check at the frame that never shipped); the Rust does not keep that: -/
-theorem linked_step_needs_late_link {s : State} (h : Reach stepF s) :
+/-- **(c), (e), fixed: no paused frame ever runs through the link.**
+`pending.take_step(paused, linked)` takes the request and refuses it while
+a link is up, so a request accepted just before the link came up is
+dropped, not run. -/
+theorem fix_no_linked_step {s : State} (h : Reach stepF s) : s.a.ranPausedLinked = 0 :=
+  (invF_reach h).base.lsl.2.2 rfl
+
+/-- The Rust at 7d69f19a: every paused frame that ran through the link was
+asked for before the link came up. -/
+theorem linked_step_needs_late_link {s : State} (h : Reach stepR s) :
     s.a.ranPausedLinked ≤ s.a.lateLinks :=
-  (invF_reach h).base.lsl.2
+  (invR_reach h).base.lsl.2.1
 
 /-- Paused, Cmd+N, and a link pairs in the same loop iteration
-(`service_link_setup` runs after `handle_input`): the next emulate phase runs
-the paused frame through the link. -/
+(`service_link_setup` runs after `handle_input`). **Fixed in 879966bdb.**
+At 7d69f19a the next emulate phase ran the paused frame through the link. -/
+def tStepLate : List Ev :=
+  [.emulate true, .key .cmd true, .key .p true, .key .p false, .key .n true,
+   .key .n false, .key .cmd false, .drained, .linkUp, .post false,
+   .present false, .title false, .emulate true]
+
 theorem bug_rust_step_request_outlives_link_start :
-    witnesses stepF ([.emulate true, .key .cmd true, .key .p true, .key .p false, .key .n true,
-                      .key .n false, .key .cmd false, .drained, .linkUp, .post false,
-                      .present false, .title false, .emulate true])
+    witnesses stepR tStepLate
       (fun s => s.a.linked && s.a.paused && s.a.ranPausedLinked == 1) = true := by decide
+
+/-- The Rust: the request is taken and dropped; the game stays paused. -/
+theorem regress_step_request_outlives_link_start :
+    witnesses stepF tStepLate
+      (fun s => s.a.linked && s.a.paused && s.a.ranPausedLinked == 0 && !s.a.pendingStep)
+      = true := by decide
 
 /-- **Fixed: a binding capture never outlives the Settings window.** -/
 theorem fix_capture_needs_settings {s : State} (h : Reach stepF s) :
@@ -1640,9 +1713,9 @@ theorem fix_closed_settings_never_captures (s : State) (h : s.a.settingsOpen = f
     (stepF s (.key k d)).a.kbSel = s.a.kbSel ∧
     (stepF s (.padBtn p dp d)).a.ctlSel = s.a.ctlSel := by
   constructor
-  · simp only [stepF, stepF0, keyStepF, keyF, keyF1, coreOf]
+  · simp only [stepF, stepFL, stepF0L, keyStepF, keyF, keyF1, coreOf]
     cases k <;> cases d <;> simp [relF, shortcutF, pressF, h] <;> (repeat' split) <;> simp
-  · simp [stepF, stepF0, padBtnF, coreOf, h]
+  · simp [stepF, stepFL, stepF0L, padBtnF, coreOf, h]
 
 /-! ## Part 3: ImGui's input queue while render_imgui is skipped
 

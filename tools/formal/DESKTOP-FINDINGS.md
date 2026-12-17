@@ -5,6 +5,114 @@ in `src/dingbat/frontend/`, plus the core procs they call (battery-save
 writers, save-state files, config, netlink). Line numbers are `src/dingbat.nim`
 at a2e038f82 unless another file is named.
 
+## Checked against 198ef2dae (2026-12-16)
+
+198ef2dae fixes the Quick Save finding below: `Pending::slot_delete(0)`
+also clears `save`.
+
+- SavePersistence: `fixed` is 198ef2dae (`quickDrop`); `fixed017` is
+  017af9e56 and carries `bug_delete_undone_by_waiting_quick_save`;
+  `regress_delete_quick_kept` replays it. `delete_kept` now has no
+  exception: for every reachable state, no Save the window queued before a
+  Delete of its slot still waits, and no Quick Save asked for before a
+  Delete of the Quick slot still waits. A Delete stays done until a later
+  Save of that slot. (The ghost `gone` is cleared for slot 0 by Ctrl+S /
+  File > Quick Save, as by a queued window Save for its slot.)
+- GameLifecycle: its behaviour changed, so it follows: `ssDelete` of the
+  Quick slot drops a waiting Quick Save in `stepF`. Here the window is one
+  iteration (Ctrl+S, then Delete in the same present), no link needed:
+  `bug_quick_slot_delete_undone` on the old step (the Rust before 198ef2dae
+  did the same), `regress_quick_slot_delete_undone`. `Keep` and `fixF_safe`
+  hold as before.
+- No new findings.
+
+## Checked against 017af9e56 (2026-12-16)
+
+017af9e56 fixes the three items found at 879966bdb (below). The models
+follow it, with the 879966bdb code kept beside it for its traces:
+
+- SavePersistence: `fixed` is 017af9e56 (`waitFix`); `fixed879` is
+  879966bdb and carries `bug_delete_undone_by_queued_save` and
+  `bug_queued_save_lost_at_quit` (now with the Quick Save case too).
+  Proved for `fixed`, every reachable state: no Save the window queued
+  before a Delete of its slot still waits (`delete_kept`), so the window's
+  Delete stays done until a later Save of that slot; and Quit writes the
+  pending Quick Save and every queued Save, each into the slot of the game
+  it was asked in, and leaves nothing waiting (`quit_writes`, `quit_ok`;
+  a core panic inside that last call is `core_fault`, which drops them by
+  design, not modelled). `mid_ok`, `queue_ok` and the rest still hold.
+  Replays: `regress_delete_kept`, `regress_quit_writes`; a failed queued
+  Save now sets the modal (`queued_save_failure_shown`).
+- GameLifecycle: `exitX true` writes a pending Quick Save
+  (`regress_quick_save_lost_at_quit`; the Nim's `bug_quick_save_lost_at_quit`).
+- NetLink, RunInput, Settings: re-read `main`; no state, event or step
+  changed. NetLink's note on the window's Save at a parked frame is marked
+  fixed (879966bdb).
+
+New, Low (trace on `fixed017`), **fixed in 198ef2dae**:
+
+- **Delete is undone by a waiting Quick Save** (SavePersistence
+  `bug_delete_undone_by_waiting_quick_save`). The grid's slot 1 is the Quick
+  slot (slot 0 in code). With a linked frame parked, Ctrl+S (or File > Quick
+  Save) sets `pending.save` (app_input.rs:218, app_ui.rs:168); then the
+  window's Delete on slot 1 calls `on_delete(0)` (main.rs:634), whose
+  `pending.slot_delete(0)` (pending.rs:30) drops only `pending.slots`, and
+  `delete_state_slot` removes the file. When the frame ends,
+  `process_pending_saves` (app_load.rs:947) writes slot 0 again. Sequence:
+  link, the peer pauses, Ctrl+S, Save States > slot 1 > Delete, the peer
+  resumes: slot 1 is back. No link is needed: Ctrl+S and the Delete in the
+  same loop iteration do the same (GameLifecycle
+  `bug_quick_slot_delete_undone`).
+
+## Checked against 879966bdb (2026-12-16)
+
+879966bdb fixes the three new findings below (tests: desktop_modal_test
+`a_link_asked_for_on_the_command_line_shows_its_tab`, desktop_input_test
+`frame_advance_as_a_link_pairs` and
+`window_save_while_the_linked_frame_is_parked`). The models follow it, with
+the 7d69f19a step kept beside each fixed one for its `bug_*` trace:
+
+- NetLink: the tab is `LinkTabs` (link_tabs.rs, the `pick` field). Proved for
+  every run: a command-line Host, Join or auto-pair is never cancelled by a
+  tab the window draws of its own accord (`cli_link_kept`, `cli_auto_kept`);
+  `regress_cli_link_kept` replays the trace. `bug_cli_link_cancelled_by_first_draw`
+  is on `stepR` (7d69f19a).
+- RunInput: `pending.take_step` refuses a paused frame while linked. Proved:
+  no paused frame ever runs through the link (`fix_no_linked_step`, the claim
+  the September model made, true now); `linked_step_needs_late_link` and
+  `bug_rust_step_request_outlives_link_start` are on `stepR` (7d69f19a).
+- SavePersistence: the window's Save is queued while the linked frame is
+  parked (`pending.slots`) and written at the frame's end, or by `load_rom`
+  for the outgoing game; `core_fault` drops it. Proved for `fixed`: no state
+  is written from inside a frame (`mid_ok`), and a queued Save is always for
+  the game loaded now, so it never lands in another game's slot
+  (`queue_ok`). `core_fault` is now in this model too.
+  `bug_window_save_while_parked` is on `fixedPrev` (7d69f19a).
+- GameLifecycle, Settings: re-read; no state, event or step changed.
+
+New, both Low, both in the queue 879966bdb added (traces on `fixed879`),
+all three items **fixed in 017af9e56**:
+
+- **Delete is undone by a queued Save** (SavePersistence
+  `bug_delete_undone_by_queued_save`). While a linked frame is parked, Save
+  slot k is queued (main.rs `on_save` → pending.rs `slot_save`), Delete slot
+  k (main.rs `on_delete`) removes the file at once and the grid shows the
+  slot empty, then the frame ends and `process_pending_saves` writes slot k
+  again. Sequence: link, the peer pauses (frame parked), Save States > slot 1
+  Save, slot 1 Delete, the peer resumes. Fix: `on_delete` drops the slot
+  from `pending.slots`.
+- **A queued Save is lost at quit** (SavePersistence
+  `bug_queued_save_lost_at_quit`). After its loop, main.rs runs
+  `teardown_netlink` (which finishes the parked frame) and `flush_saves`,
+  but not `process_pending_saves`: a Save the window accepted while parked
+  is dropped without a word if the player quits before the frame ends. The
+  same happens to a Quick Save pressed in the batch of input that quits
+  (older than this commit). Fix: `process_pending_saves` after
+  `teardown_netlink` at the end of `main`.
+- Read, not modelled: a queued Save that fails inside `load_rom` sets the
+  window's `SLOT_SAVE_FAILED` line, and `load_rom`'s own `mark_stale` clears
+  it before it is drawn.
+
 ## Checked against the Rust (2026-12-15)
 
 The Nim frontend is gone. Each model's fixed step now follows the Rust
@@ -19,15 +127,15 @@ unless it cut a write short, and to end the link with a BYE). New:
   `render_link_window` sets `link_tab` to each tab it draws before testing
   the next for the pick, and a new tab bar draws Online first; the next
   `update_link_auto` reads that as leaving the tab and cancels the Host, the
-  Join or the auto-pair. The Nim did the same.
+  Join or the auto-pair. The Nim did the same. **Fixed in 879966bdb.**
 - **The Save States window's Save writes a parked linked frame** (Low;
   SavePersistence `bug_window_save_while_parked`). main.rs `on_save` does not
   wait out `link_mid_frame` as Quick Save does, so the slot can hold a core
-  stopped mid-frame. `mid_ok` is now proved only with that gate.
+  stopped mid-frame. **Fixed in 879966bdb.**
 - **Frame Advance pressed as a link pairs runs one paused frame through the
   link** (Low; RunInput `bug_rust_step_request_outlives_link_start`). The
-  model's link check in the frame never shipped; `fix_no_linked_step` is
-  replaced by `linked_step_needs_late_link`. No desync (`lead_bounded`).
+  model's link check in the frame never shipped. No desync
+  (`lead_bounded`). **Fixed in 879966bdb.**
 - Read, not modelled: a Reset while a linked frame is parked builds the new
   core from the `.sav` before `teardown_netlink` finishes that frame, so the
   frame's last battery write reaches the disk but not the new core, which

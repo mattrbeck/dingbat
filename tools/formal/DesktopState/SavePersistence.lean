@@ -1,9 +1,10 @@
 -- What this models, for tools/formal/anchors.mjs (which lists stale models):
--- @models rust/crates/dingbat-desktop/src/app_load.rs: flush_saves load_rom reset_game current_rom_path cheat_file_path save_cheats load_cheats on_cheats_changed state_file_path state_slot_read_path save_state_slot load_state_slot delete_state_slot refresh_state_slots process_pending_state
+-- @models rust/crates/dingbat-desktop/src/app_load.rs: flush_saves load_rom reset_game current_rom_path cheat_file_path save_cheats load_cheats on_cheats_changed state_file_path state_slot_read_path save_state_slot load_state_slot delete_state_slot refresh_state_slots process_pending_saves process_pending_state
+-- @models rust/crates/dingbat-desktop/src/pending.rs: slot_save slot_delete states_due clear
 -- @models rust/crates/dingbat-desktop/src/app_ui.rs: render_state_notice poll_battery_notice render_battery_notice render_imgui
 -- @models rust/crates/dingbat-desktop/src/app_input.rs: handle_input open_dropped
 -- @models rust/crates/dingbat-desktop/src/app_netlink.rs: teardown_netlink link_mid_frame service_netlink service_link_setup linked_now render_netlink_linked
--- @models rust/crates/dingbat-desktop/src/app_fault.rs: save_writer fault_install
+-- @models rust/crates/dingbat-desktop/src/app_fault.rs: save_writer fault_install core_fault guard_core
 -- @models rust/crates/dingbat-desktop/src/main.rs: main on_open on_save on_load on_delete
 -- @models rust/crates/dingbat-desktop/src/save_states_widget.rs: mark_stale render_save_states_widget
 -- @models rust/crates/dingbat-desktop/src/notice.rs: modal_key render_notice
@@ -23,10 +24,29 @@
 /-
 # Desktop: what the native app writes to disk for a game, and when
 
-Models the Rust desktop app at 7d69f19a (2026-12-15). The model was first
+Models the Rust desktop app at 198ef2dae (2026-12-16). The model was first
 written against the Nim app at a2e038f82; `real` is that code, kept for its
-counterexamples, and `fixed` is the Rust as it is now. Functions are named,
-not line numbers.
+counterexamples, and `fixed` is the Rust as it is now; `fixedPrev` is the
+Rust at 7d69f19a, kept for `bug_window_save_while_parked`, and `fixed879`
+the Rust at 879966bdb, kept for `bug_delete_undone_by_queued_save` and
+`bug_queued_save_lost_at_quit`, and `fixed017` the Rust at 017af9e56, kept
+for `bug_delete_undone_by_waiting_quick_save`. Functions are named, not line
+numbers.
+
+879966bdb: the Save States window's Save, while the linked frame is parked
+on the peer, is queued (`Pending::slot_save`, `pending.slots`) and written
+when the frame is whole, by `process_pending_saves` (from
+`process_pending_state`, or from `load_rom` for the outgoing game);
+`core_fault` and `load_rom` clear it (`pending.clear()`). The pending flags
+are one `Pending` (pending.rs); `states_due` is the old test plus a queued
+slot.
+
+017af9e56: the window's Delete drops a Save waiting for its slot
+(`Pending::slot_delete`, from `on_delete`, before the file goes); `main`
+runs `guard_core(app, process_pending_saves)` after its loop's teardown,
+before `flush_saves`; a queued Save that fails sets the state notice (the
+modal) instead of the window's line. 198ef2dae: a Delete of the Quick slot
+(0) also drops a waiting Quick Save (`slot_delete` clears `save`).
 
 Everything the desktop persists for a game, and the loop phases that write or
 read it:
@@ -82,7 +102,9 @@ linked core is parked inside a frame: `link_mid_frame`),
 `service_link_setup`, then, when a present is due, `render_imgui`: the menu,
 the file explorer, the notices, the Save States window
 (`render_save_states_widget` and the `SaveStatesHost` callbacks in main.rs),
-the Link Cable window. After the loop: the link ends, then `flush_saves`.
+the Link Cable window. After the loop: the link ends (a torn frame is
+finished), the saves pending are written (`process_pending_saves`, under
+`guard_core`), then `flush_saves`.
 
 ## Model
 
@@ -102,8 +124,10 @@ fails (`denied`: a read-only folder or file), it fails part way (`full`), or
 the machine loses power part way (`power`: every process stops).
 
 A `Fix` selects the code. `real` (every flag false) is the Nim at
-a2e038f82; each flag is one change since, and `fixed` is the Rust at
-7d69f19a. `fixedPark` adds the one change this pass proposes (`parkGate`).
+a2e038f82; each flag is one change since, and `fixed` (every flag true) is
+the Rust at 198ef2dae. `fixed017` is the Rust at 017af9e56: `quickDrop`
+off. `fixed879` is the Rust at 879966bdb: `waitFix` off too. `fixedPrev`
+is the Rust at 7d69f19a: `parkGate` off too.
 
 | flag | change | closes | proved by |
 |---|---|---|---|
@@ -117,13 +141,21 @@ a2e038f82; each flag is one change since, and `fixed` is the Rust at
 | `cliOver` | CLI BIOS flags stay in `boot_overrides`; `save_config_file` writes only the keys its window changed | `bug_cli_flag_persisted`, `bug_two_windows_config_lost` | `cfg_ok` |
 | `rewindClear` | an applied state load clears `app.rewind` | `bug_rewind_crosses_state_load` | `rewind_ok` |
 | `finishFrame` | a linked frame parks on the peer and hands back (`step_frame_for`); `teardown_netlink` runs a frame the link left torn to its end; pending states wait while parked (`link_mid_frame`) | `bug_state_saved_mid_frame` | `regress_mid`, `parked_quick_save_waits` |
-| `loadEnds` | `load_rom` ends the link (finishing a torn frame) and writes a Quick Save pending for the outgoing game before it goes | | `switch_ends_link_and_saves`; the sections below hold with it |
-| `parkGate` | **not in the Rust**: the Save States window's Save refuses while the linked frame is parked | `bug_window_save_while_parked` | `mid_ok` (for `fixedPark`) |
+| `loadEnds` | `load_rom` ends the link (finishing a torn frame) and writes the saves pending for the outgoing game (`process_pending_saves`) before it goes | | `switch_ends_link_and_saves`, `queued_save_written_by_switch`; the sections below hold with it |
+| `coreFault` | a core's panic is caught (`caught`, `guard_core`) and `core_fault` closes the game: battery flushed, link ended, core and pending saves dropped | | `queued_save_dropped_by_fault`; the sections below hold with it |
+| `parkGate` | 879966bdb: the Save States window's Save waits while the linked frame is parked (`Pending::slot_save`) and is written at the frame's end | `bug_window_save_while_parked` (on `fixedPrev`) | `mid_ok`, `regress_park`, `queue_ok` |
+| `waitFix` | 017af9e56: Delete drops its slot's waiting Save (`slot_delete`); `main` writes what waits after its loop; a waiting Save's failure is the modal | `bug_delete_undone_by_queued_save`, `bug_queued_save_lost_at_quit` (on `fixed879`) | `delete_kept`, `regress_delete_kept`, `quit_ok`, `regress_quit_writes`, `queued_save_failure_shown` |
+| `quickDrop` | 198ef2dae: Delete of the Quick slot drops a waiting Quick Save too | `bug_delete_undone_by_waiting_quick_save` (on `fixed017`) | `delete_kept`, `regress_delete_quick_kept` |
 
 `loads_ok` holds for any `Fix`. `clean_ok`, `cfg_ok`, `st_ok`, `rewind_ok`,
-`fi_ok` and `two_windows_distinct` hold for `fixed`, the Rust as it is.
-`mid_ok` (no state is written from a core stopped inside a frame) does not:
-`bug_window_save_while_parked`; it holds for `fixedPark`.
+`fi_ok`, `two_windows_distinct`, `mid_ok` (no state is written from a core
+stopped inside a frame), `queue_ok` (a queued Save is always for the game
+loaded now, so it lands in that game's slot), `delete_kept` (no Save the
+window queued before a Delete of its slot, and no Quick Save asked for
+before a Delete of the Quick slot, still waits) and `quit_ok` (Quit writes
+the pending Quick Save and every queued Save, each to the slot of the game
+it was asked in, and leaves nothing waiting; a core fault drops them, by
+design) hold for `fixed`, the Rust as it is.
 
 ## Abstractions (and why they do not change the properties)
 
@@ -154,8 +186,23 @@ a2e038f82; each flag is one change since, and `fixed` is the Rust at
   rewrites; see the report.
 * `flush_saves` at a switch or quit is assumed to land (its failures are the
   frame flush's; a core dropped with its RAM unwritten loses it, and the
-  notice has said so). The Quick Save `load_rom` writes for the outgoing game
-  is assumed to land too (a failure is `process_pending_state`'s, below).
+  notice has said so). The saves `load_rom` writes for the outgoing game
+  are assumed to land too (a failure is `process_pending_state`'s, below).
+  The writes of one `process_pending_saves` share one outcome (`Io`); every
+  property is proved write by write, for any outcome, so this only narrows
+  the traces. A queued Save that fails sets the state notice
+  (`SLOT_SAVE_FAILED`), the modal (879966bdb: the window's own line, which
+  `load_rom`'s `mark_stale` cleared before it was drawn; not modelled).
+  The saves `main` writes after its loop are taken as landing too; a panic
+  there is `core_fault`, which drops them, not modelled.
+* `pending.slots` holds slot numbers; the model adds the game whose grid the
+  Save was clicked in (a ghost), to state `queue_ok`. The ghost `gone`
+  (the slot files the window deleted, less those a Save was asked for
+  since: queued from the window, or a Quick Save for slot 0) states
+  `delete_kept`.
+* `main` after its loop is the phase `after`, passed through inside
+  `loopEnd` (the link ends, `quitPend`, `flush_saves`); no event is taken
+  there.
 * Nine slots are any `Nat`. The thumbnail a slot shows is the file it was read
   from (`viewFiles`); `used` is `viewFiles k ≠ none`.
 * ImGui's skip condition in `render_imgui` is `imguiSkipped` (every other
@@ -188,13 +235,15 @@ a2e038f82; each flag is one change since, and `fixed` is the Rust at
   path, and on macOS and Windows case does not count (the keys fold it),
   which only refuses more. Not modelled: a lock file that cannot be made,
   where `load_rom` goes ahead unlocked.
-* A core that panics (`app_fault.rs`, the packaged `desktop` profile) is not
-  modelled: `core_fault` flushes its battery (unless the panic came inside
-  the battery write), ends the link, drops the core and releases the locks,
-  which is a `load_rom` of nothing as far as these files go. A panic outside
-  a core's work (`render_imgui`) ends the process; its dirty battery RAM of
-  the last frame is lost, like a `dead` process here.
-* Ghost fields (`base`, `loads`, `clobbers`, `foreign`, `blind`, `dropped`,
+* A core that panics (`app_fault.rs`, the packaged `desktop` profile) is
+  `fault`, in the phases whose work is guarded (the frame and
+  `service_netlink`, `process_pending_state`, `handle_input`): `core_fault`
+  flushes its battery, ends the link, drops the core, the pending saves and
+  the locks (`faultStep`). A panic inside the battery write itself leaves
+  the file as it was and loses the RAM, as a `dead` process does here; not
+  modelled. A panic outside a core's work (`render_imgui`) ends the process;
+  its dirty battery RAM of the last frame is lost, like a `dead` process.
+* Ghost fields (`base`, `gone`, `loads`, `clobbers`, `foreign`, `blind`, `dropped`,
   `truncs`, `crashes`, `staleRewind`, `midSaves`, `userHle`, `userVol`,
   `wrongBoot`, `wrongCht`) only record what happened; no code reads them.
 -/
@@ -277,6 +326,7 @@ inductive Phase where
   | menu    -- render_imgui: menu bar, file explorer, notices
   | win     -- render_imgui: Save States and Link Cable windows
   | dead    -- killed: a2e038f82's uncaught exception, or the power went
+  | after   -- `main` after its loop: the link ends, the saves pending, `flush_saves`
   | exited  -- left the loop normally
 deriving DecidableEq, Repr
 
@@ -295,8 +345,11 @@ structure App where
   core      : Option Core     -- app.gba_emu / app.gb_emu
   paused    : Bool            -- app.paused
   running   : Bool            -- app.running
-  pendSave  : Bool            -- app.pending_save
-  pendLoad  : Bool            -- app.pending_load
+  pendSave  : Bool            -- app.pending.save (Quick Save)
+  pendLoad  : Bool            -- app.pending.load (Quick Load)
+  slots     : List (Nat × Rom) -- app.pending.slots: the Save States window's Saves waiting
+                              -- for the frame's end; the `Rom` is a ghost, the game whose
+                              -- window the Save was clicked in
   linked    : Bool            -- app.netlink.is_some()
   setup     : Bool            -- app.link.setup != lsNone (auto-pair / host / join in progress)
   mid       : Bool            -- the core stopped inside a frame: parked on the peer
@@ -313,12 +366,16 @@ structure App where
   batErr    : Bool            -- the core's `save_error` is set (the last battery write
                               -- failed), which the app shows (`poll_battery_notice`)
   base      : Option Bat      -- ghost: the .sav content this process last read or wrote
+  gone      : List StPath     -- ghost: slot files this window's Delete removed, less those
+                              -- a Save was asked for since (queued, or a Quick Save)
 
 def App.off : App :=
   { pc := .off, cur := none, core := none, paused := false, running := true,
-    pendSave := false, pendLoad := false, linked := false, setup := false, mid := false, rewind := [],
+    pendSave := false, pendLoad := false, slots := [], linked := false, setup := false, mid := false,
+    rewind := [],
     rewinding := false, notice := false, win := false, wasOpen := false, view := none,
-    viewFiles := fun _ => none, cfg := Cfg.dflt, over := false, batErr := false, base := none }
+    viewFiles := fun _ => none, cfg := Cfg.dflt, over := false, batErr := false, base := none,
+    gone := [] }
 
 structure St where
   app     : Bool → App             -- the two processes
@@ -348,7 +405,7 @@ def init : St :=
     foreign := [], blind := [], dropped := [], truncs := 0, crashes := 0, staleRewind := 0,
     userHle := false, userVol := 0, midSaves := 0 }
 
-/-- The code: every flag false is a2e038f82; `fixed` is the Rust at 7d69f19a. -/
+/-- The code: every flag false is a2e038f82; `fixed` is the Rust at 198ef2dae. -/
 structure Fix where
   linkGate    : Bool  -- no state load while linked, wherever it is asked for
   staleView   : Bool  -- load_rom marks the Save States window stale
@@ -361,15 +418,29 @@ structure Fix where
   rewindClear : Bool  -- an applied state load clears the rewind ring
   finishFrame : Bool  -- a linked frame may park on the peer; a torn frame is finished at teardown;
                       -- pending states wait while parked
-  loadEnds    : Bool  -- load_rom ends the link and writes the outgoing game's pending Quick Save
-  parkGate    : Bool  -- the Save States window's Save refuses while the linked frame is parked
+  loadEnds    : Bool  -- load_rom ends the link and writes the outgoing game's pending saves
+  coreFault   : Bool  -- a core's panic closes the game (core_fault), not the app
+  parkGate    : Bool  -- the Save States window's Save waits out a parked linked frame (queued)
+  waitFix     : Bool  -- 017af9e56: Delete drops its slot's waiting Save (`slot_delete`); `main`
+                      -- writes what waits after its loop; a waiting Save's failure is the modal
+  quickDrop   : Bool  -- 198ef2dae: Delete of the Quick slot (0) drops a waiting Quick Save too
 deriving DecidableEq, Repr
 
-def real : Fix := ⟨false, false, false, false, false, false, false, false, false, false, false, false⟩
-/-- The Rust at 7d69f19a. -/
-def fixed : Fix := ⟨true, true, true, true, true, true, true, true, true, true, true, false⟩
-/-- `fixed` with the change this pass proposes. -/
-def fixedPark : Fix := ⟨true, true, true, true, true, true, true, true, true, true, true, true⟩
+def real : Fix :=
+  ⟨false, false, false, false, false, false, false, false, false, false, false, false, false, false,
+   false⟩
+/-- The Rust at 7d69f19a (through 25fa12b58): the window's Save wrote a parked frame. -/
+def fixedPrev : Fix :=
+  ⟨true, true, true, true, true, true, true, true, true, true, true, true, false, false, false⟩
+/-- The Rust at 879966bdb: the window's Save waits, but Delete and Quit pass it by. -/
+def fixed879 : Fix :=
+  ⟨true, true, true, true, true, true, true, true, true, true, true, true, true, false, false⟩
+/-- The Rust at 017af9e56: Delete drops the window's waiting Save, not a Quick Save. -/
+def fixed017 : Fix :=
+  ⟨true, true, true, true, true, true, true, true, true, true, true, true, true, true, false⟩
+/-- The Rust at 198ef2dae. -/
+def fixed : Fix :=
+  ⟨true, true, true, true, true, true, true, true, true, true, true, true, true, true, true⟩
 
 /-! ## Paths -/
 
@@ -562,16 +633,47 @@ def saveSlot (fx : Fix) (s : St) (i : Bool) (k : Nat) (io : Io) : St :=
     if w.2 = .died then powerDown s2 else s2
   | _, _ => s
 
+/-- The window's queued Saves, in order (`process_pending_saves`' loop):
+    `save_state_slot` for each slot, at whatever game is loaded now, then
+    `mark_stale`. A failure: 879966bdb set the window's own line under the
+    grid (not modelled); 017af9e56 (`waitFix`) sets `SLOT_SAVE_FAILED` as
+    the state notice, the modal. A power cut stops the rest. -/
+def saveQ (fx : Fix) (i : Bool) (io : Io) : St → List (Nat × Rom) → St
+  | s, [] => s
+  | s, p :: q =>
+    let s1 := saveSlot fx s i p.1 io
+    if (s1.app i).pc = .dead then s1
+    else saveQ fx i io (setA s1 i { s1.app i with wasOpen := false,
+                                                  notice := (s1.app i).notice || (fx.waitFix && io.raises) }) q
+
+/-- `process_pending_saves`: the pending Quick Save (slot 0; fixed,
+    `atomic`: a failure sets `QUICK_SAVE_FAILED`), then the Saves the window
+    queued (`pending.slots`). Both are taken (cleared) first. The writes of
+    one call share one outcome `io`: every property below is proved write by
+    write, for any outcome. -/
+def quickSave (fx : Fix) (s : St) (i : Bool) (io : Io) : St :=
+  let a := s.app i
+  let s0 := setA s i { a with pendSave := false, slots := [] }
+  if a.pendSave then
+    let s' := saveSlot fx s0 i 0 io
+    setA s' i { s'.app i with wasOpen := false,              -- mark_stale
+                              notice := (s'.app i).notice || (fx.atomic && io.raises) }
+  else s0
+
+def pendSaves (fx : Fix) (s : St) (i : Bool) (io : Io) : St :=
+  let s1 := quickSave fx s i io
+  if (s1.app i).pc = .dead then s1 else saveQ fx i io s1 (s.app i).slots
+
 /-- `load_rom`, the outgoing game's last steps once the new one is let
     through (fixed, `loadEnds`): the link ends (`link_auto_stop`,
     `link_cancel_setup`, `teardown_netlink`, which runs a torn frame to its
-    end), and a Quick Save pending in this batch of input is the outgoing
-    game's: `save_state_slot` now. Its write is taken as landing (a failure
-    sets the same notice as `process_pending_state`'s). -/
+    end), and the saves pending in this batch of input, and any the window
+    queued while the frame was parked, are the outgoing game's:
+    `process_pending_saves` now. Their writes are taken as landing (a failed
+    Quick Save sets the same notice as `process_pending_state`'s). -/
 def endOld (fx : Fix) (s : St) (i : Bool) : St :=
   let a := s.app i
-  let s1 := setA s i { a with linked := false, setup := false, mid := false, pendSave := false }
-  if a.pendSave then saveSlot fx s1 i 0 .ok else s1
+  pendSaves fx (setA s i { a with linked := false, setup := false, mid := false }) i .ok
 
 def pre (fx : Fix) (s : St) (i : Bool) : St := if fx.loadEnds then endOld fx s i else s
 
@@ -588,7 +690,7 @@ def boot (fx : Fix) (s : St) (i : Bool) (r : Rom) : St :=
   let a' := { a with cur := some r, core := some ⟨r.game, s.clock, disk, false⟩,
                      base := disk, batErr := false,
                      rewind := [], rewinding := false,
-                     paused := false, pendSave := false, pendLoad := false,
+                     paused := false, pendSave := false, pendLoad := false, slots := [],
                      wasOpen := if fx.staleView then false else a.wasOpen }
   let cfgD := if fx.cliOver then some (s.cfgDisk.getD Cfg.dflt) else some a.cfg
   setA { s1 with clock := s1.clock + 1, cfgDisk := cfgD } i a'
@@ -646,30 +748,61 @@ def refresh (fx : Fix) (s : St) (i : Bool) : St :=
   | some r => setA s i { a with view := some r, viewFiles := fun k => s.st (stPath fx r k) }
   | none => setA s i { a with view := none, viewFiles := fun _ => none }
 
-/-- The end of a loop iteration: `while app.running`, else leave the loop;
-    the link ends and `flush_saves` runs. -/
+/-- The phase after the guarded one a panic came in. -/
+def afterFault : Phase → Phase
+  | .emu => .pend
+  | .pend => .input
+  | _ => .link
+
+theorem afterFault_ne (p : Phase) :
+    afterFault p ≠ .win ∧ afterFault p ≠ .dead ∧ afterFault p ≠ .off ∧ afterFault p ≠ .exited := by
+  cases p <;> simp [afterFault]
+
+/-- `core_fault` (fixed, `coreFault`), a panic in the core's frame,
+    `service_netlink`, `process_pending_state` or `handle_input`: the battery
+    is flushed (`flush_saves`; a panic inside that very write leaves the file
+    as it was and loses the RAM, as a `dead` process does, and is not
+    modelled), the link and any pairing end (a torn frame is not finished),
+    the core goes, `pending.clear()` drops the pending Quick Save and Load
+    and every queued Save, the locks go (`abandon`: `cur` none), and
+    `mark_stale`. The loop goes on with the next phase. -/
+def faultStep (fx : Fix) (s : St) (i : Bool) : St :=
+  let s1 := flushOut fx s i
+  let a := s1.app i
+  setA s1 i { a with cur := none, core := none, linked := false, setup := false, mid := false,
+                     rewind := [], rewinding := false, paused := false, pendSave := false,
+                     pendLoad := false, slots := [], wasOpen := false, batErr := false,
+                     pc := afterFault a.pc }
+
+/-- `main` after its loop, before `flush_saves`. 879966bdb: the link ends
+    and nothing pending is written. 017af9e56 (`waitFix`): the link ends
+    (`teardown_netlink` finishes a torn frame), then
+    `guard_core(app, process_pending_saves)`: `endOld`, its writes taken as
+    landing. A panic inside it is `core_fault`'s, which drops what waits; not
+    modelled. -/
+def quitPend (fx : Fix) (s : St) (i : Bool) : St := if fx.waitFix then endOld fx s i else s
+
+/-- The end of a loop iteration: `while app.running`, else leave the loop
+    (`after`): `quitPend`, then `flush_saves`, and the process ends. -/
 def loopEnd (fx : Fix) (s : St) (i : Bool) : St :=
   let a := s.app i
   if a.running then setA s i { a with pc := .emu }
   else
-    let s1 := flushOut fx s i
+    let s1 := flushOut fx (quitPend fx (setA s i { a with pc := .after }) i) i
     setA s1 i { s1.app i with pc := .exited }
 
 /-- `process_pending_state`, run when a game is loaded and something is
-    pending; fixed (`finishFrame`), not while the linked core is parked
-    inside a frame (`link_mid_frame`). a2e038f82 discarded a failed Quick
-    Save's result; fixed (`atomic`), the slot still holds its previous file and
-    the notice says so (`QUICK_SAVE_FAILED`). -/
+    pending (`states_due`); fixed (`finishFrame`), not while the linked core
+    is parked inside a frame (`link_mid_frame`). The saves first
+    (`process_pending_saves`), then the Quick Load. a2e038f82 discarded a
+    failed Quick Save's result; fixed (`atomic`), the slot still holds its
+    previous file and the notice says so (`QUICK_SAVE_FAILED`). -/
 def pendStep (fx : Fix) (s : St) (i : Bool) (io : Io) : St :=
   let a := s.app i
-  if a.cur.isNone || !(a.pendSave || a.pendLoad) || (fx.finishFrame && a.linked && a.mid) then
+  if a.cur.isNone || !(a.pendSave || a.pendLoad || !a.slots.isEmpty) ||
+     (fx.finishFrame && a.linked && a.mid) then
     setA s i { a with pc := .input } else
-  let s1 :=
-    if a.pendSave then
-      let s' := saveSlot fx (setA s i { a with pendSave := false }) i 0 io
-      setA s' i { s'.app i with wasOpen := false,              -- mark_stale
-                                notice := (s'.app i).notice || (fx.atomic && io.raises) }
-    else s
+  let s1 := pendSaves fx s i io
   if (s1.app i).pc = .dead then s1 else
   let a1 := s1.app i
   let s2 :=
@@ -678,6 +811,21 @@ def pendStep (fx : Fix) (s : St) (i : Bool) (io : Io) : St :=
       if r.2 then r.1 else setA r.1 i { r.1.app i with notice := true }
     else s1
   setA s2 i { s2.app i with pc := .input }
+
+/-- `Pending::slot_save` with a parked frame: the slot joins the queue
+    unless it is there already. -/
+def queueSlot (q : List (Nat × Rom)) (k : Nat) (r : Rom) : List (Nat × Rom) :=
+  if q.any (fun p => p.1 == k) then q else q ++ [(k, r)]
+
+/-- The window's Delete of slot `k`: 017af9e56 (`waitFix`) drops a Save
+    waiting for it (`Pending::slot_delete`); 879966bdb left it queued. -/
+def dropSlot (fx : Fix) (q : List (Nat × Rom)) (k : Nat) : List (Nat × Rom) :=
+  if fx.waitFix then q.filter (fun p => p.1 != k) else q
+
+/-- The window's Delete of the Quick slot (0): 198ef2dae (`quickDrop`) drops
+    a waiting Quick Save too (`slot_delete` clears `save`). -/
+def dropQuick (fx : Fix) (b : Bool) (k : Nat) : Bool :=
+  if fx.quickDrop && k == 0 then false else b
 
 /-- `render_imgui`'s skip condition, with every debug/overlay/explorer
     window and every other notice closed; `menuVisible` is `show_menu_bar()`
@@ -701,7 +849,9 @@ inductive Ev where
                                           -- LINK_FRAME_BUDGET_MS, inside the frame
   | idle (i : Bool)                       -- nothing emulated (paused, not due)
   -- phase pend
-  | pend (i : Bool) (io : Io)             -- process_pending_state (io: the Quick Save's write)
+  | pend (i : Bool) (io : Io)             -- process_pending_state (io: its writes' outcome)
+  -- phases emu, pend, input
+  | fault (i : Bool)                      -- a core panics (caught / guard_core): core_fault
   -- phase input (handle_input)
   | keySave (i : Bool)                    -- Cmd/Ctrl+S
   | keyLoad (i : Bool)                    -- Cmd/Ctrl+L (refused while linked)
@@ -729,7 +879,8 @@ inductive Ev where
   | noticeOk (i : Bool)                   -- the state notice's OK, Return or Escape (render_notice)
   | mDone (i : Bool)                      -- render_save_states_widget's entry (on_open)
   -- phase win
-  | wSave (i : Bool) (k : Nat) (io : Io)  -- Save: on_save then on_open
+  | wSave (i : Bool) (k : Nat) (io : Io)  -- Save: on_save then on_open (fixed: queued while the
+                                          -- linked frame is parked)
   | wLoad (i : Bool) (k : Nat)            -- Load (enabled when slots[k].used, greyed while linked)
   | wDelete (i : Bool) (k : Nat)          -- Delete (enabled when slots[k].used), then on_open
   | wClose (i : Bool)                     -- the window's close box
@@ -787,9 +938,18 @@ def step (fx : Fix) (s : St) : Ev → St
       else s
   | .idle i => at_ s i .emu (setA s i { s.app i with pc := .pend })
   | .pend i io => at_ s i .pend (pendStep fx s i io)
+  | .fault i =>
+      let a := s.app i
+      if fx.coreFault && a.cur.isSome && (a.pc = .emu || a.pc = .pend || a.pc = .input) then
+        faultStep fx s i
+      else s
   | .keySave i =>
       let a := s.app i
-      at_ s i .input (if a.cur.isSome then setA s i { a with pendSave := true } else s)
+      at_ s i .input
+        (match a.cur with
+         | some r => setA s i { a with pendSave := true,
+                                       gone := a.gone.filter (fun x => x != stPath fx r 0) }
+         | none => s)
   | .keyLoad i =>
       let a := s.app i
       at_ s i .input (if a.cur.isSome && !a.linked then setA s i { a with pendLoad := true } else s)
@@ -811,7 +971,11 @@ def step (fx : Fix) (s : St) : Ev → St
   | .noPresent i => at_ s i .pres (loopEnd fx s i)
   | .mQuickSave i =>
       let a := s.app i
-      click s i .menu (if a.cur.isSome then setA s i { a with pendSave := true } else s)
+      click s i .menu
+        (match a.cur with
+         | some r => setA s i { a with pendSave := true,
+                                       gone := a.gone.filter (fun x => x != stPath fx r 0) }
+         | none => s)
   | .mQuickLoad i =>
       let a := s.app i
       click s i .menu
@@ -863,11 +1027,15 @@ def step (fx : Fix) (s : St) : Ev → St
       let a := s.app i
       click s i .win
         (if !a.win then s else
-         if fx.parkGate && a.mid then s else
          match a.cur with
          | some r =>
            let p := stPath fx r k
            let s0 := { s with blind := if s.st p = a.viewFiles k then s.blind else s.blind ++ [p] }
+           if fx.parkGate && a.linked && a.mid then
+             -- `Pending::slot_save`: queued until the frame's end
+             refresh fx (setA s0 i { a with slots := queueSlot a.slots k r,
+                                            gone := a.gone.filter (fun x => x != p) }) i
+           else
            let s1 := saveSlot fx s0 i k io
            if (s1.app i).pc = .dead then s1 else refresh fx s1 i
          | none => s)
@@ -884,7 +1052,11 @@ def step (fx : Fix) (s : St) : Ev → St
            let p := stPath fx r k
            let s0 := { s with blind := if s.st p = a.viewFiles k || s.st p = none then s.blind
                                        else s.blind ++ [p] }
-           refresh fx { s0 with st := upd s0.st p none } i
+           -- `on_delete`: `slot_delete`, `delete_state_slot`; then `on_open`
+           let s1 := refresh fx { s0 with st := upd s0.st p none } i
+           setA s1 i { s1.app i with slots := dropSlot fx (s1.app i).slots k,
+                                     pendSave := dropQuick fx (s1.app i).pendSave k,
+                                     gone := p :: (s1.app i).gone }
          | none => s)
   | .wClose i => click s i .win (setA s i { s.app i with win := false })
   | .disconnect i =>
@@ -920,8 +1092,7 @@ def iter (i : Bool) (em : Ev) (inp men wins : List Ev) (lk : Ev := .linkIdle i) 
 
 Each section proves one safety property of the Rust (`fixed`) for every
 reachable state (every interleaving of both windows' events and every write
-outcome); `Mid`'s holds only with the gate this pass proposes (`fixedPark`).
-`loads_ok` also holds for a2e038f82. -/
+outcome). `loads_ok` also holds for a2e038f82. -/
 
 /-- `load_rom` in the Rust: flush, the lock check, the outgoing game's last
     steps, the boot. -/
@@ -930,16 +1101,83 @@ theorem loadRom_fixed (s : St) (i : Bool) (r : Rom) :
       if holds (flushOut fixed s i) i conflict r then flushOut fixed s i
       else boot fixed (endOld fixed (flushOut fixed s i) i) i r := rfl
 
-theorem loadRom_fixedPark (s : St) (i : Bool) (r : Rom) :
-    loadRom fixedPark s i r =
-      if holds (flushOut fixedPark s i) i conflict r then flushOut fixedPark s i
-      else boot fixedPark (endOld fixedPark (flushOut fixedPark s i) i) i r := rfl
+/-- `main`'s loop end in the Rust. -/
+theorem loopEnd_fixed (s : St) (i : Bool) :
+    loopEnd fixed s i =
+      if (s.app i).running then setA s i { s.app i with pc := .emu }
+      else setA (flushOut fixed (endOld fixed (setA s i { s.app i with pc := .after }) i) i) i
+        { (flushOut fixed (endOld fixed (setA s i { s.app i with pc := .after }) i) i).app i with
+          pc := .exited } := rfl
 
 /-- A slot write that lands changes no app. -/
 theorem saveSlot_ok_app (fx : Fix) (s : St) (i : Bool) (k : Nat) :
     (saveSlot fx s i k .ok).app = s.app := by
   simp only [saveSlot]
   split <;> simp [wr]
+
+/-- What the saves of `process_pending_saves` do to app `i`: they take
+    (clear) what was pending and mark the grid stale; nothing else. -/
+def Light (a b : App) : Prop :=
+  a.cur = b.cur ∧ a.core = b.core ∧ a.rewind = b.rewind ∧ a.mid = b.mid ∧ a.linked = b.linked ∧
+  a.pc = b.pc ∧ (∀ p ∈ a.slots, p ∈ b.slots) ∧ a.gone = b.gone ∧
+  (a.pendSave = true → b.pendSave = true)
+
+theorem saveQ_pres (fx : Fix) (P : St → Prop) (i : Bool) (io : Io)
+    (hs : ∀ s k, P s → P (saveSlot fx s i k io))
+    (ha : ∀ s (a : App), P s → Light a (s.app i) → P (setA s i a)) :
+    ∀ (q : List (Nat × Rom)) (s : St), P s → P (saveQ fx i io s q) := by
+  intro q
+  induction q with
+  | nil => intro s h; exact h
+  | cons p q ih =>
+    intro s h
+    simp only [saveQ]
+    split
+    · exact hs s p.1 h
+    · exact ih _ (ha _ _ (hs s p.1 h) ⟨rfl, rfl, rfl, rfl, rfl, rfl, fun _ hp => hp, rfl, id⟩)
+
+/-- Whatever every slot write keeps, and every change to app `i` that only
+    takes what is pending, `process_pending_saves` keeps. -/
+theorem pendSaves_pres (fx : Fix) (P : St → Prop) (s : St) (i : Bool) (io : Io)
+    (hs : ∀ s k, P s → P (saveSlot fx s i k io))
+    (ha : ∀ s (a : App), P s → Light a (s.app i) → P (setA s i a)) (h : P s) :
+    P (pendSaves fx s i io) := by
+  have h0 : P (setA s i { s.app i with pendSave := false, slots := [] }) :=
+    ha _ _ h ⟨rfl, rfl, rfl, rfl, rfl, rfl, fun _ hp => by simp at hp, rfl, fun hp => by simp at hp⟩
+  have h1 : P (quickSave fx s i io) := by
+    simp only [quickSave]
+    split
+    · exact ha _ _ (hs _ 0 h0) ⟨rfl, rfl, rfl, rfl, rfl, rfl, fun _ hp => hp, rfl, id⟩
+    · exact h0
+  simp only [pendSaves]
+  generalize quickSave fx s i io = s1 at h1 ⊢
+  split
+  · exact h1
+  · exact saveQ_pres fx P i io hs ha _ _ h1
+
+/-- `saveQ` writes only the slot files of the game loaded in app `i`. -/
+theorem saveQ_pc (fx : Fix) (i : Bool) (io : Io) (q : List (Nat × Rom)) (s : St) :
+    ((saveQ fx i io s q).app i).pc = (s.app i).pc ∨ ((saveQ fx i io s q).app i).pc = .dead := by
+  induction q generalizing s with
+  | nil => exact Or.inl rfl
+  | cons p q ih =>
+    simp only [saveQ]
+    have hp : ((saveSlot fx s i p.1 io).app i).pc = (s.app i).pc ∨
+        ((saveSlot fx s i p.1 io).app i).pc = .dead := by
+      simp only [saveSlot]
+      cases io <;> simp only [wr] <;> repeat' split
+      all_goals first | exact Or.inl rfl | exact Or.inr rfl | simp_all [powerDown]
+    split
+    · exact hp
+    · rename_i hnd
+      generalize saveSlot fx s i p.1 io = s1 at hp hnd ⊢
+      rcases ih (setA s1 i { s1.app i with wasOpen := false,
+                                           notice := (s1.app i).notice || (fx.waitFix && io.raises) })
+        with h | h
+      · left; rw [h]; simp only [setA, upd_same]; rcases hp with hp | hp
+        · exact hp
+        · exact absurd hp hnd
+      · exact Or.inr h
 
 section Ghost
 
@@ -972,15 +1210,24 @@ theorem saveSlot_ghost (s : St) (i : Bool) (k : Nat) (io : Io) :
   cases io <;> simp only [saveSlot, fixed_atomic, cuts_true, wr] <;> repeat' split
   all_goals simp_all [powerDown]
 
+theorem pendSaves_ghost (s : St) (i : Bool) (io : Io) :
+    (pendSaves fixed s i io).crashes = s.crashes ∧ (pendSaves fixed s i io).dropped = s.dropped ∧
+    (pendSaves fixed s i io).truncs = s.truncs :=
+  pendSaves_pres fixed (fun t => t.crashes = s.crashes ∧ t.dropped = s.dropped ∧ t.truncs = s.truncs)
+    s i io (fun t k ht => by have := saveSlot_ghost t i k io; simp_all)
+    (fun t a ht _ => by simp_all) ⟨rfl, rfl, rfl⟩
+
 theorem endOld_ghost (s : St) (i : Bool) :
     (endOld fixed s i).crashes = s.crashes ∧ (endOld fixed s i).dropped = s.dropped ∧
     (endOld fixed s i).truncs = s.truncs := by
-  simp only [endOld]
-  split
-  · have := saveSlot_ghost
-      (setA s i { s.app i with linked := false, setup := false, mid := false, pendSave := false }) i 0 .ok
-    simp_all
-  · simp
+  have := pendSaves_ghost (setA s i { s.app i with linked := false, setup := false, mid := false }) i .ok
+  simp only [endOld]; simp_all
+
+theorem faultStep_ghost (s : St) (i : Bool) :
+    (faultStep fixed s i).crashes = s.crashes ∧ (faultStep fixed s i).dropped = s.dropped ∧
+    (faultStep fixed s i).truncs = s.truncs := by
+  have := flushOut_ghost s i
+  simp only [faultStep]; simp_all
 
 theorem boot_ghost (fx : Fix) (s : St) (i : Bool) (r : Rom) :
     (boot fx s i r).crashes = s.crashes ∧ (boot fx s i r).dropped = s.dropped ∧
@@ -1023,9 +1270,19 @@ theorem refresh_ghost (s : St) (i : Bool) :
 theorem loopEnd_ghost (s : St) (i : Bool) :
     (loopEnd fixed s i).crashes = s.crashes ∧ (loopEnd fixed s i).dropped = s.dropped ∧
     (loopEnd fixed s i).truncs = s.truncs := by
-  have h := flushOut_ghost s i
-  simp only [loopEnd]
-  split <;> simp_all
+  rw [loopEnd_fixed]
+  split
+  · simp
+  · generalize hs0 : setA s i { s.app i with pc := .after } = s0
+    have e0 : s0.crashes = s.crashes ∧ s0.dropped = s.dropped ∧ s0.truncs = s.truncs := by
+      subst hs0; simp
+    have h2 := endOld_ghost s0 i
+    generalize endOld fixed s0 i = s1 at h2 ⊢
+    have h1 := flushOut_ghost s1 i
+    generalize flushOut fixed s1 i = s2 at h1 ⊢
+    simp only [setA_crashes, setA_dropped, setA_truncs]
+    exact ⟨h1.1.trans (h2.1.trans e0.1), h1.2.1.trans (h2.2.1.trans e0.2.1),
+      h1.2.2.trans (h2.2.2.trans e0.2.2)⟩
 
 theorem pendStep_ghost (s : St) (i : Bool) (io : Io) :
     (pendStep fixed s i io).crashes = s.crashes ∧ (pendStep fixed s i io).dropped = s.dropped ∧
@@ -1033,12 +1290,8 @@ theorem pendStep_ghost (s : St) (i : Bool) (io : Io) :
   simp only [pendStep]
   split
   · simp
-  · generalize hs1 : (if (s.app i).pendSave = true then _ else s) = s1
-    have h1 : s1.crashes = s.crashes ∧ s1.dropped = s.dropped ∧ s1.truncs = s.truncs := by
-      subst hs1; split
-      · have := saveSlot_ghost (setA s i { s.app i with pendSave := false }) i 0 io
-        simp_all
-      · simp
+  · have h1 := pendSaves_ghost s i io
+    generalize pendSaves fixed s i io = s1 at h1 ⊢
     split
     · exact h1
     · generalize hs2 : (if (s1.app i).pendLoad = true then _ else s1) = s2
@@ -1054,7 +1307,7 @@ theorem step_ghost (s : St) (e : Ev) :
     (step fixed s e).truncs = s.truncs := by
   cases e <;> simp only [step, at_, click] <;> repeat' split
   all_goals simp_all [launch_ghost, loadRom_ghost, flushFrame_ghost, saveSlot_ghost, loadSlot_ghost,
-    refresh_ghost, loopEnd_ghost, pendStep_ghost]
+    refresh_ghost, loopEnd_ghost, pendStep_ghost, faultStep_ghost]
 
 /-- **Proved (fixed):** no process is killed by a battery-write error, no
     dirty battery RAM is dropped at a switch or quit, and no write leaves a
@@ -1088,9 +1341,16 @@ theorem saveSlot_loads (fx : Fix) (s : St) (i : Bool) (k : Nat) (io : Io) :
     (saveSlot fx s i k io).loads = s.loads := by
   cases io <;> simp only [saveSlot, wr] <;> repeat (first | split | simp_all [powerDown])
 
+theorem pendSaves_loads (fx : Fix) (s : St) (i : Bool) (io : Io) :
+    (pendSaves fx s i io).loads = s.loads :=
+  pendSaves_pres fx (fun t => t.loads = s.loads) s i io
+    (fun t k ht => by rw [saveSlot_loads]; exact ht) (fun t a ht _ => by simp [ht]) rfl
+
 theorem endOld_loads (fx : Fix) (s : St) (i : Bool) : (endOld fx s i).loads = s.loads := by
-  simp only [endOld]
-  split <;> simp [saveSlot_loads]
+  simp only [endOld]; rw [pendSaves_loads]; simp
+
+theorem faultStep_loads (fx : Fix) (s : St) (i : Bool) : (faultStep fx s i).loads = s.loads := by
+  simp only [faultStep]; simp [flushOut_loads]
 
 theorem pre_loads (fx : Fix) (s : St) (i : Bool) : (pre fx s i).loads = s.loads := by
   simp only [pre]
@@ -1118,9 +1378,15 @@ theorem refresh_loads (fx : Fix) (s : St) (i : Bool) : (refresh fx s i).loads = 
   split <;> simp
 
 theorem loopEnd_loads (fx : Fix) (s : St) (i : Bool) : (loopEnd fx s i).loads = s.loads := by
-  have h := flushOut_loads fx s i
   simp only [loopEnd]
-  split <;> simp_all
+  split
+  · rfl
+  · show (flushOut fx _ i).loads = s.loads
+    rw [flushOut_loads]
+    simp only [quitPend]
+    split
+    · rw [endOld_loads]; rfl
+    · rfl
 
 /-- Every applied state load: a whole file, made for the cart it went into;
     in the fixed code also never while linked. -/
@@ -1159,11 +1425,8 @@ theorem pendStep_loads (fx : Fix) (s : St) (i : Bool) (io : Io) (h : LoadsInv fx
   simp only [pendStep]
   split
   · exact loadsInv_congr h rfl
-  · generalize hs1 : (if (s.app i).pendSave = true then _ else s) = s1
-    have h1 : LoadsInv fx s1 := by
-      subst hs1; split
-      · exact loadsInv_congr h (by simp [saveSlot_loads])
-      · exact h
+  · have h1 : LoadsInv fx (pendSaves fx s i io) := loadsInv_congr h (pendSaves_loads fx s i io)
+    generalize pendSaves fx s i io = s1 at h1 ⊢
     split
     · exact h1
     · generalize hs2 : (if (s1.app i).pendLoad = true then _ else s1) = s2
@@ -1185,7 +1448,7 @@ theorem step_loads (fx : Fix) (s : St) (e : Ev) (h : LoadsInv fx s) : LoadsInv f
     | exact pendStep_loads _ _ _ _ h
     | exact loadsInv_of fx _ h (loadSlot_loads _ _ _ _)
     | (apply loadsInv_congr h; simp_all [launch_loads, loadRom_loads, flushFrame_loads,
-          saveSlot_loads, refresh_loads, loopEnd_loads])
+          saveSlot_loads, refresh_loads, loopEnd_loads, faultStep_loads])
 
 /-- **Proved (real code too):** a state is only ever applied from a whole
     file whose header names the cart it goes into (`parse_state_payload`'s
@@ -1228,11 +1491,22 @@ theorem refresh_cfg (s : St) (i : Bool) :
     (refresh fixed s i).cfgDisk = s.cfgDisk ∧ (refresh fixed s i).userHle = s.userHle ∧ (refresh fixed s i).userVol = s.userVol := by
   simp only [refresh] <;> repeat (first | split | simp_all [powerDown, setA])
 
+theorem pendSaves_cfg (s : St) (i : Bool) (io : Io) :
+    (pendSaves fixed s i io).cfgDisk = s.cfgDisk ∧ (pendSaves fixed s i io).userHle = s.userHle ∧
+    (pendSaves fixed s i io).userVol = s.userVol :=
+  pendSaves_pres fixed (fun t => t.cfgDisk = s.cfgDisk ∧ t.userHle = s.userHle ∧ t.userVol = s.userVol)
+    s i io (fun t k ht => by have := saveSlot_cfg t i k io; simp_all) (fun _ _ ht _ => ht)
+    ⟨rfl, rfl, rfl⟩
+
 theorem endOld_cfg (s : St) (i : Bool) :
     (endOld fixed s i).cfgDisk = s.cfgDisk ∧ (endOld fixed s i).userHle = s.userHle ∧
-    (endOld fixed s i).userVol = s.userVol := by
-  have h1 := fun t => saveSlot_cfg t i 0 .ok
-  simp only [endOld] <;> repeat (first | split | simp_all [setA])
+    (endOld fixed s i).userVol = s.userVol :=
+  pendSaves_cfg _ i .ok
+
+theorem faultStep_cfg (s : St) (i : Bool) :
+    (faultStep fixed s i).cfgDisk = s.cfgDisk ∧ (faultStep fixed s i).userHle = s.userHle ∧
+    (faultStep fixed s i).userVol = s.userVol :=
+  flushOut_cfg s i
 
 theorem boot_cfg (s : St) (i : Bool) (r : Rom) :
     (boot fixed s i r).cfgDisk.getD Cfg.dflt = s.cfgDisk.getD Cfg.dflt ∧
@@ -1259,13 +1533,24 @@ theorem launch_cfg (s : St) (i : Bool) (c : Bool) (ro : Option Rom) :
 theorem loopEnd_cfg (s : St) (i : Bool) :
     (loopEnd fixed s i).cfgDisk = s.cfgDisk ∧ (loopEnd fixed s i).userHle = s.userHle ∧
     (loopEnd fixed s i).userVol = s.userVol := by
-  have h := flushOut_cfg s i
-  simp only [loopEnd] <;> repeat (first | split | simp_all [setA])
+  rw [loopEnd_fixed]
+  split
+  · simp [setA]
+  · generalize hs0 : setA s i { s.app i with pc := .after } = s0
+    have e0 : s0.cfgDisk = s.cfgDisk ∧ s0.userHle = s.userHle ∧ s0.userVol = s.userVol := by
+      subst hs0; simp [setA]
+    have h2 := endOld_cfg s0 i
+    generalize endOld fixed s0 i = s1 at h2 ⊢
+    have h1 := flushOut_cfg s1 i
+    generalize flushOut fixed s1 i = s2 at h1 ⊢
+    simp only [setA]
+    exact ⟨h1.1.trans (h2.1.trans e0.1), h1.2.1.trans (h2.2.1.trans e0.2.1),
+      h1.2.2.trans (h2.2.2.trans e0.2.2)⟩
 
 theorem pendStep_cfg (s : St) (i : Bool) (io : Io) :
     (pendStep fixed s i io).cfgDisk = s.cfgDisk ∧ (pendStep fixed s i io).userHle = s.userHle ∧
     (pendStep fixed s i io).userVol = s.userVol := by
-  have h1 := fun t => saveSlot_cfg t i 0 io
+  have h1 := fun t => pendSaves_cfg t i io
   have h2 := fun t => loadSlot_cfg t i 0
   simp only [pendStep] <;> repeat (first | split | simp_all [setA])
 
@@ -1279,7 +1564,7 @@ theorem step_cfg (s : St) (e : Ev) (h : CfgInv s) : CfgInv (step fixed s e) := b
     | exact h
     | (apply cfgInv_congr h <;>
         simp_all [launch_cfg, loadRom_cfg, flushFrame_cfg, saveSlot_cfg, loadSlot_cfg, refresh_cfg,
-          loopEnd_cfg, pendStep_cfg, setA] <;> done)
+          loopEnd_cfg, pendStep_cfg, faultStep_cfg, setA] <;> done)
     | (simp_all [CfgInv, setA, fixed])
 
 /-- **Proved (fixed):** the config file only ever holds what the user chose in
@@ -1322,11 +1607,6 @@ theorem boot_st (fx : Fix) (s : St) (i : Bool) (r : Rom) :
     (boot fx s i r).st = s.st ∧ (boot fx s i r).foreign = s.foreign := by
   simp [boot, setA]
 
-theorem loopEnd_st (s : St) (i : Bool) :
-    (loopEnd fixed s i).st = s.st ∧ (loopEnd fixed s i).foreign = s.foreign := by
-  have h := flushOut_st s i
-  simp only [loopEnd] <;> repeat (first | split | simp_all [setA])
-
 theorem stInv_congr {s t : St} (h : StInv s) (h1 : t.st = s.st) (h2 : t.foreign = s.foreign) :
     StInv t := by
   unfold StInv at *; rw [h1, h2]; exact h
@@ -1367,11 +1647,16 @@ theorem saveSlot_stInv (s : St) (i : Bool) (k : Nat) (io : Io) (h : StInv s) :
 theorem refresh_stInv {s : St} (i : Bool) (h : StInv s) : StInv (refresh fixed s i) :=
   stInv_congr h (refresh_st s i).1 (refresh_st s i).2
 
-theorem endOld_stInv (s : St) (i : Bool) (h : StInv s) : StInv (endOld fixed s i) := by
-  simp only [endOld]
-  split
-  · exact saveSlot_stInv _ i 0 .ok (stInv_congr h rfl rfl)
-  · exact stInv_congr h rfl rfl
+theorem pendSaves_stInv (s : St) (i : Bool) (io : Io) (h : StInv s) :
+    StInv (pendSaves fixed s i io) :=
+  pendSaves_pres fixed StInv s i io (fun t k ht => saveSlot_stInv t i k io ht)
+    (fun _ _ ht _ => stInv_congr ht rfl rfl) h
+
+theorem endOld_stInv (s : St) (i : Bool) (h : StInv s) : StInv (endOld fixed s i) :=
+  pendSaves_stInv _ i .ok (stInv_congr h rfl rfl)
+
+theorem faultStep_stInv (s : St) (i : Bool) (h : StInv s) : StInv (faultStep fixed s i) :=
+  stInv_congr h (flushOut_st s i).1 (flushOut_st s i).2
 
 theorem loadRom_stInv (s : St) (i : Bool) (r : Rom) (h : StInv s) : StInv (loadRom fixed s i r) := by
   have h1 := stInv_congr h (flushOut_st s i).1 (flushOut_st s i).2
@@ -1388,17 +1673,20 @@ theorem launch_stInv (s : St) (i : Bool) (c : Bool) (ro : Option Rom) (h : StInv
   · exact loadRom_stInv _ i _ (stInv_congr h rfl rfl)
   · exact stInv_congr h rfl rfl
 
+theorem loopEnd_stInv (s : St) (i : Bool) (h : StInv s) : StInv (loopEnd fixed s i) := by
+  rw [loopEnd_fixed]
+  split
+  · exact stInv_congr h rfl rfl
+  · have h1 := endOld_stInv _ i (stInv_congr h (t := setA s i { s.app i with pc := .after }) rfl rfl)
+    exact stInv_congr h1 (flushOut_st _ i).1 (flushOut_st _ i).2
+
 theorem pendStep_stInv (s : St) (i : Bool) (io : Io) (h : StInv s) :
     StInv (pendStep fixed s i io) := by
   simp only [pendStep]
   split
   · exact stInv_congr h rfl rfl
-  · generalize hs1 : (if (s.app i).pendSave = true then _ else s) = s1
-    have h1 : StInv s1 := by
-      subst hs1; split
-      · refine stInv_congr (saveSlot_stInv _ i 0 io ?_) rfl rfl
-        exact stInv_congr h rfl rfl
-      · exact h
+  · have h1 := pendSaves_stInv s i io h
+    generalize pendSaves fixed s i io = s1 at h1 ⊢
     split
     · exact h1
     · generalize hs2 : (if (s1.app i).pendLoad = true then _ else s1) = s2
@@ -1423,14 +1711,17 @@ theorem step_stInv (s : St) (e : Ev) (h : StInv s) : StInv (step fixed s e) := b
   all_goals first
     | exact h
     | exact pendStep_stInv _ _ _ h
+    | exact faultStep_stInv _ _ h
     | exact loadRom_stInv _ _ _ h
     | exact launch_stInv _ _ _ _ h
+    | exact loopEnd_stInv _ _ h
     | (apply stInv_congr h <;>
-        simp_all [flushFrame_st, loadSlot_st, refresh_st, loopEnd_st, setA]
+        simp_all [flushFrame_st, loadSlot_st, refresh_st, setA]
         <;> done)
     | exact saveSlot_stInv _ _ _ _ (stInv_congr h rfl rfl)
     | exact refresh_stInv _ (saveSlot_stInv _ _ _ _ (stInv_congr h rfl rfl))
     | exact refresh_stInv _ (stInv_del (stInv_congr h rfl rfl) _)
+    | exact refresh_stInv _ (stInv_congr (stInv_del (stInv_congr h rfl rfl) _) rfl rfl)
 
 /-- **Proved (fixed):** every save-state file holds a state of the game it
     is named after, and no save ever replaces another game's state. -/
@@ -1511,11 +1802,16 @@ theorem rewInv_rf {s : St} (i : Bool) (h : RewInv s) : RewInv (refresh fixed s i
 theorem rewOK_empty (a : App) (h : a.rewind = []) : RewOK a := by
   intro l _ x hx; simp [lr, h] at hx
 
-theorem endOld_rew (s : St) (i : Bool) (h : RewInv s) : RewInv (endOld fixed s i) := by
-  simp only [endOld]
-  split
-  · exact rewInv_ss i 0 .ok (rewInv_setA_lr i h rfl)
-  · exact rewInv_setA_lr i h rfl
+theorem pendSaves_rew (s : St) (i : Bool) (io : Io) (h : RewInv s) :
+    RewInv (pendSaves fixed s i io) :=
+  pendSaves_pres fixed RewInv s i io (fun t k ht => rewInv_ss i k io ht)
+    (fun t a ht hl => rewInv_setA_lr i ht (by simp only [lr, hl.2.1, hl.2.2.1])) h
+
+theorem endOld_rew (s : St) (i : Bool) (h : RewInv s) : RewInv (endOld fixed s i) :=
+  pendSaves_rew _ i .ok (rewInv_setA_lr i h rfl)
+
+theorem faultStep_rew (s : St) (i : Bool) (h : RewInv s) : RewInv (faultStep fixed s i) :=
+  rewInv_setA i (rewInv_fo i h) (rewOK_empty _ rfl)
 
 theorem boot_rew (fx : Fix) (s : St) (i : Bool) (r : Rom) (h : RewInv s) : RewInv (boot fx s i r) := by
   simp only [boot]
@@ -1544,20 +1840,17 @@ theorem loadSlot_rew (s : St) (i : Bool) (k : Nat) (h : RewInv s) :
        intro l _ x hx; simp_all [lr, fixed])
 
 theorem loopEnd_rew (s : St) (i : Bool) (h : RewInv s) : RewInv (loopEnd fixed s i) := by
-  simp only [loopEnd]
+  rw [loopEnd_fixed]
   split
   · exact rewInv_setA_lr i h rfl
-  · exact rewInv_setA_lr i (rewInv_fo i h) rfl
+  · exact rewInv_setA_lr i (rewInv_fo i (endOld_rew _ i (rewInv_setA_lr i h rfl))) rfl
 
 theorem pendStep_rew (s : St) (i : Bool) (io : Io) (h : RewInv s) : RewInv (pendStep fixed s i io) := by
   simp only [pendStep]
   split
   · exact rewInv_setA_lr i h rfl
-  · generalize hs1 : (if (s.app i).pendSave = true then _ else s) = s1
-    have h1 : RewInv s1 := by
-      subst hs1; split
-      · exact rewInv_setA_lr i (rewInv_ss i 0 io (rewInv_setA_lr i h rfl)) rfl
-      · exact h
+  · have h1 := pendSaves_rew s i io h
+    generalize pendSaves fixed s i io = s1 at h1 ⊢
     split
     · exact h1
     · generalize hs2 : (if (s1.app i).pendLoad = true then _ else s1) = s2
@@ -1640,6 +1933,7 @@ theorem step_rew (s : St) (e : Ev) (h : RewInv s) : RewInv (step fixed s e) := b
     | exact launch_rew _ _ _ _ h
     | exact loadRom_rew _ _ _ h
     | exact pendStep_rew _ _ _ h
+    | exact faultStep_rew _ _ h
     | exact loopEnd_rew _ _ h
     | exact (loadSlot_rew _ _ _ h)
     | exact rewInv_of h rfl (fun _ => rfl)
@@ -2124,20 +2418,99 @@ theorem saveSlot_pc (s : St) (i : Bool) (k : Nat) (io : Io) (j : Bool) :
   cases io <;> simp only [wr, fixed_atomic, ite_true, reduceCtorEq, ite_false] <;> repeat' split
   all_goals first | exact Or.inl rfl | exact Or.inr rfl
 
-/-- `load_rom`'s end of the outgoing game: the link ends and a pending Quick
-    Save is written to the outgoing game's own slot. -/
-theorem endOld_F {s : St} {i : Bool} (h : FI s) (hl : live (s.app i) = true) :
+/-- The window's queued Saves, each followed by `mark_stale`, from `FI`. -/
+theorem saveQ_F {i : Bool} (io : Io) (q : List (Nat × Rom)) : ∀ s : St, FI s →
+    live (s.app i) = true → (s.app i).pc ≠ .win → FI (saveQ fixed i io s q) := by
+  induction q with
+  | nil => intro s h _ _; exact h
+  | cons p q ih =>
+    intro s h hl hw
+    simp only [saveQ]
+    have hs := saveSlot_F p.1 io h hl
+    have hp := saveSlot_pc s i p.1 io i
+    split
+    · rename_i hd; exact fix_dead hs (by simp [live, hd])
+    · rename_i hnd
+      have hp' : ((saveSlot fixed s i p.1 io).app i).pc = (s.app i).pc := by
+        rcases hp with hp | hp
+        · exact hp
+        · exact absurd hp hnd
+      apply ih
+      · exact fix_setA_view hs rfl rfl rfl (fun hp2 => absurd (hp'.symm.trans hp2) hw)
+          (fun _ _ _ hwo => by cases hwo)
+      · rw [setA_self]; unfold live at hl ⊢; rw [hp']; exact hl
+      · rw [setA_self]; rw [hp']; exact hw
+
+/-- `process_pending_saves` from `FI`, outside the window phase: `FI` again,
+    the phase kept unless the power went. -/
+theorem pendSaves_F {s : St} {i : Bool} (io : Io) (h : FI s) (hl : live (s.app i) = true)
+    (hw : (s.app i).pc ≠ .win) :
+    FI (pendSaves fixed s i io) ∧
+    (((pendSaves fixed s i io).app i).pc = (s.app i).pc ∨
+     ((pendSaves fixed s i io).app i).pc = .dead) := by
+  have h0 : FI (setA s i { s.app i with pendSave := false, slots := [] }) :=
+    fi_setA h ⟨rfl, rfl, rfl, rfl, rfl, rfl, id⟩ rfl
+  have hq : FI (quickSave fixed s i io) ∧ (((quickSave fixed s i io).app i).pc = (s.app i).pc ∨
+      ((quickSave fixed s i io).app i).pc = .dead) := by
+    simp only [quickSave]
+    split
+    · have hs := saveSlot_F 0 io h0 (by rw [setA_self]; exact hl)
+      have hp := saveSlot_pc (setA s i { s.app i with pendSave := false, slots := [] }) i 0 io i
+      have hx : ((setA s i { s.app i with pendSave := false, slots := [] }).app i).pc =
+          (s.app i).pc := by rw [setA_self]
+      rw [hx] at hp
+      refine ⟨fix_stale hs (by rcases hp with hp | hp <;> rw [hp] <;> simp [hw]) _, ?_⟩
+      rw [setA_self]; exact hp
+    · exact ⟨h0, Or.inl (by rw [setA_self])⟩
+  simp only [pendSaves]
+  generalize quickSave fixed s i io = s1 at hq ⊢
+  obtain ⟨h1, hp1⟩ := hq
+  split
+  · exact ⟨h1, hp1⟩
+  · rename_i hnd
+    have hp1' : (s1.app i).pc = (s.app i).pc := by
+      rcases hp1 with hp1 | hp1
+      · exact hp1
+      · exact absurd hp1 hnd
+    refine ⟨saveQ_F io _ s1 h1 (by unfold live at hl ⊢; rw [hp1']; exact hl)
+      (by rw [hp1']; exact hw), ?_⟩
+    rcases saveQ_pc fixed i io (s.app i).slots s1 with hq | hq
+    · left; rw [hq, hp1']
+    · right; exact hq
+
+/-- With every write landing, `process_pending_saves` leaves the phase and
+    the other window as they were. -/
+theorem pendSaves_ok_app (s : St) (i : Bool) :
+    ((pendSaves fixed s i .ok).app i).pc = (s.app i).pc ∧
+    (pendSaves fixed s i .ok).app (!i) = s.app (!i) :=
+  pendSaves_pres fixed (fun t => (t.app i).pc = (s.app i).pc ∧ t.app (!i) = s.app (!i)) s i .ok
+    (fun t k ht => by simp only [saveSlot_ok_app]; exact ht)
+    (fun t a ht hl => by
+      constructor
+      · show ((setA t i a).app i).pc = _
+        rw [setA_self]; exact hl.2.2.2.2.2.1.trans ht.1
+      · show (setA t i a).app (!i) = _
+        rw [setA_other]; exact ht.2)
+    ⟨rfl, rfl⟩
+
+/-- `load_rom`'s end of the outgoing game: the link ends and the pending
+    saves are written to the outgoing game's own slots. -/
+theorem endOld_F {s : St} {i : Bool} (h : FI s) (hl : live (s.app i) = true)
+    (hw : (s.app i).pc ≠ .win) :
     FIx (endOld fixed s i) i ∧ ((endOld fixed s i).app i).pc = (s.app i).pc ∧
     (endOld fixed s i).app (!i) = s.app (!i) := by
-  have h0 : FI (setA s i { s.app i with linked := false, setup := false, mid := false,
-                                        pendSave := false }) :=
+  have h0 : FI (setA s i { s.app i with linked := false, setup := false, mid := false }) :=
     fi_setA h ⟨rfl, rfl, rfl, rfl, rfl, rfl, id⟩ rfl
+  have hp := pendSaves_ok_app (setA s i { s.app i with linked := false, setup := false, mid := false }) i
   simp only [endOld]
-  split
-  · refine ⟨saveSlot_F 0 .ok h0 (by rw [setA_self]; exact hl), ?_, ?_⟩
-    · rw [saveSlot_ok_app, setA_self]
-    · rw [saveSlot_ok_app, setA_other]
-  · exact ⟨fi_to_fix i h0, by rw [setA_self], setA_other⟩
+  refine ⟨fi_to_fix i (pendSaves_F .ok h0 (by rw [setA_self]; exact hl)
+    (by rw [setA_self]; exact hw)).1, ?_, ?_⟩
+  · rw [hp.1, setA_self]
+  · rw [hp.2, setA_other]
+
+theorem faultStep_F {s : St} {i : Bool} (h : FI s) (hl : live (s.app i) = true) :
+    FI (faultStep fixed s i) :=
+  fi_fresh (flushOut_F h hl) rfl (afterFault_ne _).1
 
 theorem loadRom_F {s : St} {i : Bool} (r : Rom) (h : FI s) (hl : live (s.app i) = true)
     (hw : (s.app i).pc ≠ .win) : FI (loadRom fixed s i r) := by
@@ -2149,7 +2522,7 @@ theorem loadRom_F {s : St} {i : Bool} (r : Rom) (h : FI s) (hl : live (s.app i) 
   · exact h0
   · rename_i hs
     simp only [Bool.not_eq_true] at hs
-    obtain ⟨h1, hp1, ho1⟩ := endOld_F h0 (hA.1.live.trans hl)
+    obtain ⟨h1, hp1, ho1⟩ := endOld_F h0 (hA.1.live.trans hl) (by rw [hA.2.1]; exact hw)
     refine fi_boot (r := r) h1 (by rw [hp1, hA.2.1]; exact hw) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
     · simp [boot, setA, upd_apply]
     · simp [boot, setA, upd_apply]
@@ -2172,12 +2545,27 @@ theorem fix_saved {s : St} {i : Bool} (h : FIx s i) :
   · exact fix_dead h (by simp [live, *])
   · exact fix_refresh h
 
+/-- `endOld` from `FI`, outside the window phase. -/
+theorem endOld_FI {s : St} {i : Bool} (h : FI s) (hl : live (s.app i) = true)
+    (hw : (s.app i).pc ≠ .win) :
+    FI (endOld fixed s i) ∧ ((endOld fixed s i).app i).pc = (s.app i).pc := by
+  have h0 : FI (setA s i { s.app i with linked := false, setup := false, mid := false }) :=
+    fi_setA h ⟨rfl, rfl, rfl, rfl, rfl, rfl, id⟩ rfl
+  have hp := pendSaves_ok_app (setA s i { s.app i with linked := false, setup := false, mid := false }) i
+  simp only [endOld]
+  refine ⟨(pendSaves_F .ok h0 (by rw [setA_self]; exact hl) (by rw [setA_self]; exact hw)).1, ?_⟩
+  rw [hp.1, setA_self]
+
 theorem loopEnd_F {s : St} {i : Bool} (h : FI s) (hl : live (s.app i) = true) :
     FI (loopEnd fixed s i) := by
-  simp only [loopEnd]
+  rw [loopEnd_fixed]
   split
   · exact fi_setA h ⟨by rw [hl]; rfl, rfl, rfl, rfl, rfl, rfl, fun hp => by cases hp⟩ rfl
-  · exact fi_offline (flushOut_F h hl) (by simp [live]) (by simp)
+  · have h0 : FI (setA s i { s.app i with pc := .after }) :=
+      fi_setA h ⟨by rw [hl]; rfl, rfl, rfl, rfl, rfl, rfl, fun hp => by cases hp⟩ rfl
+    obtain ⟨h1, hp1⟩ := endOld_FI h0 (by rw [setA_self]; rfl) (by rw [setA_self]; simp)
+    rw [setA_self] at hp1
+    exact fi_offline (flushOut_F h1 (by unfold live; rw [hp1])) (by simp [live]) (by simp)
 
 theorem pendStep_F {s : St} {i : Bool} (io : Io) (h : FI s) (hpc : (s.app i).pc = .pend) :
     FI (pendStep fixed s i io) := by
@@ -2185,19 +2573,9 @@ theorem pendStep_F {s : St} {i : Bool} (io : Io) (h : FI s) (hpc : (s.app i).pc 
   simp only [pendStep]
   split
   · exact fi_setA h ⟨by rw [hl]; rfl, rfl, rfl, rfl, rfl, rfl, fun hp => by cases hp⟩ rfl
-  · generalize hs1 : (if (s.app i).pendSave = true then _ else s) = s1
-    have h1 : FI s1 ∧ ((s1.app i).pc = .pend ∨ (s1.app i).pc = .dead) := by
-      subst hs1; split
-      · have h0 : FI (setA s i { s.app i with pendSave := false }) :=
-          fi_setA h ⟨rfl, rfl, rfl, rfl, rfl, rfl, id⟩ rfl
-        have hs := saveSlot_F 0 io h0 (by rw [setA_self]; exact hl)
-        have hp := saveSlot_pc (setA s i { s.app i with pendSave := false }) i 0 io i
-        have hx : ((setA s i { s.app i with pendSave := false }).app i).pc = .pend := by
-          rw [setA_self]; exact hpc
-        rw [hx] at hp
-        refine ⟨fix_stale hs (by rcases hp with hp | hp <;> rw [hp] <;> simp) _, ?_⟩
-        rw [setA_self]; exact hp
-      · exact ⟨h, Or.inl hpc⟩
+  · have h1 := pendSaves_F io h hl (by rw [hpc]; simp)
+    rw [hpc] at h1
+    generalize pendSaves fixed s i io = s1 at h1 ⊢
     obtain ⟨h1, hp1⟩ := h1
     split
     · exact h1
@@ -2312,13 +2690,13 @@ theorem step_F (s : St) (e : Ev) (h : FI s) : FI (step fixed s e) := by
       · rename_i hwin
         simp only [Bool.not_eq_true', Bool.not_eq_false] at hwin
         split
-        · exact h
-        split
         · rename_i r hcur
           have hv := view_at_click h hpc (by simpa using hwin) hcur k
           simp only [hv, ite_true]
           have h0 : FI { s with blind := s.blind } := h
-          exact fix_saved (saveSlot_F k io h0 hl)
+          split
+          · exact fi_refresh i (fi_setA h0 ⟨rfl, rfl, rfl, rfl, rfl, rfl, id⟩ rfl)
+          · exact fix_saved (saveSlot_F k io h0 hl)
         · exact h
     · exact h
   case wDelete i k =>
@@ -2334,7 +2712,8 @@ theorem step_F (s : St) (e : Ev) (h : FI s) : FI (step fixed s e) := by
         · rename_i r hcur
           have hv := view_at_click h hpc (by simp_all) hcur k
           simp only [hv, true_or, decide_true, Bool.true_or, ite_true]
-          refine fix_refresh (fix_stWrite (k := k) h hl hcur rfl rfl rfl rfl ?_)
+          refine fi_setA (fix_refresh (fix_stWrite (k := k) h hl hcur rfl rfl rfl rfl ?_))
+            ⟨rfl, rfl, rfl, rfl, rfl, rfl, id⟩ rfl
           intro q hq; simp only [upd_apply, hq, ite_false]
         · exact h
     · exact h
@@ -2346,6 +2725,11 @@ theorem step_F (s : St) (e : Ev) (h : FI s) : FI (step fixed s e) := by
   case drop i r =>
     simp only [step, at_]; split
     · rename_i hpc; exact loadRom_F r h (live_of_pc hpc (by simp)) (by simp [hpc])
+    · exact h
+  case fault i =>
+    simp only [step]; split
+    · rename_i hc
+      exact faultStep_F h (by unfold live; split <;> simp_all [fixed])
     · exact h
   case mOpen i r =>
     simp only [step, click]; split
@@ -2397,16 +2781,14 @@ theorem two_windows_distinct {s : St} (h : Reachable fixed s) {r r' : Rom}
 
 end Excl
 
-/-! ## With the parked-frame gate: no state is written from inside a frame
+/-! ## No state is written from inside a frame
 
-The Rust writes a state only at a frame boundary on every path but one: the
-Save States window's Save while the linked frame is parked on the peer
-(`bug_window_save_while_parked`). This section proves the property for
-`fixedPark`, the Rust with that one gate added. -/
+At 7d69f19a the Rust wrote a state at a frame boundary on every path but
+one: the Save States window's Save while the linked frame was parked on the
+peer (`bug_window_save_while_parked`, on `fixedPrev`). 879966bdb queues that
+Save (`Pending::slot_save`) and writes it once the frame is whole. -/
 
 section Mid
-
-@[simp] theorem fixedPark_atomic : fixedPark.atomic = true := rfl
 
 /-- What `MidInv` reads of an app. -/
 def ml (a : App) : Bool × Bool := (a.mid, a.linked)
@@ -2441,44 +2823,60 @@ theorem midInv_setA_ml {s : St} (i : Bool) {a : App} (h : MidInv s) (e : ml a = 
     MidInv (setA s i a) := midInv_setA i h (midOK_of (h.2 i) e)
 
 theorem flushFrame_mid (s : St) (i : Bool) (io : Io) :
-    (flushFrame fixedPark s i io).midSaves = s.midSaves ∧
-    ∀ j, ml ((flushFrame fixedPark s i io).app j) = ml (s.app j) := by
-  cases io <;> simp only [flushFrame, wr, fixedPark_atomic, cuts_true] <;>
+    (flushFrame fixed s i io).midSaves = s.midSaves ∧
+    ∀ j, ml ((flushFrame fixed s i io).app j) = ml (s.app j) := by
+  cases io <;> simp only [flushFrame, wr, fixed_atomic, cuts_true] <;>
     repeat (first | split | simp_all [powerDown, setA, upd_apply, ml])
 
 theorem flushOut_mid (s : St) (i : Bool) :
-    (flushOut fixedPark s i).midSaves = s.midSaves ∧
-    ∀ j, ml ((flushOut fixedPark s i).app j) = ml (s.app j) := by
+    (flushOut fixed s i).midSaves = s.midSaves ∧
+    ∀ j, ml ((flushOut fixed s i).app j) = ml (s.app j) := by
   simp only [flushOut] <;> repeat (first | split | simp_all [powerDown, setA, upd_apply, ml])
 
 theorem loadSlot_mid (s : St) (i : Bool) (k : Nat) :
-    ((loadSlot fixedPark s i k).1).midSaves = s.midSaves ∧
-    ∀ j, ml (((loadSlot fixedPark s i k).1).app j) = ml (s.app j) := by
+    ((loadSlot fixed s i k).1).midSaves = s.midSaves ∧
+    ∀ j, ml (((loadSlot fixed s i k).1).app j) = ml (s.app j) := by
   simp only [loadSlot] <;> repeat (first | split | simp_all [powerDown, setA, upd_apply, ml])
 
 theorem refresh_mid (s : St) (i : Bool) :
-    (refresh fixedPark s i).midSaves = s.midSaves ∧
-    ∀ j, ml ((refresh fixedPark s i).app j) = ml (s.app j) := by
+    (refresh fixed s i).midSaves = s.midSaves ∧
+    ∀ j, ml ((refresh fixed s i).app j) = ml (s.app j) := by
   simp only [refresh] <;> repeat (first | split | simp_all [powerDown, setA, upd_apply, ml])
 
 /-- A slot write from a core that is not stopped inside a frame. -/
 theorem saveSlot_midInv (s : St) (i : Bool) (k : Nat) (io : Io) (h : MidInv s)
-    (hm : (s.app i).mid = false) : MidInv (saveSlot fixedPark s i k io) := by
+    (hm : (s.app i).mid = false) : MidInv (saveSlot fixed s i k io) := by
   refine midInv_of h ?_ ?_
-  · cases io <;> simp only [saveSlot, wr, fixedPark_atomic, cuts_true] <;>
+  · cases io <;> simp only [saveSlot, wr, fixed_atomic, cuts_true] <;>
       repeat (first | split | simp_all [powerDown, setA, upd_apply])
   · intro j
-    cases io <;> simp only [saveSlot, wr, fixedPark_atomic, cuts_true] <;>
+    cases io <;> simp only [saveSlot, wr, fixed_atomic, cuts_true] <;>
       repeat (first | split | simp_all [powerDown, setA, upd_apply, ml])
 
-theorem endOld_midInv (s : St) (i : Bool) (h : MidInv s) : MidInv (endOld fixedPark s i) := by
-  have h0 : MidInv (setA s i { s.app i with linked := false, setup := false, mid := false,
-                                            pendSave := false }) :=
+theorem saveSlot_ml (s : St) (i : Bool) (k : Nat) (io : Io) (j : Bool) :
+    ml ((saveSlot fixed s i k io).app j) = ml (s.app j) := by
+  cases io <;> simp only [saveSlot, wr, fixed_atomic, cuts_true] <;>
+    repeat (first | split | simp_all [powerDown, setA, upd_apply, ml])
+
+/-- `process_pending_saves` from a core not stopped inside a frame. -/
+theorem pendSaves_midInv (s : St) (i : Bool) (io : Io) (h : MidInv s)
+    (hm : (s.app i).mid = false) : MidInv (pendSaves fixed s i io) :=
+  (pendSaves_pres fixed (fun t => MidInv t ∧ (t.app i).mid = false) s i io
+    (fun t k ht => ⟨saveSlot_midInv t i k io ht.1 ht.2, by
+      have := saveSlot_ml t i k io i
+      simp only [ml, Prod.mk.injEq] at this
+      rw [this.1]; exact ht.2⟩)
+    (fun t a ht hl => ⟨midInv_setA_ml i ht.1 (by simp only [ml, hl.2.2.2.1, hl.2.2.2.2.1]),
+      by rw [setA_self]; exact hl.2.2.2.1.trans ht.2⟩)
+    ⟨h, hm⟩).1
+
+theorem endOld_midInv (s : St) (i : Bool) (h : MidInv s) : MidInv (endOld fixed s i) := by
+  have h0 : MidInv (setA s i { s.app i with linked := false, setup := false, mid := false }) :=
     midInv_setA i h (midOK_false _ rfl)
-  simp only [endOld]
-  split
-  · exact saveSlot_midInv _ i 0 .ok h0 (by rw [setA_self])
-  · exact h0
+  exact pendSaves_midInv _ i .ok h0 (by rw [setA_self])
+
+theorem faultStep_midInv (s : St) (i : Bool) (h : MidInv s) : MidInv (faultStep fixed s i) :=
+  midInv_setA i (midInv_of h (flushOut_mid s i).1 (flushOut_mid s i).2) (midOK_false _ rfl)
 
 theorem boot_mid (fx : Fix) (s : St) (i : Bool) (r : Rom) :
     (boot fx s i r).midSaves = s.midSaves ∧ ∀ j, ml ((boot fx s i r).app j) = ml (s.app j) := by
@@ -2487,30 +2885,31 @@ theorem boot_mid (fx : Fix) (s : St) (i : Bool) (r : Rom) :
   split <;> simp_all [ml]
 
 theorem loadRom_midInv (s : St) (i : Bool) (r : Rom) (h : MidInv s) :
-    MidInv (loadRom fixedPark s i r) := by
+    MidInv (loadRom fixed s i r) := by
   have h0 := midInv_of h (flushOut_mid s i).1 (flushOut_mid s i).2
-  rw [loadRom_fixedPark]
+  rw [loadRom_fixed]
   split
   · exact h0
   · have h1 := endOld_midInv _ i h0
     exact midInv_of h1 (boot_mid _ _ _ _).1 (boot_mid _ _ _ _).2
 
 theorem launch_midInv (s : St) (i : Bool) (c : Bool) (ro : Option Rom) (h : MidInv s) :
-    MidInv (launch fixedPark s i c ro) := by
+    MidInv (launch fixed s i c ro) := by
   simp only [launch]
   split
   · exact loadRom_midInv _ i _ (midInv_setA i h (midOK_false _ rfl))
   · exact midInv_setA i h (midOK_false _ rfl)
 
-theorem loopEnd_midInv (s : St) (i : Bool) (h : MidInv s) : MidInv (loopEnd fixedPark s i) := by
-  simp only [loopEnd]
+theorem loopEnd_midInv (s : St) (i : Bool) (h : MidInv s) : MidInv (loopEnd fixed s i) := by
+  rw [loopEnd_fixed]
   split
   · exact midInv_setA_ml i h rfl
-  · have h0 := midInv_of h (flushOut_mid s i).1 (flushOut_mid s i).2
+  · have h1 := endOld_midInv _ i (midInv_setA_ml i h (a := { s.app i with pc := .after }) rfl)
+    have h0 := midInv_of h1 (flushOut_mid _ i).1 (flushOut_mid _ i).2
     exact midInv_setA_ml i h0 rfl
 
 theorem pendStep_midInv (s : St) (i : Bool) (io : Io) (h : MidInv s) :
-    MidInv (pendStep fixedPark s i io) := by
+    MidInv (pendStep fixed s i io) := by
   simp only [pendStep]
   split
   · exact midInv_setA_ml i h rfl
@@ -2519,14 +2918,9 @@ theorem pendStep_midInv (s : St) (i : Bool) (io : Io) (h : MidInv s) :
       cases hmi : (s.app i).mid
       · rfl
       · have hlk := h.2 i hmi
-        simp [hmi, hlk, fixedPark] at hgo
-    generalize hs1 : (if (s.app i).pendSave = true then _ else s) = s1
-    have h1 : MidInv s1 := by
-      subst hs1; split
-      · have h0 := midInv_setA_ml i h (a := { s.app i with pendSave := false }) rfl
-        have := saveSlot_midInv _ i 0 io h0 (by rw [setA_self]; exact hm)
-        exact midInv_setA_ml i this rfl
-      · exact h
+        simp [hmi, hlk, fixed] at hgo
+    have h1 := pendSaves_midInv s i io h hm
+    generalize pendSaves fixed s i io = s1 at h1 ⊢
     split
     · exact h1
     · generalize hs2 : (if (s1.app i).pendLoad = true then _ else s1) = s2
@@ -2541,12 +2935,12 @@ theorem pendStep_midInv (s : St) (i : Bool) (io : Io) (h : MidInv s) :
       exact midInv_setA_ml i h2 rfl
 
 theorem midInv_ff {s : St} (i : Bool) (io : Io) (h : MidInv s) :
-    MidInv (flushFrame fixedPark s i io) :=
+    MidInv (flushFrame fixed s i io) :=
   midInv_of h (flushFrame_mid s i io).1 (flushFrame_mid s i io).2
-theorem midInv_rf {s : St} (i : Bool) (h : MidInv s) : MidInv (refresh fixedPark s i) :=
+theorem midInv_rf {s : St} (i : Bool) (h : MidInv s) : MidInv (refresh fixed s i) :=
   midInv_of h (refresh_mid s i).1 (refresh_mid s i).2
 
-theorem step_midInv (s : St) (e : Ev) (h : MidInv s) : MidInv (step fixedPark s e) := by
+theorem step_midInv (s : St) (e : Ev) (h : MidInv s) : MidInv (step fixed s e) := by
   cases e
   case linkPark i =>
     simp only [step]
@@ -2559,24 +2953,24 @@ theorem step_midInv (s : St) (e : Ev) (h : MidInv s) : MidInv (step fixedPark s 
       · rfl
     · exact h
   case wSave i k io =>
+    have hmf : (fixed.parkGate && (s.app i).linked && (s.app i).mid) = false →
+        (s.app i).mid = false := fun hp => by
+      cases hmi : (s.app i).mid
+      · rfl
+      · have hlk := h.2 i hmi
+        simp [hmi, hlk, fixed] at hp
     simp only [step, click]
-    split
-    · split
-      · exact h
-      · split
-        · exact h
-        · rename_i hpark
-          have hm : (s.app i).mid = false := by simpa [fixedPark] using hpark
-          split
-          · repeat' split
-            all_goals first
-              | (refine saveSlot_midInv _ i k io ?_ ?_
-                 · exact midInv_of h rfl (fun _ => rfl)
-                 · exact hm)
-              | (refine midInv_rf _ (saveSlot_midInv _ i k io ?_ ?_)
-                 · exact midInv_of h rfl (fun _ => rfl)
-                 · exact hm)
-          · exact h
+    repeat' split
+    all_goals first
+      | exact h
+      | exact midInv_rf _ (midInv_setA_ml i (midInv_of h rfl (fun _ => rfl)) rfl)
+      | (refine saveSlot_midInv _ i k io (midInv_of h rfl (fun _ => rfl)) ?_
+         exact hmf (by simp_all))
+      | (refine midInv_rf _ (saveSlot_midInv _ i k io (midInv_of h rfl (fun _ => rfl)) ?_)
+         exact hmf (by simp_all))
+  case fault i =>
+    simp only [step]; split
+    · exact faultStep_midInv _ _ h
     · exact h
   all_goals simp only [step, at_, click] <;> repeat' split
   all_goals first
@@ -2584,7 +2978,7 @@ theorem step_midInv (s : St) (e : Ev) (h : MidInv s) : MidInv (step fixedPark s 
     | exact midInv_setA_ml _ h rfl
     | exact midInv_setA _ h (midOK_false _ rfl)
     | exact midInv_setA _ h (fun _ => rfl)
-    | exact midInv_setA _ h (fun hm => by simp [fixedPark] at hm)
+    | exact midInv_setA _ h (fun hm => by simp [fixed] at hm)
     | exact launch_midInv _ _ _ _ h
     | exact loadRom_midInv _ _ _ h
     | exact pendStep_midInv _ _ _ h
@@ -2596,14 +2990,457 @@ theorem step_midInv (s : St) (e : Ev) (h : MidInv s) : MidInv (step fixedPark s 
     | exact midInv_rf _ (midInv_of h rfl (fun _ => rfl))
     | exact midInv_setA_ml _ (midInv_rf _ h) rfl
 
-/-- **Proved (with the parked-frame gate):** no state file is ever written
-    from a core stopped inside a frame. -/
-theorem mid_ok {s : St} (h : Reachable fixedPark s) : MidInv s := by
+/-- **Proved (fixed):** no state file is ever written from a core stopped
+    inside a frame. -/
+theorem mid_ok {s : St} (h : Reachable fixed s) : MidInv s := by
   induction h with
   | init => exact ⟨rfl, fun _ hm => by simp [init, App.off] at hm⟩
   | step e _ ih => exact step_midInv _ e ih
 
 end Mid
+
+/-! ## A queued Save lands in its own game's slot
+
+The window's Save, queued while the linked frame is parked
+(`Pending::slot_save`), keeps only a slot number; the write at the frame's
+end (`process_pending_saves`) is `save_state_slot` of whatever game is loaded
+then. It must be the game whose grid the Save was clicked in. Every way the
+game can change between the two drains or drops the queue first: `load_rom`
+writes it for the outgoing game before the swap (and its refusals return
+before they touch it), `core_fault` drops it (`pending.clear()`), and a new
+process starts with none.
+
+017af9e56: and no Save waits on a slot the window deleted after it was
+clicked. `on_delete` takes the slot out of the queue (`slot_delete`) before
+it deletes the file; at 879966bdb the Save stayed and wrote the file back
+(`bug_delete_undone_by_queued_save`). 198ef2dae: the same for a Quick Save
+waiting when the Quick slot is deleted (`slot_delete(0)` clears `save`; at
+017af9e56 it wrote the slot back, `bug_delete_undone_by_waiting_quick_save`).
+The ghost `gone` holds the slot files the window deleted, less those a Save
+was asked for since (the window's, queued, or a Quick Save for slot 0). -/
+
+section Queue
+
+/-- Every queued Save was clicked while the game loaded now was, and after
+    the window's last Delete of its slot; a waiting Quick Save was asked for
+    after the last Delete of the Quick slot. -/
+def QOK (a : App) : Prop :=
+  (∀ p ∈ a.slots, a.cur = some p.2 ∧ stPath fixed p.2 p.1 ∉ a.gone) ∧
+  (a.pendSave = true → ∀ r, a.cur = some r → stPath fixed r 0 ∉ a.gone)
+
+def QInv (s : St) : Prop := ∀ j, QOK (s.app j)
+
+/-- What `QInv` reads of an app. -/
+def qa (a : App) : Option Rom × List (Nat × Rom) × List StPath × Bool :=
+  (a.cur, a.slots, a.gone, a.pendSave)
+
+theorem qOK_of {a b : App} (h : QOK a) (e : qa b = qa a) : QOK b := by
+  simp only [qa, Prod.mk.injEq] at e
+  obtain ⟨e1, e2, e3, e4⟩ := e
+  refine ⟨fun p hp => ?_, fun hs r hr => ?_⟩
+  · rw [e1, e3]; exact h.1 p (e2 ▸ hp)
+  · rw [e3]; exact h.2 (e4 ▸ hs) r (e1 ▸ hr)
+
+theorem qInv_of {s t : St} (h : QInv s) (e : ∀ j, qa (t.app j) = qa (s.app j)) : QInv t :=
+  fun j => qOK_of (h j) (e j)
+
+theorem qInv_setA {s : St} (i : Bool) {a : App} (h : QInv s) (ha : QOK a) : QInv (setA s i a) := by
+  intro j; simp only [setA_app, upd_apply]; split
+  · exact ha
+  · exact h j
+
+theorem qInv_setA_qa {s : St} (i : Bool) {a : App} (h : QInv s) (e : qa a = qa (s.app i)) :
+    QInv (setA s i a) := qInv_setA i h (qOK_of (h i) e)
+
+theorem qOK_nil (a : App) (h : a.slots = []) (h2 : a.pendSave = false) : QOK a := by
+  refine ⟨fun p hp => ?_, fun hs => ?_⟩
+  · rw [h] at hp; cases hp
+  · rw [h2] at hs; cases hs
+
+theorem qOK_queue {a : App} {r : Rom} (h : QOK a) (hc : a.cur = some r) (k : Nat) :
+    QOK { a with slots := queueSlot a.slots k r,
+                 gone := a.gone.filter (fun x => x != stPath fixed r k) } := by
+  have hg : ∀ x, x ∉ a.gone → x ∉ a.gone.filter (fun x => x != stPath fixed r k) :=
+    fun x hx hm => hx (List.mem_filter.mp hm).1
+  refine ⟨fun p hp => ?_, fun hs r' hr' => hg _ (h.2 hs r' hr')⟩
+  show a.cur = some p.2 ∧ _
+  simp only [queueSlot] at hp
+  split at hp
+  · exact ⟨(h.1 p hp).1, hg _ (h.1 p hp).2⟩
+  · simp only [List.mem_append, List.mem_singleton] at hp
+    rcases hp with hp | rfl
+    · exact ⟨(h.1 p hp).1, hg _ (h.1 p hp).2⟩
+    · refine ⟨hc, fun hm => ?_⟩
+      have := (List.mem_filter.mp hm).2
+      simp at this
+
+/-- A Quick Save asked for (Ctrl+S, File > Quick Save) is a later Save of
+    the Quick slot. -/
+theorem qOK_quick {a : App} {r : Rom} (h : QOK a) (hc : a.cur = some r) :
+    QOK { a with pendSave := true, gone := a.gone.filter (fun x => x != stPath fixed r 0) } := by
+  have hg : ∀ x, x ∉ a.gone → x ∉ a.gone.filter (fun x => x != stPath fixed r 0) :=
+    fun x hx hm => hx (List.mem_filter.mp hm).1
+  refine ⟨fun p hp => ⟨(h.1 p hp).1, hg _ (h.1 p hp).2⟩, fun _ r' hr' hm => ?_⟩
+  have hr : r' = r := Option.some.inj (hr'.symm.trans hc)
+  subst hr
+  have := (List.mem_filter.mp hm).2
+  simp at this
+
+/-- The Rust's Delete of slot `k` of `r`: the slot's waiting Save goes. -/
+theorem qOK_drop {a : App} {r : Rom} (h : QOK a) (hc : a.cur = some r) (k : Nat) :
+    QOK { a with slots := dropSlot fixed a.slots k, pendSave := dropQuick fixed a.pendSave k,
+                 gone := stPath fixed r k :: a.gone } := by
+  refine ⟨fun p hp => ?_, fun hs r' hr' hm => ?_⟩
+  · show a.cur = some p.2 ∧ _
+    simp only [dropSlot, fixed, ite_true, List.mem_filter, bne_iff_ne, ne_eq] at hp
+    obtain ⟨hp, hk⟩ := hp
+    refine ⟨(h.1 p hp).1, fun hm => ?_⟩
+    rcases List.mem_cons.mp hm with he | hm
+    · simp only [stPath, fixed, ite_true, Prod.mk.injEq] at he
+      exact hk he.2.2.2
+    · exact (h.1 p hp).2 hm
+  · have hr : r' = r := Option.some.inj (hr'.symm.trans hc)
+    subst hr
+    have hk : k ≠ 0 := by
+      intro hk; subst hk; simp [dropQuick, fixed] at hs
+    have hs' : a.pendSave = true := by
+      simpa [dropQuick, fixed, hk] using hs
+    rcases List.mem_cons.mp hm with he | hm
+    · simp only [stPath, fixed, ite_true, Prod.mk.injEq] at he
+      exact hk he.2.2.2.symm
+    · exact h.2 hs' r' hr' hm
+
+theorem flushFrame_qa (s : St) (i : Bool) (io : Io) (j : Bool) :
+    qa ((flushFrame fixed s i io).app j) = qa (s.app j) := by
+  cases io <;> simp only [flushFrame, wr, fixed_atomic, cuts_true] <;>
+    repeat (first | split | simp_all [powerDown, setA, upd_apply, qa])
+
+theorem flushOut_qa (s : St) (i : Bool) (j : Bool) :
+    qa ((flushOut fixed s i).app j) = qa (s.app j) := by
+  simp only [flushOut] <;> repeat (first | split | simp_all [powerDown, setA, upd_apply, qa])
+
+theorem saveSlot_qa (s : St) (i : Bool) (k : Nat) (io : Io) (j : Bool) :
+    qa ((saveSlot fixed s i k io).app j) = qa (s.app j) := by
+  cases io <;> simp only [saveSlot, wr, fixed_atomic, cuts_true] <;>
+    repeat (first | split | simp_all [powerDown, setA, upd_apply, qa])
+
+theorem loadSlot_qa (s : St) (i : Bool) (k : Nat) (j : Bool) :
+    qa (((loadSlot fixed s i k).1).app j) = qa (s.app j) := by
+  simp only [loadSlot] <;> repeat (first | split | simp_all [powerDown, setA, upd_apply, qa])
+
+theorem refresh_qa (s : St) (i : Bool) (j : Bool) :
+    qa ((refresh fixed s i).app j) = qa (s.app j) := by
+  simp only [refresh] <;> repeat (first | split | simp_all [powerDown, setA, upd_apply, qa])
+
+theorem refresh_cur (s : St) (i : Bool) (j : Bool) :
+    ((refresh fixed s i).app j).cur = (s.app j).cur := congrArg Prod.fst (refresh_qa s i j)
+
+theorem qInv_ff {s : St} (i : Bool) (io : Io) (h : QInv s) : QInv (flushFrame fixed s i io) :=
+  qInv_of h (flushFrame_qa s i io)
+theorem qInv_fo {s : St} (i : Bool) (h : QInv s) : QInv (flushOut fixed s i) :=
+  qInv_of h (flushOut_qa s i)
+theorem qInv_ss {s : St} (i : Bool) (k : Nat) (io : Io) (h : QInv s) :
+    QInv (saveSlot fixed s i k io) :=
+  qInv_of h (saveSlot_qa s i k io)
+theorem qInv_rf {s : St} (i : Bool) (h : QInv s) : QInv (refresh fixed s i) :=
+  qInv_of h (refresh_qa s i)
+
+theorem pendSaves_q (s : St) (i : Bool) (io : Io) (h : QInv s) : QInv (pendSaves fixed s i io) :=
+  pendSaves_pres fixed QInv s i io (fun t k ht => qInv_ss i k io ht)
+    (fun t a ht hl => qInv_setA i ht
+      ⟨fun p hp => by
+        rw [hl.1, hl.2.2.2.2.2.2.2.1]; exact (ht i).1 p (hl.2.2.2.2.2.2.1 p hp),
+       fun hs r hr => by
+        rw [hl.2.2.2.2.2.2.2.1]; exact (ht i).2 (hl.2.2.2.2.2.2.2.2 hs) r (hl.1 ▸ hr)⟩) h
+
+theorem endOld_q (s : St) (i : Bool) (h : QInv s) : QInv (endOld fixed s i) :=
+  pendSaves_q _ i .ok (qInv_setA_qa i h rfl)
+
+theorem boot_q (s : St) (i : Bool) (r : Rom) (h : QInv s) : QInv (boot fixed s i r) := by
+  simp only [boot]
+  exact qInv_setA i (qInv_of h (fun j => by simp [noteBoot_app])) (qOK_nil _ rfl rfl)
+
+theorem loadRom_q (s : St) (i : Bool) (r : Rom) (h : QInv s) : QInv (loadRom fixed s i r) := by
+  rw [loadRom_fixed]
+  split
+  · exact qInv_fo i h
+  · exact boot_q _ i r (endOld_q _ i (qInv_fo i h))
+
+theorem launch_q (s : St) (i : Bool) (c : Bool) (ro : Option Rom) (h : QInv s) :
+    QInv (launch fixed s i c ro) := by
+  simp only [launch]
+  split
+  · exact loadRom_q _ i _ (qInv_setA i h (qOK_nil _ rfl rfl))
+  · exact qInv_setA i h (qOK_nil _ rfl rfl)
+
+theorem loopEnd_q (s : St) (i : Bool) (h : QInv s) : QInv (loopEnd fixed s i) := by
+  rw [loopEnd_fixed]
+  split
+  · exact qInv_setA_qa i h rfl
+  · exact qInv_setA_qa i (qInv_fo i (endOld_q _ i (qInv_setA_qa i h rfl))) rfl
+
+theorem faultStep_q (s : St) (i : Bool) (h : QInv s) : QInv (faultStep fixed s i) :=
+  qInv_setA i (qInv_fo i h) (qOK_nil _ rfl rfl)
+
+theorem pendStep_q (s : St) (i : Bool) (io : Io) (h : QInv s) : QInv (pendStep fixed s i io) := by
+  simp only [pendStep]
+  split
+  · exact qInv_setA_qa i h rfl
+  · have h1 := pendSaves_q s i io h
+    generalize pendSaves fixed s i io = s1 at h1 ⊢
+    split
+    · exact h1
+    · generalize hs2 : (if (s1.app i).pendLoad = true then _ else s1) = s2
+      have h2 : QInv s2 := by
+        subst hs2; split
+        · have h1' := qInv_setA_qa i h1 (a := { s1.app i with pendLoad := false }) rfl
+          have := qInv_of h1' (loadSlot_qa _ i 0)
+          split
+          · exact this
+          · exact qInv_setA_qa i this rfl
+        · exact h1
+      exact qInv_setA_qa i h2 rfl
+
+theorem step_q (s : St) (e : Ev) (h : QInv s) : QInv (step fixed s e) := by
+  cases e
+  case frame i w io =>
+    simp only [step]
+    split
+    · have h1 := qInv_ff i io h
+      generalize flushFrame fixed s i io = s1 at h1 ⊢
+      split
+      · exact h1
+      · split
+        · exact qInv_setA_qa i (show QInv { s1 with clock := s1.clock + 1 } from h1) rfl
+        · exact h1
+    · exact h
+  case fault i =>
+    simp only [step]; split
+    · exact faultStep_q _ _ h
+    · exact h
+  case wDelete i k =>
+    simp only [step, click]
+    split
+    · split
+      · exact h
+      · split
+        · rename_i r hcur
+          refine qInv_setA i ?h1 (qOK_drop (r := r) ?h2 ?h3 k)
+          case h1 => exact qInv_rf i (qInv_of h (fun _ => rfl))
+          case h2 => refine qInv_rf i ?_ i; exact qInv_of h (fun _ => rfl)
+          case h3 => rw [refresh_cur]; exact hcur
+        · exact h
+    · exact h
+  all_goals simp only [step, at_, click] <;> repeat' split
+  all_goals first
+    | exact h
+    | exact qInv_setA_qa _ h rfl
+    | exact launch_q _ _ _ _ h
+    | exact loadRom_q _ _ _ h
+    | exact pendStep_q _ _ _ h
+    | exact loopEnd_q _ _ h
+    | exact qInv_of h (loadSlot_qa _ _ _)
+    | exact qInv_of h (fun _ => rfl)
+    | exact qInv_rf _ (qInv_setA_qa _ h rfl)
+    | exact qInv_setA_qa _ (qInv_rf _ h) rfl
+    | exact qInv_rf _ (qInv_of h (fun _ => rfl))
+    | exact qInv_ss _ _ _ (qInv_of h (fun _ => rfl))
+    | exact qInv_rf _ (qInv_ss _ _ _ (qInv_of h (fun _ => rfl)))
+    | exact qInv_rf _ (qInv_setA _ h (qOK_queue (h _) (by assumption) _))
+    | exact qInv_setA _ h (qOK_quick (h _) (by assumption))
+
+/-- **Proved (fixed):** every Save the window has queued is for the game
+    loaded now. The write at the frame's end goes to `stPath r k` of the
+    loaded game `r` (`saveSlot`), so a queued Save never lands in another
+    game's slot. -/
+theorem qInv_ok {s : St} (h : Reachable fixed s) : QInv s := by
+  induction h with
+  | init => intro j; exact qOK_nil _ rfl rfl
+  | step e _ ih => exact step_q _ e ih
+
+theorem queue_ok {s : St} (h : Reachable fixed s) : ∀ j, ∀ p ∈ (s.app j).slots,
+    (s.app j).cur = some p.2 :=
+  fun j p hp => ((qInv_ok h j).1 p hp).1
+
+/-- **Proved (fixed):** a slot the window deleted stays deleted until a later
+    Save of it. No Save the window queued before the Delete still waits, and
+    a waiting Quick Save was asked for after the last Delete of the Quick
+    slot; every write at the frame's end, a switch or Quit is one of those
+    (`saveQ`, `quickSave`). -/
+theorem delete_kept {s : St} (h : Reachable fixed s) :
+    ∀ j, (∀ p ∈ (s.app j).slots, stPath fixed p.2 p.1 ∉ (s.app j).gone) ∧
+      ((s.app j).pendSave = true → ∀ r, (s.app j).cur = some r →
+        stPath fixed r 0 ∉ (s.app j).gone) :=
+  fun j => ⟨fun p hp => ((qInv_ok h j).1 p hp).2, (qInv_ok h j).2⟩
+
+end Queue
+
+/-! ## Quit writes what waits
+
+017af9e56: after its loop `main` ends the link (`teardown_netlink` finishes
+a torn frame) and runs `guard_core(app, process_pending_saves)` before
+`flush_saves`, so a Quick Save or a window Save the app took is written
+before the process ends; at 879966bdb they were dropped
+(`bug_queued_save_lost_at_quit`). A panic inside that call is `core_fault`,
+which drops them; it is not modelled at quit. Its writes are taken as
+landing, as `load_rom`'s are. -/
+
+section Quit
+
+/-- A slot write that lands, from game `r` on core `c`. -/
+theorem saveSlot_ok_st (s : St) (i : Bool) (k : Nat) {r : Rom} {c : Core}
+    (hc : (s.app i).cur = some r) (hco : (s.app i).core = some c) :
+    (saveSlot fixed s i k .ok).st = upd s.st (stPath fixed r k) (some ⟨r.game, c, true⟩) := by
+  simp [saveSlot, hc, hco, wr]
+
+theorem saveQ_ok (i : Bool) (r : Rom) (c : Core) (q : List (Nat × Rom)) : ∀ s : St,
+    (s.app i).cur = some r → (s.app i).core = some c → (s.app i).pc ≠ .dead →
+    ((saveQ fixed i .ok s q).app i).cur = some r ∧ ((saveQ fixed i .ok s q).app i).core = some c ∧
+    ((saveQ fixed i .ok s q).app i).pc = (s.app i).pc ∧
+    ((saveQ fixed i .ok s q).app i).pendSave = (s.app i).pendSave ∧
+    ((saveQ fixed i .ok s q).app i).slots = (s.app i).slots ∧
+    ∀ k, (s.st (stPath fixed r k) = some ⟨r.game, c, true⟩ ∨ k ∈ q.map Prod.fst) →
+      (saveQ fixed i .ok s q).st (stPath fixed r k) = some ⟨r.game, c, true⟩ := by
+  induction q with
+  | nil =>
+    intro s h1 h2 _
+    refine ⟨h1, h2, rfl, rfl, rfl, fun k hk => ?_⟩
+    simp only [saveQ]; simpa using hk
+  | cons p q ih =>
+    intro s h1 h2 h3
+    have ha := saveSlot_ok_app fixed s i p.1
+    have hst := saveSlot_ok_st s i p.1 h1 h2
+    simp only [saveQ]
+    generalize saveSlot fixed s i p.1 .ok = s1 at ha hst ⊢
+    have hnd : (s1.app i).pc ≠ .dead := by rw [ha]; exact h3
+    rw [ite_eq_right_of_eq_false _ _ (eq_false hnd)]
+    generalize hX : setA s1 i { s1.app i with
+      wasOpen := false, notice := (s1.app i).notice || (fixed.waitFix && Io.ok.raises) } = t
+    have e : (t.app i).cur = (s.app i).cur ∧ (t.app i).core = (s.app i).core ∧
+        (t.app i).pc = (s.app i).pc ∧ (t.app i).pendSave = (s.app i).pendSave ∧
+        (t.app i).slots = (s.app i).slots ∧ t.st = s1.st := by
+      subst hX; rw [setA_self, ha]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+    obtain ⟨e1, e2, e3, e4, e5, e6⟩ := e
+    obtain ⟨g1, g2, g3, g4, g5, g6⟩ := ih t (e1 ▸ h1) (e2 ▸ h2) (e3 ▸ h3)
+    refine ⟨g1, g2, g3.trans e3, g4.trans e4, g5.trans e5, fun k hk => g6 k ?_⟩
+    by_cases hkq : k ∈ q.map Prod.fst
+    · exact Or.inr hkq
+    · left
+      rw [e6, hst, upd_apply]
+      split
+      · rfl
+      · rename_i hne
+        rcases hk with hk | hk
+        · exact hk
+        · simp only [List.map_cons, List.mem_cons] at hk
+          rcases hk with hk | hk
+          · exact absurd (by rw [hk]) hne
+          · exact absurd hk hkq
+
+/-- `process_pending_saves` with every write landing, from game `r` on core
+    `c`: the Quick Save is in slot 0, each queued Save in its slot, and
+    nothing waits. -/
+theorem pendSaves_ok (s : St) (i : Bool) {r : Rom} {c : Core}
+    (h1 : (s.app i).cur = some r) (h2 : (s.app i).core = some c) (h3 : (s.app i).pc ≠ .dead) :
+    ((pendSaves fixed s i .ok).app i).pc = (s.app i).pc ∧
+    ((pendSaves fixed s i .ok).app i).pendSave = false ∧
+    ((pendSaves fixed s i .ok).app i).slots = [] ∧
+    ((s.app i).pendSave = true →
+      (pendSaves fixed s i .ok).st (stPath fixed r 0) = some ⟨r.game, c, true⟩) ∧
+    ∀ p ∈ (s.app i).slots,
+      (pendSaves fixed s i .ok).st (stPath fixed r p.1) = some ⟨r.game, c, true⟩ := by
+  generalize hs0 : setA s i { s.app i with pendSave := false, slots := [] } = s0
+  have e0 : (s0.app i).cur = some r ∧ (s0.app i).core = some c ∧ (s0.app i).pc = (s.app i).pc ∧
+      (s0.app i).pendSave = false ∧ (s0.app i).slots = [] ∧ s0.st = s.st := by
+    subst hs0; rw [setA_self]; exact ⟨h1, h2, rfl, rfl, rfl, rfl⟩
+  -- the state after the Quick Save, before the queue
+  have hq : ∃ s1, quickSave fixed s i .ok = s1 ∧ (s1.app i).cur = some r ∧
+      (s1.app i).core = some c ∧ (s1.app i).pc = (s.app i).pc ∧ (s1.app i).pendSave = false ∧
+      (s1.app i).slots = [] ∧
+      ((s.app i).pendSave = true → s1.st (stPath fixed r 0) = some ⟨r.game, c, true⟩) ∧
+      ∀ k, s.st (stPath fixed r k) = some ⟨r.game, c, true⟩ →
+        s1.st (stPath fixed r k) = some ⟨r.game, c, true⟩ := by
+    refine ⟨_, rfl, ?_⟩
+    simp only [quickSave]
+    rw [hs0]
+    split
+    · have ha := saveSlot_ok_app fixed s0 i 0
+      have hst := saveSlot_ok_st s0 i 0 e0.1 e0.2.1
+      generalize saveSlot fixed s0 i 0 .ok = s' at ha hst ⊢
+      rw [setA_self, ha]
+      refine ⟨e0.1, e0.2.1, e0.2.2.1, e0.2.2.2.1, e0.2.2.2.2.1, fun _ => ?_, fun k hk => ?_⟩
+      · show s'.st _ = _; rw [hst]; simp
+      · show s'.st _ = _; rw [hst, upd_apply]; split
+        · rfl
+        · rw [e0.2.2.2.2.2]; exact hk
+    · rename_i hps
+      refine ⟨e0.1, e0.2.1, e0.2.2.1, e0.2.2.2.1, e0.2.2.2.2.1, fun hp => absurd hp hps,
+        fun k hk => ?_⟩
+      rw [e0.2.2.2.2.2]; exact hk
+  obtain ⟨s1, hs1, q1, q2, q3, q4, q5, q6, q7⟩ := hq
+  simp only [pendSaves]
+  rw [hs1, ite_eq_right_of_eq_false _ _ (eq_false (by rw [q3]; exact h3))]
+  obtain ⟨g1, g2, g3, g4, g5, g6⟩ := saveQ_ok i r c (s.app i).slots s1 q1 q2 (by rw [q3]; exact h3)
+  refine ⟨g3.trans q3, g4.trans q4, g5.trans q5, fun hp => g6 0 (Or.inl (q6 hp)), fun p hp => ?_⟩
+  exact g6 p.1 (Or.inr (List.mem_map.mpr ⟨p, hp, rfl⟩))
+
+theorem flushOut_pend (s : St) (i : Bool) :
+    ((flushOut fixed s i).app i).pendSave = (s.app i).pendSave ∧
+    ((flushOut fixed s i).app i).slots = (s.app i).slots ∧
+    ((flushOut fixed s i).app i).pc = (s.app i).pc := by
+  simp only [flushOut] <;> repeat (first | split | simp_all [setA, upd_apply])
+
+/-- **Proved (fixed):** Quit leaves nothing the app took unwritten. When the
+    loop ends with game `r` on core `c`, the pending Quick Save is in slot 0
+    and every Save the window queued is in its slot of `r` (the game it was
+    clicked in, `queue_ok`), each holding the state at the loop's end, and
+    nothing waits when the process ends. -/
+theorem quit_writes (s : St) (i : Bool) {r : Rom} {c : Core}
+    (hrun : (s.app i).running = false)
+    (hc : (s.app i).cur = some r) (hco : (s.app i).core = some c) :
+    ((loopEnd fixed s i).app i).pc = .exited ∧
+    ((loopEnd fixed s i).app i).pendSave = false ∧ ((loopEnd fixed s i).app i).slots = [] ∧
+    ((s.app i).pendSave = true →
+      (loopEnd fixed s i).st (stPath fixed r 0) = some ⟨r.game, c, true⟩) ∧
+    ∀ p ∈ (s.app i).slots,
+      (loopEnd fixed s i).st (stPath fixed r p.1) = some ⟨r.game, c, true⟩ := by
+  rw [loopEnd_fixed, ite_eq_right_of_eq_false _ _ (by simp [hrun])]
+  generalize hv : setA (setA s i { s.app i with pc := .after }) i
+    { (setA s i { s.app i with pc := .after }).app i with
+      linked := false, setup := false, mid := false } = v
+  have ev : (v.app i).cur = some r ∧ (v.app i).core = some c ∧ (v.app i).pc = .after ∧
+      (v.app i).pendSave = (s.app i).pendSave ∧ (v.app i).slots = (s.app i).slots := by
+    subst hv; simp [setA_self, hc, hco]
+  have hend : endOld fixed (setA s i { s.app i with pc := .after }) i = pendSaves fixed v i .ok := by
+    rw [← hv]; rfl
+  rw [hend]
+  obtain ⟨g1, g2, g3, g4, g5⟩ := pendSaves_ok v i ev.1 ev.2.1 (by rw [ev.2.2.1]; simp)
+  have hf := flushOut_pend (pendSaves fixed v i .ok) i
+  have hfs := (flushOut_st (pendSaves fixed v i .ok) i).1
+  generalize flushOut fixed (pendSaves fixed v i .ok) i = u at hf hfs
+  rw [setA_self]
+  refine ⟨rfl, hf.1.trans g2, hf.2.1.trans g3, fun hp => ?_, fun p hp => ?_⟩
+  · show u.st _ = _; rw [hfs]; exact g4 (ev.2.2.2.1.trans hp)
+  · show u.st _ = _; rw [hfs]; exact g5 p (ev.2.2.2.2 ▸ hp)
+
+/-- `quit_writes` for every reachable state: each queued Save lands in the
+    slot of the game it was clicked in. -/
+theorem quit_ok {s : St} (h : Reachable fixed s) (i : Bool) {r : Rom} {c : Core}
+    (hrun : (s.app i).running = false)
+    (hc : (s.app i).cur = some r) (hco : (s.app i).core = some c) :
+    ((loopEnd fixed s i).app i).pc = .exited ∧
+    ((loopEnd fixed s i).app i).pendSave = false ∧ ((loopEnd fixed s i).app i).slots = [] ∧
+    ((s.app i).pendSave = true →
+      (loopEnd fixed s i).st (stPath fixed r 0) = some ⟨r.game, c, true⟩) ∧
+    ∀ p ∈ (s.app i).slots,
+      (loopEnd fixed s i).st (stPath fixed p.2 p.1) = some ⟨p.2.game, c, true⟩ := by
+  obtain ⟨q1, q2, q3, q4, q5⟩ := quit_writes s i hrun hc hco
+  refine ⟨q1, q2, q3, q4, fun p hp => ?_⟩
+  have hr : r = p.2 := Option.some.inj (hc.symm.trans (queue_ok h i p hp))
+  subst hr
+  exact q5 p hp
+
+end Quit
 
 /-! ## What the real code keeps -/
 
@@ -3013,7 +3850,7 @@ theorem regress_open_after_quit :
 
 theorem regress_mid : (run fixed init tMid).midSaves = 0 := by decide +kernel
 
-/-! # The Rust at 7d69f19a -/
+/-! # The Rust: the window's Save while the linked frame is parked -/
 
 /-- Window 0 runs Pokemon, linked over the network. -/
 def tLinked : List Ev :=
@@ -3028,27 +3865,150 @@ def tWinPark : List Ev :=
   [.linkPark false, .pend false .ok, .inputDone false, .linkIdle false, .present false,
    .mStates false, .mDone false, .wSave false 1 .ok]
 
-/-- **A slot saved from the Save States window while the linked frame is
-    parked is written from inside the frame.** `step_frame_for` hands back
-    after `LINK_FRAME_BUDGET_MS` with the core inside its frame
-    (`link_mid_frame`); `process_pending_state` waits for the boundary, but
-    the window's `on_save` (main.rs, `impl SaveStatesHost for App`) calls
-    `save_state_slot` with no such check: its comment takes `render_imgui`
-    to run at a frame boundary, which a parked frame is not. The GBA state
-    format assumes a boundary (DMA arbitration is not serialized); the slot
-    may hang or glitch when it is loaded. -/
+/-- **Fixed in 879966bdb. At 7d69f19a a slot saved from the Save States
+    window while the linked frame was parked was written from inside the
+    frame.** `step_frame_for` hands back after `LINK_FRAME_BUDGET_MS` with
+    the core inside its frame (`link_mid_frame`); `process_pending_state`
+    waited for the boundary, but the window's `on_save` called
+    `save_state_slot` with no such check. The GBA state format assumes a
+    boundary (DMA arbitration is not serialized). -/
 theorem bug_window_save_while_parked :
-    Reachable fixed (run fixed init tWinPark) ∧
-    (run fixed init tWinPark).midSaves = 1 ∧
-    ((run fixed init tWinPark).app false).linked = true ∧
-    ((run fixed init tWinPark).st (stPath fixed romA 1)).isSome = true :=
+    Reachable fixedPrev (run fixedPrev init tWinPark) ∧
+    (run fixedPrev init tWinPark).midSaves = 1 ∧
+    ((run fixedPrev init tWinPark).app false).linked = true ∧
+    ((run fixedPrev init tWinPark).st (stPath fixedPrev romA 1)).isSome = true :=
   ⟨run_reachable _ _ _ .init, by decide +kernel, by decide +kernel, by decide +kernel⟩
 
-/-- With the gate (`parkGate`: Save refuses, or is greyed, while
-    `link_mid_frame`), the same clicks write nothing. -/
+/-- The Rust: the same clicks queue the Save (`Pending::slot_save`); it is
+    written once the frame has finished, from a whole frame. -/
 theorem regress_park :
-    (run fixedPark init tWinPark).midSaves = 0 ∧
-    (run fixedPark init tWinPark).st (stPath fixedPark romA 1) = none := by decide +kernel
+    (run fixed init tWinPark).midSaves = 0 ∧
+    (run fixed init tWinPark).st (stPath fixed romA 1) = none ∧
+    ((run fixed init tWinPark).app false).slots = [(1, romA)] ∧
+    (run fixed init (tWinPark ++ [.presentDone false, F, .pend false .ok])).midSaves = 0 ∧
+    ((run fixed init (tWinPark ++ [.presentDone false, F, .pend false .ok])).st
+      (stPath fixed romA 1)).isSome = true ∧
+    ((run fixed init (tWinPark ++ [.presentDone false, F, .pend false .ok])).app false).slots = [] := by
+  decide +kernel
+
+/-- Still parked, a drop of another ROM: `load_rom` ends the link (the torn
+    frame is finished) and writes the queued Save to Pokemon's slot before
+    Golden Sun goes in. -/
+theorem queued_save_written_by_switch :
+    let t := run fixed init (tWinPark ++ [.presentDone false, .linkPark false, .pend false .ok,
+                                          .drop false romC])
+    (t.app false).cur = some romC ∧ (t.app false).slots = [] ∧ t.midSaves = 0 ∧
+    (t.st (stPath fixed romA 1)).isSome = true ∧ t.st (stPath fixed romC 1) = none := by
+  decide +kernel
+
+/-- A core panic while the Save is queued drops it with the game. -/
+theorem queued_save_dropped_by_fault :
+    let t := run fixed init (tWinPark ++ [.presentDone false, .linkPark false, .fault false])
+    (t.app false).cur = none ∧ (t.app false).slots = [] ∧ t.st (stPath fixed romA 1) = none := by
+  decide +kernel
+
+/-- Slot 1 holds a state saved before the link; then, with the linked frame
+    parked, Save to slot 1 (queued) and Delete slot 1. -/
+def tDelQ : List Ev :=
+  [.launch false false (some romA)] ++
+  iter false (F) [] [.mLink false, .mStates false] [.wSave false 1 .ok] ++
+  iter false (F) [] [] [] (.linkUp false) ++
+  [.linkPark false, .pend false .ok, .inputDone false, .linkIdle false, .present false,
+   .mDone false, .wSave false 1 .ok, .wDelete false 1]
+
+/-- **Fixed in 017af9e56. At 879966bdb a Delete was undone by a queued
+    Save.** `on_delete` (main.rs) deleted the file at once and the grid
+    showed the slot empty, but the Save queued before it (`pending.slots`)
+    still held slot 1, and the frame's end wrote it back: Save then Delete
+    left a state. -/
+theorem bug_delete_undone_by_queued_save :
+    (run fixed879 init tDelQ).st (stPath fixed879 romA 1) = none ∧
+    ((run fixed879 init tDelQ).app false).viewFiles 1 = none ∧
+    ((run fixed879 init (tDelQ ++ [.presentDone false, F, .pend false .ok])).st
+      (stPath fixed879 romA 1)).isSome = true := by
+  decide +kernel
+
+/-- The Rust: Delete takes the waiting Save with it (`slot_delete`); the
+    slot stays empty after the frame's end. -/
+theorem regress_delete_kept :
+    (run fixed init tDelQ).st (stPath fixed romA 1) = none ∧
+    ((run fixed init tDelQ).app false).slots = [] ∧
+    (run fixed init (tDelQ ++ [.presentDone false, F, .pend false .ok])).st
+      (stPath fixed romA 1) = none := by
+  decide +kernel
+
+/-- Slot 1 (the Quick slot, slot 0 here) holds a state; then, with the linked
+    frame parked, Ctrl+S (it waits) and the window's Delete of the Quick
+    slot. -/
+def tDelQuick : List Ev :=
+  [.launch false false (some romA)] ++
+  iter false (F) [.keySave false] [.mLink false, .mStates false] [] ++
+  iter false (F) [] [] [] (.linkUp false) ++
+  [.linkPark false, .pend false .ok, .keySave false, .inputDone false, .linkIdle false,
+   .present false, .mDone false, .wDelete false 0]
+
+/-- **Fixed in 198ef2dae. At 017af9e56 a Delete was undone by a waiting
+    Quick Save.** The Quick slot is slot 1 of the window's grid.
+    `slot_delete` dropped only the window's own queued Saves
+    (`pending.slots`), not `pending.save`: a Quick Save asked for while the
+    linked frame was parked (or earlier in the same iteration), then a Delete
+    of the Quick slot, and the frame's end wrote the Quick Save back. -/
+theorem bug_delete_undone_by_waiting_quick_save :
+    (run fixed017 init tDelQuick).st (stPath fixed017 romA 0) = none ∧
+    ((run fixed017 init tDelQuick).app false).viewFiles 0 = none ∧
+    ((run fixed017 init tDelQuick).app false).pendSave = true ∧
+    ((run fixed017 init (tDelQuick ++ [.presentDone false, F, .pend false .ok])).st
+      (stPath fixed017 romA 0)).isSome = true := by
+  decide +kernel
+
+/-- The Rust: Delete of the Quick slot takes the waiting Quick Save with it. -/
+theorem regress_delete_quick_kept :
+    (run fixed init tDelQuick).st (stPath fixed romA 0) = none ∧
+    ((run fixed init tDelQuick).app false).pendSave = false ∧
+    (run fixed init (tDelQuick ++ [.presentDone false, F, .pend false .ok])).st
+      (stPath fixed romA 0) = none := by
+  decide +kernel
+
+/-- With the Save queued, the user quits (Cmd+Q) while the frame is still
+    parked. -/
+def tQuitQ : List Ev :=
+  tWinPark ++ [.presentDone false, .linkPark false, .pend false .ok, .quit false, .inputDone false,
+               .linkIdle false, .noPresent false]
+
+/-- Ctrl+S, then Cmd+Q in the same batch of input. -/
+def tQuitQuick : List Ev :=
+  tLinked ++ [F, .pend false .ok, .keySave false, .quit false, .inputDone false, .linkIdle false,
+              .noPresent false]
+
+/-- **Fixed in 017af9e56. At 879966bdb a queued Save was lost at quit.**
+    After its loop `main` ended the link (`teardown_netlink` finishes the
+    frame) and flushed the battery, but did not run
+    `process_pending_saves`: the Save the window accepted was never written,
+    and nothing said so. A Quick Save pending when the loop ended was
+    dropped the same way. -/
+theorem bug_queued_save_lost_at_quit :
+    ((run fixed879 init tQuitQ).app false).pc = .exited ∧
+    (run fixed879 init tQuitQ).st (stPath fixed879 romA 1) = none ∧
+    ((run fixed879 init tQuitQuick).app false).pc = .exited ∧
+    (run fixed879 init tQuitQuick).st (stPath fixed879 romA 0) = none := by
+  decide +kernel
+
+/-- The Rust: `main` writes both after its loop. -/
+theorem regress_quit_writes :
+    ((run fixed init tQuitQ).app false).pc = .exited ∧
+    ((run fixed init tQuitQ).st (stPath fixed romA 1)).isSome = true ∧
+    (run fixed init tQuitQ).midSaves = 0 ∧
+    ((run fixed init tQuitQuick).app false).pc = .exited ∧
+    ((run fixed init tQuitQuick).st (stPath fixed romA 0)).isSome = true := by
+  decide +kernel
+
+/-- The queued Save fails (a read-only folder): 017af9e56 says so in the
+    state notice, the modal, which no switch clears; the slot is as it
+    was. -/
+theorem queued_save_failure_shown :
+    let t := run fixed init (tWinPark ++ [.presentDone false, F, .pend false .denied])
+    (t.app false).notice = true ∧ t.st (stPath fixed romA 1) = none ∧ (t.app false).slots = [] := by
+  decide +kernel
 
 /-- Ctrl+S while the linked frame is parked; the next iteration is parked too,
     then the frame finishes. -/
