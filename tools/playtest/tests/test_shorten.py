@@ -103,7 +103,10 @@ class SameScreen(unittest.TestCase):
             ref = self.cp(d, 'ref', base, 'SAVE')
             self.assertFalse(shorten.same_screen(ref, self.cp(d, 'bag', moved, 'BAG')))
             self.assertTrue(shorten.same_screen(ref, self.cp(d, 'blink', moved, 'SAVE')))
-            self.assertTrue(shorten.same_screen(ref, dict(ref, hash='x', hashes=['y', 'ref'], center=0)))
+            # the same frame a few frames away (SLIP) still has to read the same
+            slip = dict(ref, hash='x', hashes=['x', 'ref'], center=0)
+            self.assertTrue(shorten.same_screen(ref, slip))
+            self.assertFalse(shorten.same_screen(ref, dict(slip, text='BAG | AA')))
             self.assertFalse(shorten.same_screen(ref, None))
 
 

@@ -15,8 +15,8 @@ time, from a save state at the step being shortened:
 
 A candidate passes when every emulator's checkpoint is the same screen as
 that emulator's own checkpoint on the route so far (the reference: the
-original steps of the segment played from the shortened prefix): IDENTICAL
-or SLIP, or MINOR with the same text and the same entry selected. A
+original steps of the segment played from the shortened prefix): IDENTICAL,
+or SLIP or MINOR with the same text and the same entry selected. A
 reference that moved from the original route's checkpoint is reported as
 DRIFT with how alike its text is, for a human: a scrolled screen or a
 timer is harmless, a menu on another entry is not, and the two can read
@@ -169,14 +169,16 @@ def text_alike(a, b):
 def same_screen(ref, got):
     """The checkpoint shows what its reference does. MINOR alone is not
     enough: a menu cursor one entry off is a few pixels (Emerald's START
-    menu on BAG instead of SAVE read MINOR, and the route never saved), so a
-    MINOR picture must also read the same and have the same entry selected."""
+    menu on BAG instead of SAVE read MINOR, and the route never saved); nor
+    is SLIP: a blinking PRESS START seen in the window but off on the
+    checkpoint frame left Emerald's title checkpoint without it. Either must
+    also read the same and have the same entry selected."""
     if got is None:
         return False
     v = classify.classify(ref, got)['verdict']
-    if v in ('IDENTICAL', 'SLIP') or (v == 'MINOR' and ref.get('compare') in ('text', 'none')):
+    if v == 'IDENTICAL' or (v == 'MINOR' and ref.get('compare') in ('text', 'none')):
         return True
-    return (v == 'MINOR' and text_alike(ref, got) >= TEXT_SAME
+    return (v in ('SLIP', 'MINOR') and text_alike(ref, got) >= TEXT_SAME
             and screen.normalize(ref.get('selected') or '') == screen.normalize(got.get('selected') or ''))
 
 
