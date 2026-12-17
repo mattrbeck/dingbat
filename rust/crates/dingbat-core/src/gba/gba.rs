@@ -40,26 +40,9 @@ thread_local! {
 }
 
 impl Gba {
-    /// The Bon HLE's stereo sample, when it is on and engaged (never without
-    /// the gsbon feature).
-    #[inline(always)]
-    pub fn bon_sample(&mut self) -> Option<(i16, i16)> {
-        #[cfg(feature = "gsbon")]
-        if self.mp2k_hle && self.gs_bon.is_some() && self.gs_bon_ref().engaged {
-            return Some(self.gs_render_sample());
-        }
-        None
-    }
-
     pub fn set_audio_silent(&mut self, on: bool) {
-        if self.apu.silent && !on {
-            if self.mp2k.is_some() {
-                self.mp2k_state_loaded();
-            }
-            #[cfg(feature = "gsbon")]
-            if self.gs_bon.is_some() {
-                self.gs_state_loaded();
-            }
+        if self.apu.silent && !on && self.mp2k.is_some() {
+            self.mp2k_state_loaded();
         }
         self.apu.silent = on;
     }
@@ -544,15 +527,6 @@ impl Gba {
         let m = self.new_mp2k();
         self.mp2k = Some(Box::new(m));
         self.init_mp2k();
-        // Camelot "Bon" HLE only with the gsbon feature (off by default): its
-        // shadow mixer frame-quantizes note attacks, audibly worse on
-        // percussion. Consumers check gs_bon, so not creating it is the off-switch.
-        #[cfg(feature = "gsbon")]
-        {
-            let g = self.new_gs_bon();
-            self.gs_bon = Some(Box::new(g));
-            self.init_gs_bon();
-        }
         if !self.run_bios {
             // The state the BIOS leaves at ROM entry: the whole register/RAM diff
             // between a full BIOS boot and a skipped one, the same for every ROM.
@@ -797,10 +771,6 @@ impl Gba {
         self.apply_cheats();
         if self.mp2k_hle && self.mp2k.is_some() {
             self.mp2k_frame_poll();
-        }
-        #[cfg(feature = "gsbon")]
-        if self.mp2k_hle && self.gs_bon.is_some() {
-            self.gs_frame_poll();
         }
         // The MP2K sound window closes when the setting is off (the frame poll
         // opens it while a driver is published)

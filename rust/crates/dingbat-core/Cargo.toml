@@ -31,6 +31,3 @@ biosdrvtrace = []
 mp2kwav = []
 # The per-transfer hook in gb/link.rs.
 gbLinkTrace = []
-# The Camelot "Bon" sound-driver HLE (gba/gs_bon.rs). Off by default: its
-# shadow mixer frame-quantizes note attacks.
-gsbon = []

@@ -1618,14 +1618,10 @@ impl Gba {
         if rev >= 9 {
             self.restore_fetch_page();
         }
-        // The audio HLE shadow mixers are not serialized (state files are
-        // byte-identical with the HLE on or off); they re-latch from restored RAM.
+        // The audio HLE shadow mixer is not serialized (state files are
+        // byte-identical with the HLE on or off); it re-latches from restored RAM.
         if self.mp2k.is_some() {
             self.mp2k_state_loaded();
-        }
-        #[cfg(feature = "gsbon")]
-        if self.gs_bon.is_some() {
-            self.gs_state_loaded();
         }
         Ok(())
     }

@@ -483,7 +483,6 @@ impl Gba {
             if !(self.mp2k_hle && self.mp2k.is_some())
                 || mp2k_subst
                 || mp2k_watch
-                || (self.gs_bon.is_some() && self.gs_bon_ref().engaged)
             {
                 REAL_DMA_CAPTURE.with(|c| {
                     let mut c = c.borrow_mut();
@@ -542,9 +541,6 @@ impl Gba {
                     }
                 });
             }
-        } else if let Some((hl, hr)) = self.bon_sample() {
-            raw_dma_a = hl;
-            raw_dma_b = hr;
         }
         let apu = &self.apu;
         let h = apu.soundcnt_h;

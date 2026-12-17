@@ -1709,86 +1709,6 @@ impl Default for Mp2kHle {
     }
 }
 
-// ---- Camelot "Bon" HLE (gs_bon.rs) ----
-
-#[derive(Clone, Copy, Default)]
-pub struct GsBonSampler {
-    pub active: bool,
-    pub synth: bool,
-    pub synth_kind: u8,
-    pub duty_base: u8,
-    pub duty_step: u8,
-    pub duty_depth: u8,
-    pub duty_phase0: u8,
-    pub duty_acc: u8,
-    pub duty_thresh: u32,
-    pub phase_u: u32,
-    pub synth_step: u32,
-    pub saw_step: u32,
-    pub saw_iir: i32,
-    pub src_carry: f32,
-    pub wave_data: u32,
-    pub rom_off: u32,
-    pub in_rom: bool,
-    pub sample_count: u32,
-    pub loop_start: u32,
-    pub looping: bool,
-    pub freq: u32,
-    pub freq_step: f32,
-    pub src_index: u32,
-    pub phase_frac: f32,
-    pub need_fetch: bool,
-    pub tap0: f32,
-    pub tap1: f32,
-    pub tap2: f32,
-    pub tap3: f32,
-    pub vol_l0: f32,
-    pub vol_l1: f32,
-    pub vol_r0: f32,
-    pub vol_r1: f32,
-    pub age: isize,
-}
-
-ord_enum! {
-    pub enum GsRevModel { ParsedShift }
-}
-
-/// Held as `gba.gs_bon: Option<Box<GsBonHle>>`.
-#[derive(Clone, Default)]
-pub struct GsBonHle {
-    pub engaged: bool,
-    pub build: usize,
-    pub fp_addr: u32,
-    pub hook_addr: u32,
-    pub sound_info: u32,
-    pub fp_fails: isize,
-    pub fp_give_up: bool,
-    pub resync_pending: bool,
-    pub samplers: [GsBonSampler; 12],
-    pub frame_len: isize,
-    pub frame_pos: isize,
-    pub engaged_frames: isize,
-    pub dbg_hook_fires: isize,
-    pub dbg_synth_chframes: isize,
-    pub dbg_waves: Vec<u32>,
-    pub reverb_strength: u8,
-    pub rev_period: isize,
-    pub rev_model: GsRevModel,
-    pub rev_insn_addr: u32,
-    pub rev_coef_new: f32,
-    pub rev_coef_old: f32,
-    pub src_rate: isize,
-    pub div_freq: u32,
-    pub makeup: f32,
-    pub db_delay_ovr: bool,
-    pub rev_ring: Vec<f32>,
-    pub rev_slot: isize,
-    pub rev_pos: isize,
-    pub out_delay: Vec<i16>,
-    pub out_delay_w: isize,
-    pub db_delay: isize,
-}
-
 // ---- Cartridge ----
 
 #[derive(Clone, Default)]
@@ -1839,8 +1759,6 @@ pub struct Gba {
     pub apu: APU,
     pub mp2k: Option<Box<Mp2kHle>>,
     pub mp2k_hle: bool,
-    // Camelot "Bon" driver HLE (Golden Sun), gs_bon.rs.
-    pub gs_bon: Option<Box<GsBonHle>>,
     pub dma: DMA,
     pub serial: Serial,
     pub cheats: Option<Box<crate::common::cheats::CheatEngine>>,
@@ -1868,15 +1786,6 @@ impl Gba {
     #[inline]
     pub fn mp2k_ref(&self) -> &Mp2kHle {
         self.mp2k.as_deref().expect("gba.mp2k is nil")
-    }
-    /// `gba.gs_bon` where it is known present.
-    #[inline]
-    pub fn gs_bon(&mut self) -> &mut GsBonHle {
-        self.gs_bon.as_deref_mut().expect("gba.gs_bon is nil")
-    }
-    #[inline]
-    pub fn gs_bon_ref(&self) -> &GsBonHle {
-        self.gs_bon.as_deref().expect("gba.gs_bon is nil")
     }
 }
 

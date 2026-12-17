@@ -44,8 +44,8 @@ encoder, so states compress to the same bytes). The GBA decode tables are genera
 
 `gba/`: `reg`, `pipeline`, `cartridge`, `storage` + `storage/{sram,flash,eeprom}`,
 `gpio`, `rtc`, `interrupts`, `keypad`, `waitloop`, `hle_bios`, `hle_sound`, `arm/arm` +
-`arm/lut`, `thumb/thumb`, `cpu`, `apu/` + `apu`, `timer`, `serial`, `dma`, `bus`, `mp2k` /
-`gs_bon` (sound-driver HLE shadow mixers), `ppu`, `mmio`, `savestate`, and on top `link`,
+`arm/lut`, `thumb/thumb`, `cpu`, `apu/` + `apu`, `timer`, `serial`, `dma`, `bus`, `mp2k`
+(sound-driver HLE shadow mixer), `ppu`, `mmio`, `savestate`, and on top `link`,
 `rollback`, `netcore`, `netlink`. `hle_bios.s` is the whole stub BIOS: the
 vectors, the interrupt handler, the exception routine, the SWI dispatcher and routines
 (ARM code the emulated CPU runs), and the traps and tables the host side of the HLE keeps

@@ -952,7 +952,6 @@ walk_struct!(gba::Gba {
     skip apu,
     skip mp2k,
     walk mp2k_hle,
-    skip gs_bon,
     skip dma,
     skip serial,
     skip cheats,

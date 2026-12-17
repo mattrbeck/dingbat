@@ -143,11 +143,6 @@ pub use mp2k::*;
 #[path = "mp2k_frame.rs"]
 pub mod mp2k_frame;
 pub use mp2k_frame::*;
-#[cfg(feature = "gsbon")]
-#[path = "gs_bon.rs"]
-pub mod gs_bon;
-#[cfg(feature = "gsbon")]
-pub use gs_bon::*;
 #[path = "ppu.rs"]
 pub mod ppu;
 pub use ppu::*;

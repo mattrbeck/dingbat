@@ -361,9 +361,6 @@ pub fn wasm_hle_audio_active(em: &mut Em) -> i32 {
     if g.mp2k.is_some() && g.mp2k.as_ref().unwrap().engaged && g.mixer_live() {
         return 1;
     }
-    if g.gs_bon.is_some() && g.gs_bon.as_ref().unwrap().engaged {
-        return 1;
-    }
     0
 }
 

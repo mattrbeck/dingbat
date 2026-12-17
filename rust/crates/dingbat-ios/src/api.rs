@@ -1849,9 +1849,6 @@ pub fn dingbat_hle_audio_active(st: &mut State) -> i32 {
     if g.mp2k.as_ref().map_or(false, |m| m.engaged) && g.mixer_live() {
         return 1;
     }
-    if g.gs_bon.as_ref().map_or(false, |b| b.engaged) {
-        return 1;
-    }
     0
 }
 

@@ -29,8 +29,7 @@ default.
 
       NBA_AUDIO_DUMP=nba.f32 ./NanoBoyAdvance rom.gba &
 
-gs_bon (Golden Sun HLE) is dormant unless the core is built with the `gsbon` feature; `mp2k` mode on a default
-build affects only m4a/MP2K titles.
+`mp2k` mode affects only m4a/MP2K titles.
 
 ## Gotchas
 
