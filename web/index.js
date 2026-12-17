@@ -1,3 +1,26 @@
+// Framed by another site: GitHub Pages cannot send frame-ancestors, so the
+// app does not start, and offers itself at top level instead (clickjacking).
+// Every frame up to the top must be this origin; a cross-origin one throws.
+const framedByOtherSite = (/** @type {Window} */ w) => {
+  try {
+    for (; w !== w.parent; w = w.parent) {
+      if (w.parent.location.origin !== location.origin) return true;
+    }
+    return false;
+  } catch { return true; }
+};
+if (framedByOtherSite(window)) {
+  const open = document.createElement("a");
+  open.href = location.origin + location.pathname;
+  open.target = "_blank";
+  open.rel = "noopener";
+  open.className = "button";
+  open.textContent = "Open dingbat";
+  document.body.replaceChildren(open);
+  document.body.style.alignItems = document.body.style.justifyContent = "center";
+  throw new Error("dingbat: framed by another site");
+}
+
 // Tab escape hatch: with focus in the chrome or a modal, or anywhere on the
 // home screen, Tab keeps moving focus. Window capture phase, so it outranks
 // the key grab (below) and the fast-forward shortcut. keydown only, so a

@@ -296,7 +296,7 @@ export const loadApp = async ({ localStorageSeed = {}, confirmResult = true,
                                 touch = false, mediaDevices = true,
                                 serviceWorker = false, htmlClasses = [],
                                 history = false, meta = {},
-                                sessionStorageSeed = {} } = {}) => {
+                                sessionStorageSeed = {}, frameParent = null } = {}) => {
   const idb = new Map();          // the fake IndexedDB "blobs" store
   const fetchCalls = [];          // every fetch: { url, opts, method }
   const alerts = [];
@@ -604,6 +604,9 @@ export const loadApp = async ({ localStorageSeed = {}, confirmResult = true,
   sandbox.innerHeight = 768;
   sandbox.window = sandbox;
   sandbox.self = sandbox;
+  // The top window unless `frameParent` (a fake window) frames the page.
+  sandbox.parent = frameParent ?? sandbox;
+  sandbox.top = frameParent?.top ?? sandbox;
   sandbox.globalThis = sandbox;
 
   // --- Toast observation ----------------------------------------------------
@@ -669,6 +672,8 @@ export const loadApp = async ({ localStorageSeed = {}, confirmResult = true,
       e.message = message;
       e.stack = `${e.name}: ${message}\n${frames}`;
     }
+    // What the page shows when it stopped (the framing check).
+    e.document = document;
     throw e;
   }
 
