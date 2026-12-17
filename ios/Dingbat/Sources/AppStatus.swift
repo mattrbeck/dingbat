@@ -175,7 +175,8 @@ final class AppStatus: ObservableObject {
         let message = (r["message"] as? String).flatMap { $0.isEmpty ? nil : $0 }
             ?? "This version of dingbat has a problem that the update fixes."
         withAnimation(Motion.arrive(Motion.base)) {
-            required = Required(message: message, url: (r["url"] as? String).flatMap(URL.init(string:)))
+            required = Required(message: message, url: (r["url"] as? String).flatMap(URL.init(string:))
+                .flatMap { $0.scheme == "https" ? $0 : nil })
         }
     }
 }
