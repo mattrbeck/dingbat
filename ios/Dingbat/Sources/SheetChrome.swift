@@ -789,6 +789,14 @@ enum SheetFiles {
     /// Read a picked file (security-scoped URL from fileImporter).
     static func read(_ url: URL) -> Data? { try? coordinated(url) }
 
+    /// The largest DS ROM (512 MiB), with room for a zip's box art: a bigger
+    /// file read whole could get the app killed.
+    static let maxBytes = 528 << 20
+
+    struct TooLarge: LocalizedError {
+        var errorDescription: String? { "That file is too large to open" }
+    }
+
     /// The read goes through a file coordinator: a file that is only in
     /// iCloud, or with another provider, is brought down first.
     static func coordinated(_ url: URL, _ coordinator: NSFileCoordinator = NSFileCoordinator()) throws -> Data {
@@ -797,7 +805,10 @@ enum SheetFiles {
         var failed: NSError?
         var got: Result<Data, Error>?
         coordinator.coordinate(readingItemAt: url, options: [], error: &failed) { at in
-            got = Result { try Data(contentsOf: at) }
+            got = Result {
+                if let n = try? at.resourceValues(forKeys: [.fileSizeKey]).fileSize, n > maxBytes { throw TooLarge() }
+                return try Data(contentsOf: at)
+            }
         }
         return try (got ?? .failure(failed ?? CocoaError(.userCancelled))).get()
     }

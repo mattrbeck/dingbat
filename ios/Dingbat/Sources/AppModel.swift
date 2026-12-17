@@ -507,8 +507,9 @@ final class AppModel: ObservableObject {
                 notice = "Open a game first, then open its \(kind) to import it."
                 return
             }
-            guard let data = SheetFiles.read(url) else {
-                notice = "Couldn't read that file."
+            let data: Data
+            do { data = try SheetFiles.coordinated(url) } catch {
+                notice = error is SheetFiles.TooLarge ? "That file is too large to open." : "Couldn't read that file."
                 return
             }
             pendingImport = (data, url.lastPathComponent)

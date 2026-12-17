@@ -435,6 +435,7 @@ final class RomLibrary: ObservableObject {
             else { data = try await AppModel.shared.readPicked(source, saying: asking ? "Opening" : "Adding") }
         } catch {
             if error is CancellationError { throw ImportError.declined }
+            if let big = error as? SheetFiles.TooLarge { throw ImportError.unreadable(big.localizedDescription) }
             // The app was put away while the file was on its way down.
             if (error as? CocoaError)?.code == .userCancelled {
                 throw ImportError.unreadable("That file didn't finish downloading. Try again")
