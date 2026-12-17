@@ -1,0 +1,121 @@
+name: Release
+
+# Attaches the headless test harness for Windows to a published GitHub release.
+# The Game Boy emulator shootout (gbdev/GBEmulatorShootout) downloads the
+# latest release's `dingbat-shootout-win-x64.zip` and drives dingbat_test.exe
+# from it, so publishing a release is what updates dingbat's shootout column.
+#
+# Before attaching, the zip runs the shootout itself on Windows, as the
+# shootout's CI will: a release that fails a row the shootout scores gets no
+# asset. Started by hand (`gh workflow run Release`), it builds and runs the
+# shootout without attaching anything.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # rust.yml's toolchain: bump both together.
+  RUSTUP_TOOLCHAIN: "1.97.1"
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  harness:
+    runs-on: ubuntu-24.04
+    env:
+      CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER: x86_64-w64-mingw32-gcc
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Rust
+        run: .github/scripts/retry.sh 3 rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target x86_64-pc-windows-gnu
+      - name: Install mingw-w64
+        run: |
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends mingw-w64 zip
+      - name: Build dingbat_test.exe
+        working-directory: rust
+        run: cargo build --locked --release --target x86_64-pc-windows-gnu -p dingbat-tests --bin dingbat_test
+      - name: Verify dingbat_test.exe ships alone
+        # Only Windows' own DLLs.
+        run: |
+          exe=rust/target/x86_64-pc-windows-gnu/release/dingbat_test.exe
+          x86_64-w64-mingw32-objdump -p "$exe" | grep 'DLL Name'
+          if x86_64-w64-mingw32-objdump -p "$exe" | grep 'DLL Name' | grep -qiE 'libwinpthread|libgcc|libstdc'; then
+            echo "::error::dingbat_test.exe imports a DLL that does not ship with Windows"; exit 1
+          fi
+      - name: Zip
+        run: |
+          mkdir dist
+          cp rust/target/x86_64-pc-windows-gnu/release/dingbat_test.exe LICENSE THIRD_PARTY_NOTICES.md dist/
+          (cd dist && zip ../dingbat-shootout-win-x64.zip *)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: dingbat-shootout-win-x64
+          path: dingbat-shootout-win-x64.zip
+          if-no-files-found: error
+
+  shootout:
+    needs: harness
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: The shootout
+        # gbdev's, once it lists dingbat; until then the branch that adds it.
+        shell: bash
+        run: |
+          git clone --depth 1 https://github.com/gbdev/GBEmulatorShootout.git shootout
+          if [ ! -f shootout/emulators/dingbat.py ]; then
+            rm -rf shootout
+            git clone --depth 1 --branch add-dingbat https://github.com/mattrbeck/GBEmulatorShootout.git shootout
+          fi
+          git -C shootout log -1 --oneline
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: dingbat-shootout-win-x64
+          path: shootout/downloads
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.x'
+      - name: Run it
+        # downloads/dingbat.zip already there: the adapter skips the GitHub
+        # download and uses this build.
+        working-directory: shootout
+        shell: bash
+        run: |
+          mv downloads/dingbat-shootout-win-x64.zip downloads/dingbat.zip
+          python -m pip install -r requirements-core.txt
+          python main.py --emulator dingbat
+          python - <<'EOF'
+          import collections, json
+          tests = json.load(open("dingbat.json"))["tests"]
+          counts = collections.Counter(r["result"] for r in tests.values())
+          print(dict(counts))
+          failed = sorted(name for name, r in tests.items() if r["result"] == "FAIL")
+          for name in failed:
+              print("::error::shootout row fails:", name)
+          raise SystemExit(1 if failed else 0)
+          EOF
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: shootout-results
+          path: shootout/dingbat.json
+          if-no-files-found: ignore
+
+  attach:
+    if: github.event_name == 'release'
+    needs: shootout
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: dingbat-shootout-win-x64
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" dingbat-shootout-win-x64.zip --clobber --repo "${{ github.repository }}"
