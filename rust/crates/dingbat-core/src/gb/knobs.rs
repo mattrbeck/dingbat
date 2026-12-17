@@ -480,6 +480,10 @@ knob!(WIN_EN_HOLD_BACK: isize = 1);
 // (1 fails them). Gated on window_trigger: Pokemon Blue rests at WX = 7 /
 // WY = 0 with the window off and draws no white column.
 knob!(WIN_EN_HOLD_ZERO: isize = 2);
+// nitro2k01 windesync-validate: the clamped pre-pixel match (WX - 7 one left of
+// the first pixel) is off the tile boundary and inserts nothing; false glitches
+// its "should not trigger" lines 89, 96 and 103.
+knob!(WIN_PRE_PX_NO_ZERO: bool = true);
 // gambatte `window/late_disable*` [cgb] fit `k = W - D`, charge 0 (k <= 0) /
 // k (1..5) / 6 (k >= 6); k = 5 is pinned both ways. A fixed defer fails them,
 // and no global phase serves this and CGB_WY_LATENCY (opposite signs).

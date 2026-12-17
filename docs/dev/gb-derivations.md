@@ -531,6 +531,11 @@ Dots are dingbat's line dots; W is the first dot of the writing M-cycle
   (https://github.com/LIJI32/SameBoy/issues/278) shows the rest of the line
   delayed. DocBoy `dmg/ppu/visual/window_retrigger_pixel_glitch_*` pin the
   insert (1, a replaced pixel, fails them).
+- Not on the clamped pre-pixel match (`WIN_PRE_PX_NO_ZERO = true`): a start
+  at `WX - 7 = -(SCX & 7) - 1` is served on the first pixel
+  (`WIN_START_PRE_PIXEL`), but its own slot is one left of a tile boundary.
+  nitro2k01 `windesync-validate`'s "should not trigger" lines 89, 96 and 103
+  (its reference is an SGB logic-analyser capture) draw no glitch there.
 
 ### LCDC.5 falling inside a window tile's fetch (DMG)
 - Default: `WIN_OFF_BG_ROW = true` (`knobs.rs`; the plane reads in

@@ -1463,7 +1463,11 @@ impl GbFifoPpu {
             // the line's initial fill satisfies it too, hence the frame's window
             // latch: without it Pokemon Blue (WX = 7, window off) draws a white
             // column at x = 0.
-            if WIN_EN_HOLD_ZERO != 0 && self.fifo.size == 8 && self.window_trigger {
+            if WIN_EN_HOLD_ZERO != 0
+                && self.fifo.size == 8
+                && self.window_trigger
+                && !(WIN_PRE_PX_NO_ZERO && ((self.wx as i32) - 7 == self.lx - 1 || self.win_pre_old))
+            {
                 if WIN_EN_HOLD_ZERO == 2 {
                     let h = self.fifo.head.wrapping_sub(1) & 15;
                     self.fifo.data[h] = GbPixel { color: 0, palette: 0, oam_idx: 0, obj_to_bg: 0 };
