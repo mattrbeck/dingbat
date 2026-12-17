@@ -139,6 +139,15 @@ and the link transfer, 2026-12-16; not by fuzzing ROMs).
   game's save.
 - **Drive tokens on iOS** are in the Keychain (`TokenVault`, this device only), not in
   the app's files.
+- **iOS reads no opened file over 528 MiB** (the largest DS ROM and a zip's box art;
+  `SheetFiles.maxBytes`), checked by size before the bytes are read.
+- **A `.state` opened from outside the iOS app** (Files, AirDrop, share sheet) asks
+  before it replaces the running game.
+- **The save webhook takes `http:` only for a LAN host** (loopback, `.local`, RFC 1918,
+  IPv6 unique- and link-local; web `isLanHost`, iOS `SaveWebhook.allowed`), typed or
+  synced from Drive; anything else must be https.
+- **Links in `status.json`** (announcements and the required update) are followed on
+  iOS only when https.
 
 ### The web page
 
@@ -150,6 +159,9 @@ and the link transfer, 2026-12-16; not by fuzzing ROMs).
 - `'unsafe-eval'` sits beside `'wasm-unsafe-eval'` because iOS 15's Safari knows only
   the former and refuses to compile the core without it. Injected scripts and handlers
   are still refused; the app itself uses no `eval`.
+- **Framed by another site, the app does not start** (`framedByOtherSite`, top of
+  `index.js`): the page shows only an "Open dingbat" link, since Pages cannot send
+  `frame-ancestors`. Its own origin may frame it; `embed.html` is meant to be framed.
 - **Only the app is deployed.** The Pages deploy deletes the test, bench and dev pages
   (`bench/`, `lattest.html`, `signaling/`, the tests) before uploading: on the site's
   origin they would share the players' storage and service worker, with no CSP.
