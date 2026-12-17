@@ -743,6 +743,25 @@ pub fn build_small_screenshot_tests(roms_dir: &str) -> Vec<TestDef> {
         tests.push(t);
     }
 
+    // nitro2k01's windesync-validate: the DMG window's glitch pixel, which only
+    // some WX/SCX pairs insert. The reference is the author's Super Game Boy
+    // capture, in its own greys (255/191/63 for shades 0/1/3).
+    let wd_rom = ensure_rom_download(
+        "https://github.com/nitro2k01/little-things-gb/releases/download/Win-desync-v1.0/windesync-validate.gb",
+        "windesync-validate-v1.0.gb",
+        "930eb79f47288e88d51d4d8796e8d52f068236e9",
+    );
+    let wd_png = ensure_rom_download(
+        &("https://raw.githubusercontent.com/nitro2k01/little-things-gb/".to_string()
+            + WindesyncRev
+            + "/windesync-validate/images/windesync-reference-sgb.png"),
+        "windesync-reference-sgb.png",
+        "d37c0415cea015bc8b4ffaeaae3ac1816b32da51",
+    );
+    let mut t = shot("little-things-gb/windesync-validate-dmg", &wd_rom, &wd_png, 30, false, false, false, "", "");
+    t.ref_grey_map = vec![(191, 170), (63, 0)];
+    tests.push(t);
+
     // MBC3 bank tester: only the DMG test is scored (NotScored). Battery-backed,
     // hence --nosave.
     let mbc3 = join(roms_dir, "mbc3-tester");
@@ -1645,6 +1664,9 @@ pub fn build_magen_tests() -> Vec<TestDef> {
     tests
 }
 
+// nitro2k01/little-things-gb, pinned for windesync-validate's reference image.
+pub const WindesyncRev: &str = "f6b6e957e92aeb54ac2eded9e757067da2d962dd";
+
 // MBC30: two self-checking ROMs, each a release asset pinned by SHA-1.
 pub const Mbc30TestRelease: &str = "v1.1";
 pub const Mbc30TestSha: &str = "ea2061146246ec251aeec11a8822a6d4f677c471";
@@ -1665,6 +1687,23 @@ pub fn build_mbc_tests() -> Vec<TestDef> {
         Mbc3oTestSha,
     );
     let mut tests: Vec<TestDef> = Vec::new();
+    // evie's sram128: all 16 banks of a 128 KiB MBC5 SRAM, a Passed/FAILED line
+    // each. The reference is the author's 6x README screenshot of a pass (one
+    // pixel of window border), its two shades mapped to white and black.
+    let sram_rom = ensure_rom_download(
+        "https://github.com/evie-calico/sram128/releases/download/v1.0.1/sram128.gb",
+        "sram128-v1.0.1.gb",
+        "149a6080a55dd9ab3bc463c0223c6afd19fbdb2e",
+    );
+    let sram_png = ensure_rom_download(
+        "https://user-images.githubusercontent.com/15271137/180015447-9d7cf536-55f4-4a7b-9d79-87e31b84c56e.png",
+        "sram128-pass.png",
+        "6509fac0dfe99713a3fc9a9eafafb9920c051bbf",
+    );
+    let mut t = shot("sram128/sram128-dmg", &sram_rom, &sram_png, 240, false, false, true, "", "");
+    t.ref_sample = (1, 6);
+    t.ref_grey_map = vec![(224, 255), (8, 0)];
+    tests.push(t);
     for dmg in [false, true] {
         let suffix = if dmg { "-dmg" } else { "" };
         for screen in ["rom", "sram"] {

@@ -64,6 +64,12 @@ pub struct TestDef {
     pub alt_pngs: Vec<String>,
     pub expected_hash: String,
     pub grey_tolerance: isize,
+    /// The reference is a test author's own image at a larger scale: `(offset, scale)`
+    /// takes its pixel `(offset + x * scale, offset + y * scale)` for each panel pixel.
+    pub ref_sample: (usize, usize),
+    /// Grey levels remapped in the reference before scoring (greyscale tests only):
+    /// an author's capture drawn in other shades than the harness's.
+    pub ref_grey_map: Vec<(u8, u8)>,
     pub color: bool,
     pub cgb: bool,
     pub dmg: bool,
@@ -557,6 +563,21 @@ pub fn run_test(test: &TestDef, harness_path: &str) -> TestResult {
                 Ok(p) => p,
                 Err(e) => unhandled(e, "IOError"),
             };
+            let (offset, scale) = test.ref_sample;
+            if scale > 0 {
+                let ch = expected.channels as usize;
+                let w = expected.width as usize;
+                let mut px = Vec::with_capacity(160 * 144 * ch);
+                for y in 0..144 {
+                    for x in 0..160 {
+                        let at = ((offset + y * scale) * w + offset + x * scale) * ch;
+                        px.extend_from_slice(&expected.pixels[at..at + ch]);
+                    }
+                }
+                expected.pixels = px;
+                expected.width = 160;
+                expected.height = 144;
+            }
             if !test.color && expected.channels == 3 {
                 let mut grey = vec![0u8; expected.pixels.len() / 3];
                 for i in 0..grey.len() {
@@ -573,6 +594,13 @@ pub fn run_test(test: &TestDef, harness_path: &str) -> TestResult {
                 }
                 expected.pixels = rgb;
                 expected.channels = 3;
+            }
+            if !test.color {
+                for p in expected.pixels.iter_mut() {
+                    if let Some(&(_, to)) = test.ref_grey_map.iter().find(|&&(from, _)| from == *p) {
+                        *p = to;
+                    }
+                }
             }
             if actual.len() != expected.pixels.len() {
                 return (0, 0, format!("size mismatch: {} vs {}", actual.len(), expected.pixels.len()));

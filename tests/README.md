@@ -310,6 +310,7 @@ authority on device, exit condition and verdict.
 | rtc3test, CasualPokePlayer MBC3, daid | framebuffer vs shootout PNG | scored with the shootout's tolerance, see below |
 | MagenTests | screen colour | see above |
 | MBC (ZoomTen mbc30test, deltabeard simple-mbc3O-test) | on-screen bank table (`tmMbc30Test`); serial `All banks OK` | release assets pinned by SHA-1; header device (CGB) and `--dmg` |
+| windesync-validate (nitro2k01), sram128 (evie) | framebuffer vs the author's own image | ROM and image pinned by SHA-1; `ref_grey_map` maps the image's greys to the harness's, `ref_sample` takes sram128's 6x README screenshot to the panel |
 | gambatte | glyph OCR of the on-screen result | batched; one row per subdirectory |
 | DocBoy | HRAM `$FFF0` (1 pass / 2 fail) or framebuffer vs reference PNG, DocBoy's own runner rules | batched (`--mode=docboy`); one row per manifest section; see "The DocBoy suite" |
 | mGBA suite, jsmolka, FuzzARM | GBA | see above |

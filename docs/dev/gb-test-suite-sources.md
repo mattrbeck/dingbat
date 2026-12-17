@@ -26,6 +26,8 @@ APU and cart models are built on. Pass counts live in `tests/results*.md`.
 | acid | `mattcurrie/{dmg,cgb}-acid2`, `cgb-acid-hell` | `8a98ce731f` / `04c6ca40cf` / `107b7c5a87` | `README.md` feature maps | MIT |
 | CasualPokePlayer | `CasualPokePlayer/test-roms` | per-test branches | branch `README.md` (`# Conclusion` where present) | see upstream |
 | mbc30test | `ZoomTen/mbc30test` | release `v1.1` asset `MBC3_Test.gbc` (SHA-1 `ea206114`), source `16571ba` | `README.md` "Test results", `src/main.s.z80` | WTFPL |
+| windesync-validate | `nitro2k01/little-things-gb` | release `Win-desync-v1.0` asset (SHA-1 `930eb79f`); reference `images/windesync-reference-sgb.png` at `f6b6e95` | `windesync-validate/README.md` | none stated |
+| sram128 | `evie-calico/sram128` (moved to `git.bstream.run/evie/sram128`) | release `v1.0.1` asset (SHA-1 `149a6080`); reference: the README's pass screenshot (SHA-1 `6509fac0`) | `README.md`, `sram128.asm` | CC0 |
 | simple-mbc3O-test | `deltabeard/simple-mbc3O-test` | release `v1.0.3` asset `mbc3Otest.gb` (SHA-1 `482bb40b`), source `9a5f841` | `mbc3Otest.asm` | permissive (README) |
 | DocBoy | `Docheinstein/docboy` `tests/` (ROMs, manifests, reference PNGs); sources in `Docheinstein/docboy-test-suite` | `01e04d3d9f` (`DocboyRev`; suite sources `e417e4e7cf`) | `tests/config/*.json` (verdict per ROM), `tests/testutils/testutils/runners.h` (how it is checked), per-test `.asm` headers | MIT |
 
@@ -62,6 +64,8 @@ From each suite's `game-boy-test-roms-howto.md` and README:
 | BullyGB | "most test cases are compatible to all Game Boy devices"; fails on the bundler's DMG-C with `Bad Echo RAM Reads`, CGB passes |
 | rtc3test, cpp, mbc3-tester | cartridge tests, device-independent |
 | mbc30test, simple-mbc3O-test | cartridge tests, no hardware statement; both scored on the header's CGB and on `--dmg` |
+| windesync-validate | a Super Game Boy capture (the reference); the README says the quirk is pre-GBC, so scored on DMG only |
+| sram128 | cartridge test; the README shows it passing on an EverDrive X5; scored on DMG |
 | dmg-acid2 / cgb-acid2 | "does not require any T-cycle accurate timing and thus *probably* works on any" |
 | cgb-acid-hell | no compatibility statement; hardware photo in `img/photo.jpg` |
 | mooneye | encoded in the file name (below) |

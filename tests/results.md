@@ -1,13 +1,13 @@
 # Dingbat Test Results
 
-*Generated: 2026-11-29 10:34:51 · commit 8c1a143c · game-boy-test-roms v7.0*
+*Generated: 2026-12-16 18:52:12 · game-boy-test-roms v7.0*
 
 Device column: the hardware the row is scored on. `cart` = the cart header picks the device (DMG-ABC for a DMG cart, CPU CGB C for a CGB one); `DMG`/`CGB`/`SGB` = forced; a trailing token is a specific boot table/revision (`--model`); `—` = GBA, which has no device axis here. A row name ending `@<model>` is one ARM of a test whose name declares several machines: a ROM that states the devices it was verified on (AGE's `ei-halt-dmgC-cgbBCE`, mealybug's `_cgb_c`/`_cgb_d` capture pair, mooneye's `-GS` family) gets one row per revision rather than one row on whichever machine happened to be the default, so each revision is actually covered. A suite where every row passes has only its summary row — its per-row section comes back as soon as anything in it fails.
 
 ## Summary
 
-- **Total:** 1596
-- **Pass:** 1585
+- **Total:** 1598
+- **Pass:** 1587
 - **Fail:** 11
 
 A row is one ROM, except in DocBoy (a manifest section), gambatte (a directory), dbsuite (a sub-suite), the mGBA suite (a section) and SingleStepTests (a vector file or opcode block): there a row holds many tests and is green only when all of them pass (SingleStepTests: when every failure is a known divergence). DocBoy's 9 red rows are 197 failing ROMs of 9186 ([results_docboy.md](results_docboy.md)).
@@ -23,13 +23,13 @@ A row is one ROM, except in DocBoy (a manifest section), gambatte (a directory),
 | [Game Boy - gambatte](results_gambatte.md) | 48 | 48 | 👌 |
 | Game Boy - GBMicrotest | 480 | 480 | 👌 |
 | Game Boy - MagenTests | 7 | 7 | 👌 |
-| Game Boy - MBC | 6 | 6 | 👌 |
+| Game Boy - MBC | 7 | 7 | 👌 |
 | Game Boy - Mealybug Tearoom | 74 | 74 | 👌 |
 | Game Boy - Mooneye | 152 | 152 | 👌 |
 | Game Boy - Mooneye (wilbertpol) | 184 | 184 | 👌 |
 | Game Boy - SameSuite | 8 | 8 | 👌 |
 | Game Boy - SameSuite APU | 70 | 70 | 👌 |
-| Game Boy - Screenshot suites | 21 | 21 | 👌 |
+| Game Boy - Screenshot suites | 22 | 22 | 👌 |
 | Game Boy - Shootout ROMs | 15 | 15 | 👌 |
 | [Game Boy - SingleStepTests SM83](results_singlestep.md) | 20 | 20 | 👌 |
 | GBA - alyosha gba-tests | 123 | 123 | 👌 |
