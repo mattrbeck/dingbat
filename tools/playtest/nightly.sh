@@ -16,6 +16,9 @@ ROOT=${DINGBAT_NIGHTLY_HOME:-$HOME/.cache/dingbat-nightly}
 REPO=${DINGBAT_REPO:-$HOME/code/dingbat}
 TREE=$ROOT/tree
 export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+# the suite needs numpy: the train's venv has it, launchd's python3 does not
+PY=${PLAYTEST_PYTHON:-$HOME/.cache/dingbat-train/venv/bin/python3}
+[ -x "$PY" ] || PY=python3
 DAY=$(date +%F)
 mkdir -p "$ROOT/logs"
 LOG=$ROOT/logs/$DAY.log
@@ -43,8 +46,8 @@ if ! CARGO_TARGET_DIR=$ROOT/target bash tools/playtest/build.sh >>"$LOG" 2>&1; t
 fi
 TAG=$DAY
 [ $# -gt 0 ] && TAG=$DAY-subset
-nice -n 10 python3 tools/playtest/playtest.py --out "$ROOT/out" suite "$@" --emus all --jobs 6 --tag "$TAG" >>"$LOG" 2>&1
-python3 tools/playtest/nightly.py "$ROOT/out/suites/$TAG" "$ROOT/out/suites" >"$ROOT/$TAG.txt" 2>>"$LOG"
+nice -n 10 "$PY" tools/playtest/playtest.py --out "$ROOT/out" suite "$@" --emus all --jobs 6 --tag "$TAG" >>"$LOG" 2>&1
+"$PY" tools/playtest/nightly.py "$ROOT/out/suites/$TAG" "$ROOT/out/suites" >"$ROOT/$TAG.txt" 2>>"$LOG"
 case $? in
   0) ;;
   2) notify "$(head -1 "$ROOT/$TAG.txt") -- $ROOT/$TAG.txt" ;;
