@@ -175,7 +175,11 @@ and the link transfer, 2026-12-16; not by fuzzing ROMs).
   secret, is built without a cache too.
 - **What is fetched is checked against a pin**, so a moved tag or a swapped
   download fails the build:
-  - every action (`actions/*` and `rust-cache`) by commit, its tag in a comment;
+  - every action (`actions/*` and `rust-cache`) by commit, its tag in a comment
+    (the Pages upload's two steps are written out, as `upload-pages-artifact`
+    names `upload-artifact` by tag inside itself);
+  - the Lean toolchain by sha256 (lean.yml, no elan; a `lean-toolchain` bump
+    fails until the pin follows);
   - emsdk by commit (`install-emsdk.sh`, on a cache hit too);
   - libdatachannel and mbedTLS by commit (both `build-webrtc.sh`); their trees pin
     the submodules;
@@ -195,9 +199,6 @@ and the link transfer, 2026-12-16; not by fuzzing ROMs).
 - **`connect-src` allows any `https:` address**, because the save webhook posts to any
   address the player (or Drive) sets. Removing the webhook lets that shrink to Google's
   hosts and the signaling server.
-- **Two build inputs still follow a branch or tag**: the Lean job's elan (its
-  install script from `master`, which takes elan's latest release), and the
-  `actions/upload-artifact@v4` that `upload-pages-artifact` calls inside itself.
 - **The desktop's online link** does not bind to loopback only. Desktop builds are not
   published now.
 - **The desktop link's message parser** (`online_link.rs`) is not fuzzed.

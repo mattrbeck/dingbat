@@ -17,11 +17,22 @@ jobs:
         working-directory: tools/formal
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: Install elan (toolchain comes from tools/formal/lean-toolchain)
+      # The toolchain lean-toolchain names, fetched by its release digest (no
+      # elan: lake and lean straight from the release, on PATH).
+      - name: Install Lean
+        env:
+          LEAN_VERSION: 4.34.0
+          LEAN_SHA256: caaa98356098c85dc0fcbbd28e1ec66f39eb6551829972b752ff20e1286b646b
         run: |
-          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
-            | sh -s -- -y --default-toolchain none
-          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          test "$(cat lean-toolchain)" = "leanprover/lean4:v$LEAN_VERSION" \
+            || { echo "lean-toolchain is not v$LEAN_VERSION: update LEAN_VERSION and LEAN_SHA256"; exit 1; }
+          f="$RUNNER_TEMP/lean.tar.zst"
+          curl -sSfL -o "$f" "https://github.com/leanprover/lean4/releases/download/v$LEAN_VERSION/lean-$LEAN_VERSION-linux.tar.zst"
+          echo "$LEAN_SHA256  $f" | sha256sum -c -
+          tar --zstd -xf "$f" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/lean-$LEAN_VERSION-linux/bin" >> "$GITHUB_PATH"
+      - name: Toolchain
+        run: lean --version
       - name: Build every model and proof
         run: lake build
       - name: Axiom audit (no sorry, native_decide or new axioms)
