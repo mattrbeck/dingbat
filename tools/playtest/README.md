@@ -322,7 +322,8 @@ frame it reaches with nothing pressed (an animated screen changes either
 way); an unsure answer (`--escalate`) goes to a second model. Once in play
 with no save, it presses each menu button in turn and reads the screen for
 SAVE, keeping the menu that shows one, and gives up after `--play-budget`
-steps in play (200). Whether a game reads KEYINPUT says little: on 16
+steps in play (200). "In play" stands for 70 steps past the title in a
+game that never reads as play, and step 60 in one with no title. Whether a game reads KEYINPUT says little: on 16
 routes the games read it in 88-100% of frames, ignoring input or not, and
 9 of ~1,900 presses fell where they did not (`keyreads`, trace build). Once in play
 the prompt asks for a way to save (`--hint` says where, when known), and

@@ -269,6 +269,16 @@ class Driver:
             self.do(f'checkpoint {name} window=30')
             self.log(f'   checkpoint {name} at step {self.steps}')
 
+    def anchor(self):
+        """The step that stands in for "in play" when seeking a save: in
+        play itself, else a while after the title (a card or golf game may
+        never read as play), else PLAY_AFTER (a game list with no title)."""
+        if self.in_play_at is not None:
+            return self.in_play_at
+        if self.title_at is not None:
+            return self.title_at + NO_PLAY_AFTER
+        return PLAY_AFTER
+
     def step(self, checks):
         h, png, ident = self.screen()
         self.seen[ident] = self.seen.get(ident, 0) + 1
@@ -278,8 +288,7 @@ class Driver:
         if self.texts:
             note.append('Text the game showed recently, oldest first: '
                         + ' / '.join(f'"{t}"' for t in self.texts) + '.')
-        if self.seek_save and ('in_play' in self.checkpoints or (
-                self.title_at is not None and self.steps - self.title_at >= NO_PLAY_AFTER)):
+        if self.seek_save and self.steps >= self.anchor():
             m = SAVE_WORDS.search(self.text)
             note.append(f'The screen shows "{m.group(0)}": choose it to save.' if m else SEEK_SAVE)
         if self.seen[ident] >= LOOP:
@@ -360,12 +369,8 @@ class Driver:
     def play(self, checks, max_steps, until, play_budget=PLAY_BUDGET):
         """Steps until `until(flags)` or the budget; True when reached."""
         while self.steps < max_steps:
-            # a card or golf game may never read as "in play": count from a
-            # while after the title then
-            anchor = self.in_play_at
-            if anchor is None and self.title_at is not None and self.steps - self.title_at >= NO_PLAY_AFTER:
-                anchor = self.title_at + NO_PLAY_AFTER
-            if until == 'saved' and anchor is not None:
+            anchor = self.anchor()
+            if until == 'saved' and self.steps >= anchor:
                 if self.steps - anchor >= play_budget:
                     self.log(f'   stopping: {play_budget} steps in play and no save')
                     return False
