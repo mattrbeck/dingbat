@@ -5,7 +5,10 @@ emulator, no network).
 """
 import os
 import sys
+import tempfile
 import unittest
+
+import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 
@@ -75,6 +78,33 @@ class Surgery(unittest.TestCase):
     def test_frames(self):
         self.assertEqual(shorten.frames_of(script.parse_step('tap A times=3 every=20')), 60)
         self.assertEqual(shorten.frames_of(script.parse_step('press A after=10')), 16)
+
+
+def ppm(path, rgb):
+    with open(path, 'wb') as f:
+        f.write(b'P6\n240 160\n255\n' + rgb.tobytes())
+    return path
+
+
+class SameScreen(unittest.TestCase):
+    """A menu cursor one entry off is a few pixels: MINOR, not the same
+    screen (Emerald's START menu)."""
+
+    def cp(self, d, name, rgb, selected, text='BAG | AA | SAVE | OPTION | EXIT'):
+        return {'hash': name, 'hashes': [name], 'center': 0, 'ppm': ppm(os.path.join(d, name + '.ppm'), rgb),
+                'text': text, 'selected': selected, 'compare': 'pixels'}
+
+    def test_cursor_moved_is_not_the_same_screen(self):
+        base = np.zeros((160, 240, 3), np.uint8)
+        base[:, :, 2] = np.arange(240, dtype=np.uint8)[None, :] // 8 * 8   # a menu panel, not a blank screen
+        moved = base.copy()
+        moved[20:28, 160:166] = 248          # the cursor drawn one entry up
+        with tempfile.TemporaryDirectory() as d:
+            ref = self.cp(d, 'ref', base, 'SAVE')
+            self.assertFalse(shorten.same_screen(ref, self.cp(d, 'bag', moved, 'BAG')))
+            self.assertTrue(shorten.same_screen(ref, self.cp(d, 'blink', moved, 'SAVE')))
+            self.assertTrue(shorten.same_screen(ref, dict(ref, hash='x', hashes=['y', 'ref'], center=0)))
+            self.assertFalse(shorten.same_screen(ref, None))
 
 
 class Decide(unittest.TestCase):

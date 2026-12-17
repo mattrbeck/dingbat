@@ -67,6 +67,7 @@ def main():
                    help="default: the script's @frozen emulators and dingbat (the shipped HLE BIOS)")
     p.add_argument('--margin', type=int, default=session.SLACK, help='frames kept past the shortest that passes')
     p.add_argument('--skip', default='A,START', help='keys tried at the start of a long wait (empty: none)')
+    p.add_argument('--keep', default='', help='checkpoints whose segments (the steps up to them) stay as they are')
     p.add_argument('--write', action='store_true', help='replace scripts/<sha1>.play (default: out/shorten/)')
 
     p = sub.add_parser('do')
@@ -381,7 +382,8 @@ def shorten_cmd(args):
         emus += [] if 'dingbat' in emus else ['dingbat']
     try:
         text, report = shorten.shorten(path, rom, args.out, args.rtc, emus, margin=args.margin,
-                                       skip=[k for k in args.skip.split(',') if k])
+                                       skip=[k for k in args.skip.split(',') if k],
+                                       keep=[k for k in args.keep.split(',') if k])
     except shorten.ShortenFailed as e:
         print(f'SHORTEN FAILED: {e}')
         return 1

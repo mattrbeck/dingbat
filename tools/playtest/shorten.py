@@ -13,12 +13,15 @@ time, from a save state at the step being shortened:
   - a long `wait` is tried with a press of each `skip` key at its start
     (A skipping an intro); kept only when it saves `SKIP_GAIN` frames
 
-A candidate passes when every emulator's checkpoint is IDENTICAL, SLIP or
-MINOR against that emulator's own checkpoint on the route so far (the
-reference: the original steps of the segment played from the shortened
-prefix). A reference that has drifted from the original route's checkpoint
-beyond MINOR (a clock on screen moved, or a menu choice changed) is reported
-for a human to look at.
+A candidate passes when every emulator's checkpoint is the same screen as
+that emulator's own checkpoint on the route so far (the reference: the
+original steps of the segment played from the shortened prefix): IDENTICAL
+or SLIP, or MINOR with the same text and the same entry selected. A
+reference that moved from the original route's checkpoint is reported as
+DRIFT with how alike its text is, for a human: a scrolled screen or a
+timer is harmless, a menu on another entry is not, and the two can read
+equally unalike. When the new route fails its save, the message names the
+segment before the first drift; `--keep` leaves named segments uncut.
 
 Binary search assumes a shorter wait that fails is not followed by a still
 shorter one that passes, which holds for "the game ignores input until it is
@@ -45,9 +48,9 @@ import screen
 import script
 import session as sessionlib
 
-OK = ('IDENTICAL', 'SLIP', 'MINOR')
 SKIP_MIN = 120      # waits shorter than this are not tried with a skip press
 SKIP_GAIN = 30      # frames a skip press must save over plain shortening
+TEXT_SAME = 0.9     # OCR similarity of a MINOR picture that shows the same screen
 SLOW = ('nba',)     # the second reference: several times slower, so tried last
 
 
@@ -158,18 +161,38 @@ def judge(ref, got):
     return {n: classify.classify(ref[n], got.get(n))['verdict'] for n in ref}
 
 
+def text_alike(a, b):
+    la, lb = (sorted(screen.normalize(t) for t in c['text'].split(' | ')) for c in (a, b))
+    return difflib.SequenceMatcher(None, '\n'.join(la), '\n'.join(lb)).ratio()
+
+
+def same_screen(ref, got):
+    """The checkpoint shows what its reference does. MINOR alone is not
+    enough: a menu cursor one entry off is a few pixels (Emerald's START
+    menu on BAG instead of SAVE read MINOR, and the route never saved), so a
+    MINOR picture must also read the same and have the same entry selected."""
+    if got is None:
+        return False
+    v = classify.classify(ref, got)['verdict']
+    if v in ('IDENTICAL', 'SLIP') or (v == 'MINOR' and ref.get('compare') in ('text', 'none')):
+        return True
+    return (v == 'MINOR' and text_alike(ref, got) >= TEXT_SAME
+            and screen.normalize(ref.get('selected') or '') == screen.normalize(got.get('selected') or ''))
+
+
+def all_same(ref, got):
+    return all(same_screen(ref[n], got.get(n)) for n in ref)
+
+
 def drift_of(original, ref):
     """{emu: [verdict, on-screen text similarity]} where the reference moved
     from the original route's checkpoint: a scrolled screen or a timer keeps
-    its text, a different screen does not."""
+    most of its text, a different screen does not."""
     out = {}
     for n, v in judge(original, ref).items():
-        if v not in OK:
-            la, lb = (sorted(screen.normalize(t) for t in c['text'].split(' | ')) for c in (original[n], ref[n]))
-            sim = difflib.SequenceMatcher(None, '\n'.join(la), '\n'.join(lb)).ratio()
-            out[n] = [v, round(sim, 2)]
+        if not same_screen(original[n], ref[n]):
+            out[n] = [v, round(text_alike(original[n], ref[n]), 2)]
     return out
-
 
 class Shortener:
     def __init__(self, rig, margin, skip, log):
@@ -193,7 +216,7 @@ class Shortener:
             self.rig.load('pre', group)
             self.rig.play(variant + seg[k + 1:], group)
             got = self.rig.probe(cp, 'trial', group)
-            if not all(v in OK for v in judge({n: ref[n] for n in group}, got).values()):
+            if not all_same({n: ref[n] for n in group}, got):
                 return False
         return True
 
@@ -268,16 +291,18 @@ class Shortener:
                 best = cand
         return best
 
-    def segment(self, seg, cp, original, idx):
-        """Shortens seg (steps before checkpoint cp) in place of the rig's
-        current state; leaves the rig after the checkpoint. Returns the new
-        steps, the reference drift (verdicts against the original) and the
-        new checkpoints."""
+    def segment(self, seg, cp, original, idx, keep=False):
+        """Shortens seg (steps before checkpoint cp) from the rig's current
+        state (only measures it when `keep`); leaves the rig after the
+        checkpoint. Returns the new steps, the reference drift (verdicts
+        against the original) and the new checkpoints."""
         self.rig.save('seg')
         self.rig.save('pre')
         self.rig.play(seg)
         ref = self.rig.probe(cp, f'ref{idx:02}')
         drift = drift_of(original, ref) if original else {}
+        if keep:
+            return list(seg), drift, ref
         out = list(seg)
         k = 0
         while k < len(out):
@@ -296,21 +321,24 @@ class Shortener:
             self.rig.play(repl)
             self.rig.save('pre')
             k += len(repl)
-        # the checkpoint as the new script will play it
-        self.rig.load('pre')
+        # the checkpoint as the new script will play it: the whole segment
+        # from one state load (a state saved just before a checkpoint has
+        # come back different in the second reference)
+        self.rig.load('seg')
+        self.rig.play(out)
         got = self.rig.probe(cp, f'new{idx:02}')
-        verdicts = judge(ref, got)
-        if not all(v in OK for v in verdicts.values()):
-            # cannot happen when every emulator replays a state exactly
-            self.log(f'   {cp["name"]}: the shortened segment no longer passes ({verdicts}); keeping it as it was')
+        if not all_same(ref, got):
+            self.log(f'   {cp["name"]}: the shortened segment no longer passes ({judge(ref, got)}); '
+                     'keeping it as it was')
             self.rig.load('seg')
             self.rig.play(seg)
             return list(seg), drift, self.rig.probe(cp, f'new{idx:02}')
         return out, drift, got
 
 
-def shorten_section(rig, steps, originals, margin, skip, log):
-    """-> (new steps, report rows, {checkpoint: {emu: checkpoint}})."""
+def shorten_section(rig, steps, originals, margin, skip, log, keep=()):
+    """-> (new steps, report rows, {checkpoint: {emu: checkpoint}}).
+    Segments ending at a checkpoint named in `keep` stay as they are."""
     sh = Shortener(rig, margin, skip, log)
     new, rows, cps = [], [], {}
     for idx, (seg, cp) in enumerate(segments(merge_waits(steps))):
@@ -320,15 +348,26 @@ def shorten_section(rig, steps, originals, margin, skip, log):
             break
         before = sum(map(frames_of, seg))
         t0 = sh.trials
-        out, drift, cps[cp['name']] = sh.segment(seg, cp, originals.get(cp['name']), idx)
+        out, drift, cps[cp['name']] = sh.segment(seg, cp, originals.get(cp['name']), idx, keep=cp['name'] in keep)
         after = sum(map(frames_of, out))
         rows.append({'checkpoint': cp['name'], 'frames': [before, after], 'trials': sh.trials - t0,
                      'drift': drift})
         log(f'   {cp["name"]:24} {before:6} -> {after:6} frames  ({sh.trials - t0} trials)'
+            + ('  kept' if cp['name'] in keep else '')
             + (f'  DRIFT from the original: {", ".join(f"{n} {v} (text {t:.0%} alike)" for n, (v, t) in drift.items())}'
                if drift else ''))
         new += out + [cp]
     return new, rows, cps
+
+
+def first_drift(rows):
+    """The segment before the first checkpoint whose reference moved from
+    the original route, and that checkpoint: where to look when the new
+    route goes wrong."""
+    for i, r in enumerate(rows):
+        if r['drift']:
+            return (rows[i - 1]['checkpoint'] if i else None), r['checkpoint']
+    return None, None
 
 
 def play_original(rom, emus, workdir, rtc, steps, save=None, quit_to=None):
@@ -395,7 +434,7 @@ class ShortenFailed(RuntimeError):
     pass
 
 
-def shorten(path, rom, outroot, rtc, emus, margin=sessionlib.SLACK, skip=('A', 'START'), log=print):
+def shorten(path, rom, outroot, rtc, emus, margin=sessionlib.SLACK, skip=('A', 'START'), keep=(), log=print):
     """-> (new script text, report). Works in out/shorten/<sha1[:12]>/."""
     text = open(path).read()
     play = script.parse(text)
@@ -419,7 +458,7 @@ def shorten(path, rom, outroot, rtc, emus, margin=sessionlib.SLACK, skip=('A', '
         log(f'[{name}] shortening')
         rig = Rig(rom, emus, os.path.join(work, f'short-{name}'), rtc, save=seed)
         try:
-            new, rows, cps = shorten_section(rig, steps, orig, margin, skip, log)
+            new, rows, cps = shorten_section(rig, steps, orig, margin, skip, log, keep)
         finally:
             rig.close()
         # the new route from boot, as a run will play it: the shortening
@@ -428,14 +467,17 @@ def shorten(path, rom, outroot, rtc, emus, margin=sessionlib.SLACK, skip=('A', '
         fresh, new_saves = play_original(rom, emus, os.path.join(work, f'check-{name}'), rtc, new,
                                          save=seed, quit_to=quit_to('new-saves'))
         for cp, got in cps.items():
-            bad = {n: v for n, v in judge(got, fresh.get(cp, {})).items() if v not in OK}
+            bad = {n: v for n, v in judge(got, fresh.get(cp, {})).items()
+                   if not same_screen(got[n], fresh.get(cp, {}).get(n))}
             if bad:
                 raise ShortenFailed(f'[{name}] {cp}: a fresh run of the new route differs from the shortening '
                                     f'({bad}): an emulator does not replay its save states exactly')
         if orig_saves is not None:
             why = check_saves(orig_saves, new_saves, rom)
             if why:
-                raise ShortenFailed(f'[new] the shortened route does not save as the original did: {why}')
+                suspect, at = first_drift(rows)
+                hint = (f'; the route first moved from the original at {at}: try --keep {suspect}' if suspect else '')
+                raise ShortenFailed(f'[new] the shortened route does not save as the original did: {why}{hint}')
             saves = new_saves
         before = sum(map(frames_of, steps))
         after = sum(map(frames_of, new))

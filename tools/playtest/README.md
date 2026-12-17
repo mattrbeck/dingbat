@@ -289,8 +289,13 @@ which is how an intro that a button skips gets skipped. The new route is
 replayed from boot at the end: it must reach the same checkpoints and, in
 `[new]`, write a save of the same size (and the same player fields, for
 games with a decoder in `saves.py`). Steps after a section's last checkpoint
-are left alone. A checkpoint whose screen moved from the original's (a clock
-on screen, a different menu entry) is printed as DRIFT to look at.
+are left alone. A shortened checkpoint must be IDENTICAL or SLIP, or MINOR
+with the same text and selected entry (a menu cursor one entry off is only a
+few pixels). A checkpoint whose screen moved from the original route's is
+printed as DRIFT with how alike its text is: a scrolled stage or a timer is
+harmless, a menu on another entry is not. When the new route fails its save
+check, the message names the segment before the first drift: `--keep
+CHECKPOINT,...` leaves the segments up to those checkpoints uncut.
 
 A shortened script is a new baseline for the train: the game's next train
 plays it as a changed script.
