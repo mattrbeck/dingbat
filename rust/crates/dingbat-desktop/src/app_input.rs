@@ -211,16 +211,16 @@ pub fn handle_input(app: &mut App) {
                     } else if sym == SDLK_N.0 as i32 {
                         // Frame advance would desync a live link
                         if app.paused && app.emu_kind != ekNone && app.netlink.is_none() && !online_on(app) {
-                            app.pending_step = true;
+                            app.pending.step = true;
                         }
                     } else if sym == SDLK_S.0 as i32 {
                         if app.emu_kind != ekNone {
-                            app.pending_save = true;
+                            app.pending.save = true;
                         }
                     } else if sym == SDLK_L.0 as i32 {
                         // Loading a save state mid-link would desync the pair.
                         if app.emu_kind != ekNone && app.netlink.is_none() && !online_on(app) {
-                            app.pending_load = true;
+                            app.pending.load = true;
                         }
                     } else if sym == SDLK_F.0 as i32 {
                         let on = !app.fullscreen;

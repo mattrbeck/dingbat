@@ -507,16 +507,10 @@ pub fn load_rom(app: &mut App, path: &str, keep_ds: bool) {
         online_link::disconnect(app);
         show_toast(app, "Link ended: another game was loaded");
     }
-    // A Quick Save pending in this batch of input is the outgoing game's: save
-    // it now. With the link gone the core is at a frame boundary (teardown
+    // A save pending in this batch of input is the outgoing game's: save it
+    // now. With the link gone the core is at a frame boundary (teardown
     // finishes a torn frame).
-    if app.pending_save {
-        app.pending_save = false;
-        if !save_state_slot(app, 0) {
-            app.state_notice = QUICK_SAVE_FAILED.to_string();
-            app.state_notice_hint = last_state_error();
-        }
-    }
+    process_pending_saves(app);
     // What that finished frame wrote goes too
     flush_saves(app);
     // The old game's files are written out; its locks go to the new game
@@ -607,8 +601,7 @@ pub fn load_rom(app: &mut App, path: &str, keep_ds: bool) {
     app.cfg.save_config();
     let _ = set_window_position(app.window.as_ref().unwrap(), WINDOW_CENTERED, WINDOW_CENTERED);
     app.paused = false;
-    app.pending_save = false;
-    app.pending_load = false;
+    app.pending.clear();
     // An open Save States window re-reads the new game's slots before acting
     // (mark_stale also drops the old game's notice)
     mark_stale(&mut app.save_states);
@@ -948,11 +941,8 @@ pub fn refresh_state_slots(app: &mut App) {
     }
 }
 
-pub fn process_pending_state(app: &mut App) {
-    // Runs only between frames (after run_until_frame, or while paused), so
-    // the core is at a frame boundary. Quick Save/Load act on slot 0.
-    if app.pending_save {
-        app.pending_save = false;
+fn process_pending_saves(app: &mut App) {
+    if std::mem::take(&mut app.pending.save) {
         if !save_state_slot(app, 0) {
             // The write goes to a temp file first, so the slot is as it was.
             app.state_notice = QUICK_SAVE_FAILED.to_string();
@@ -961,8 +951,21 @@ pub fn process_pending_state(app: &mut App) {
         // An open Save States window is showing slot 1 stale now — refresh it
         mark_stale(&mut app.save_states);
     }
-    if app.pending_load {
-        app.pending_load = false;
+    for slot in std::mem::take(&mut app.pending.slots) {
+        let saved = save_state_slot(app, slot);
+        mark_stale(&mut app.save_states);
+        if !saved {
+            app.save_states.notice = SLOT_SAVE_FAILED.to_string();
+        }
+    }
+}
+
+pub fn process_pending_state(app: &mut App) {
+    // Runs only between frames (after run_until_frame, or while paused), so
+    // the core is at a frame boundary. Quick Save/Load act on slot 0.
+    process_pending_saves(app);
+    if app.pending.load {
+        app.pending.load = false;
         if !load_state_slot(app, 0) {
             app.state_notice = state_reject_sentence(app);
             app.state_notice_hint = last_state_error();

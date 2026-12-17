@@ -165,11 +165,11 @@ pub fn render_imgui(app: &mut App) {
                 igSeparator();
                 let game_loaded = app.emu_kind != ekNone;
                 if igMenuItem_Bool(&("Quick Save  ".to_string() + MOD_KEY_STR + "+S"), None, false, game_loaded) {
-                    app.pending_save = true;
+                    app.pending.save = true;
                 }
                 let load_ok = game_loaded && app.netlink.is_none() && !online_on(app);
                 if igMenuItem_Bool(&("Quick Load  ".to_string() + MOD_KEY_STR + "+L"), None, false, load_ok) {
-                    app.pending_load = true;
+                    app.pending.load = true;
                 }
                 if igMenuItem_Bool("Save States...", None, false, game_loaded) {
                     app.save_states.window = true;
@@ -202,7 +202,7 @@ pub fn render_imgui(app: &mut App) {
                     false,
                     app.paused && app.emu_kind != ekNone && unlinked,
                 ) {
-                    app.pending_step = true;
+                    app.pending.step = true;
                 }
                 if igMenuItem_BoolPtr("Rewind (hold `)", None, &mut app.cfg.rewind, true) {
                     if !app.cfg.rewind {

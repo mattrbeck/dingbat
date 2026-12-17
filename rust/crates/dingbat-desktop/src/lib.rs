@@ -16,6 +16,7 @@ pub mod held_input;
 pub mod link_cable;
 pub mod nds_game;
 pub mod online_link;
+pub mod pending;
 pub mod persist;
 pub mod png;
 pub mod present_shader;
@@ -33,6 +34,8 @@ pub mod file_explorer;
 pub mod gba_debug;
 #[cfg(feature = "imgui")]
 pub mod general_widget;
+#[cfg(feature = "imgui")]
+pub mod link_tabs;
 #[cfg(feature = "imgui")]
 pub mod notice;
 #[cfg(feature = "imgui")]

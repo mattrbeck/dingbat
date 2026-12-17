@@ -13,6 +13,7 @@
 #![forbid(unsafe_code)]
 #![allow(non_snake_case, non_upper_case_globals, unused)]
 
+use dingbat_desktop::link_tabs::*;
 use dingbat_desktop::notice::*;
 use dingbat_desktop::sys::imgui::*;
 use std::path::{Path, PathBuf};
@@ -327,6 +328,24 @@ fn frame(t: &mut T, n: isize) {
     }
 }
 
+/// One frame of the Link Cable window's tab bar; the tab whose contents drew.
+fn link_frame(tabs: &mut LinkTabs) -> Option<LinkTab> {
+    let mut drew = None;
+    igNewFrame();
+    if igBegin("Link Cable", None, 0) && igBeginTabBar("##link_tabs", 0) {
+        for &tab in LinkTab::ALL {
+            if tabs.begin(tab) {
+                drew = Some(tab);
+                igEndTabItem();
+            }
+        }
+        igEndTabBar();
+    }
+    igEnd();
+    igRender();
+    drew
+}
+
 fn key(t: &mut T, k: ImGuiKey, down: bool) {
     ImGuiIO_AddKeyEvent(t.io, k, down)
 }
@@ -428,6 +447,24 @@ fn main() {
         t.first = "Still here.".to_string();
         frame(t, 30);
         do_assert!(t.first.len() > 0);
+    }
+
+    // a_link_asked_for_on_the_command_line_shows_its_tab
+    for asked in [ltLocal, ltNetwork] {
+        let mut tabs = LinkTabs::new();
+        tabs.ask(asked);
+        let mut drawn = vec![];
+        for _ in 0..4 {
+            drawn.push(link_frame(&mut tabs));
+            do_assert!(tabs.tab == asked, format!("asked for {:?}, the window went to {:?}", asked, tabs.tab));
+        }
+        do_assert!(drawn.last() == Some(&Some(asked)), format!("{:?} drawn: {:?}", asked, drawn));
+        // Closed and opened again at another tab, then left alone
+        tabs.ask(ltOnline);
+        for _ in 0..4 {
+            link_frame(&mut tabs);
+        }
+        do_assert!(link_frame(&mut tabs) == Some(ltOnline) && tabs.tab == ltOnline);
     }
 
     // every_ui_string_has_a_glyph

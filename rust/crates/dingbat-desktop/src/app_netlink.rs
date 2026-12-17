@@ -51,8 +51,7 @@ pub fn establish_netlink(app: &mut App, listen_port: isize, connect_to: &str, de
     let ready = link_ready(app);
     if start_cli(&mut app.link, listen_port, connect_to, ready) {
         app.link_window = true;
-        app.link_tab = ltNetwork;
-        app.link_tab_pick = true;
+        app.link_tabs.ask(ltNetwork);
     }
 }
 
@@ -213,15 +212,7 @@ pub fn render_link_window(app: &mut App) {
         let online_busy = app.online.is_some() && active(app.online.as_ref().unwrap());
         if igBeginTabBar("##link_tabs", 0) {
             for &tab in LinkTab::ALL {
-                let label = match tab {
-                    ltOnline => "Online",
-                    ltLocal => "This computer",
-                    ltNetwork => "Over the network",
-                };
-                let flags =
-                    if app.link_tab_pick && tab == app.link_tab { ImGuiTabItemFlags_SetSelected as i32 } else { 0 };
-                if igBeginTabItem(label, None, flags) {
-                    app.link_tab = tab;
+                if app.link_tabs.begin(tab) {
                     match tab {
                         ltOnline => {
                             if app.netlink.is_some() {
@@ -245,10 +236,9 @@ pub fn render_link_window(app: &mut App) {
                     igEndTabItem();
                 }
             }
-            app.link_tab_pick = false;
             igEndTabBar();
         }
-        if app.link.status.len() > 0 && app.netlink.is_none() && app.link_tab != ltOnline {
+        if app.link.status.len() > 0 && app.netlink.is_none() && app.link_tabs.tab != ltOnline {
             igSeparator();
             igTextWrapped(&app.link.status);
         }
@@ -260,7 +250,7 @@ pub fn render_link_window(app: &mut App) {
 /// closing the window, ends the pairing it started; a link that is up
 /// stays.
 pub fn update_link_auto(app: &mut App) {
-    let tab = app.link_tab;
+    let tab = app.link_tabs.tab;
     let linked = app.netlink.is_some() || (app.online.is_some() && active(app.online.as_ref().unwrap()));
     if app.link_window && app.netlink.is_none() && tab != app.link_tab_shown {
         match app.link_tab_shown {

@@ -109,9 +109,7 @@ pub fn core_fault(app: &mut App, note: &str) {
     app.rewind.clear();
     app.rewinding = false;
     app.paused = false;
-    app.pending_save = false;
-    app.pending_load = false;
-    app.pending_step = false;
+    app.pending.clear();
     app.cur_path = String::new();
     abandon(&mut app.game_lock);
     input_log_close(app);

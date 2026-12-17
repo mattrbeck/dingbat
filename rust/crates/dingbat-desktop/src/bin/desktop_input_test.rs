@@ -13,6 +13,7 @@
 
 use dingbat_core::common::input::*;
 use dingbat_desktop::held_input::*;
+use dingbat_desktop::pending::*;
 use std::collections::HashMap;
 
 // A failed assertion prints and exits 1.
@@ -439,6 +440,32 @@ fn main() {
         for k_ in [KZ, KS, KRIGHT, KSHIFT, KEY_TAB] {
             do_assert!(bindable_key(k_));
         }
+    }
+
+    // -- Asked for, done later by the loop (pending.rs) -----------------------------
+
+    // frame_advance_as_a_link_pairs
+    {
+        let mut p = Pending { step: true, ..Pending::default() };
+        do_assert!(p.take_step(true, false), "Frame Advance ran no frame");
+        do_assert!(!p.take_step(true, false), "one press ran two frames");
+        p.step = true; // pressed, and the link came up before the frame ran
+        do_assert!(!p.take_step(true, true), "a paused frame ran through the link");
+        do_assert!(!p.take_step(true, false), "the press was kept for after the link");
+        p.step = true;
+        do_assert!(!p.take_step(false, false));
+    }
+
+    // window_save_while_the_linked_frame_is_parked
+    {
+        let mut p = Pending::default();
+        do_assert!(p.slot_save(3, false) && !p.states_due(false), "a Save between frames waited");
+        do_assert!(!p.slot_save(3, true), "a state was written from inside a frame");
+        do_assert!(!p.slot_save(5, true) && !p.slot_save(3, true));
+        do_assert!(!p.states_due(true), "still parked");
+        do_assert!(p.states_due(false) && p.slots == [3, 5], format!("{:?}", p.slots));
+        p.clear();
+        do_assert!(!p.states_due(false));
     }
 
     println!("ok");

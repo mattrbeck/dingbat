@@ -52,9 +52,11 @@ pub use dingbat_desktop::gui_driver::*;
 pub use dingbat_desktop::held_input::*;
 pub use dingbat_desktop::keybindings_widget::*;
 pub use dingbat_desktop::link_cable::*;
+pub use dingbat_desktop::link_tabs::*;
 pub use dingbat_desktop::nds_game::*;
 pub use dingbat_desktop::notice::*;
 pub use dingbat_desktop::online_link::*;
+pub use dingbat_desktop::pending::*;
 pub use dingbat_desktop::persist::*;
 pub use dingbat_desktop::present_shader::*;
 pub use dingbat_desktop::save_states_widget::*;
@@ -250,16 +252,6 @@ ord_enum! {
 }
 pub use EmuKind::*;
 
-ord_enum! {
-    /// The Link Cable window's tabs
-    pub enum LinkTab {
-        ltOnline,  // anyone, anywhere (online_link.rs)
-        ltLocal,   // another window on this computer (auto-pairs over localhost)
-        ltNetwork, // Host/Join by address (TCP)
-    }
-}
-pub use LinkTab::*;
-
 /// The app's state, then the rest of the app's globals. The cores have one
 /// owner each (see gba_emu!).
 pub struct App {
@@ -290,9 +282,7 @@ pub struct App {
     pub paused: bool,
     // Save states run only at frame boundaries: the main loop services these
     // right after run_until_frame.
-    pub pending_save: bool,
-    pub pending_load: bool,
-    pub pending_step: bool, // frame advance: run exactly one frame while paused
+    pub pending: Pending,
     // Set when a save state is refused; render_state_notice draws it.
     pub state_notice: String,
     pub state_notice_hint: String,
@@ -322,9 +312,8 @@ pub struct App {
     pub netlink: Option<NetLink>,
     // ImGui "Link Cable" window; pairing is non-blocking.
     pub link_window: bool,
-    pub link_tab: LinkTab,       // the tab showing (this run only)
+    pub link_tabs: LinkTabs,
     pub link_tab_shown: LinkTab, // last frame's, for the pairing that follows it
-    pub link_tab_pick: bool,     // select link_tab on the next draw (CLI)
     pub link: LinkCable,         // pairing state (link_cable.rs)
     // Online link play (online_link.rs): input rollback over WebRTC
     // with the web and iOS apps. While it runs, app.gba_emu/gb_emu is this
@@ -437,9 +426,7 @@ impl App {
             scale: 0,
             running: false,
             paused: false,
-            pending_save: false,
-            pending_load: false,
-            pending_step: false,
+            pending: Pending::default(),
             state_notice: String::new(),
             state_notice_hint: String::new(),
             load_notice: String::new(),
@@ -457,9 +444,8 @@ impl App {
             last_rewind_pop: 0,
             netlink: None,
             link_window: false,
-            link_tab: ltOnline,
+            link_tabs: LinkTabs::new(),
             link_tab_shown: ltOnline,
-            link_tab_pick: false,
             link: init_link_cable(),
             online: None,
             online_code: [0; CODE_MAX as usize + 1],
@@ -613,8 +599,8 @@ impl SaveStatesHost for App {
     fn w(&mut self) -> &mut SaveStatesWidget {
         &mut self.save_states
     }
-    // Save/Load run synchronously: render_imgui is always at a frame boundary
-    // (after process_pending_state).
+    // Load runs at once: it is off while linked, and render_imgui is else at a
+    // frame boundary. Save waits out a linked frame parked on the peer.
     fn has_on_open(&self) -> bool {
         true
     }
@@ -625,7 +611,8 @@ impl SaveStatesHost for App {
         true
     }
     fn on_save(&mut self, slot: isize) {
-        if !save_state_slot(self, slot) {
+        let mid_frame = link_mid_frame(self);
+        if self.pending.slot_save(slot, mid_frame) && !save_state_slot(self, slot) {
             self.save_states.notice = SLOT_SAVE_FAILED.to_string();
         }
     }
@@ -936,8 +923,7 @@ fn main() {
             // update_link_auto starts pairing while the tab shows.
             if link_ready(app) {
                 app.link_window = true;
-                app.link_tab = ltLocal;
-                app.link_tab_pick = true;
+                app.link_tabs.ask(ltLocal);
             } else {
                 println!("NETLINK: --link-auto needs a GBA ROM; ignoring");
             }
@@ -1215,8 +1201,8 @@ fn main() {
         }
         let mut emulated = false;
         // Frame advance bypasses audio pacing: exactly one frame
-        let stepping = app.paused && app.pending_step;
-        app.pending_step = false;
+        let linked = app.netlink.is_some() || online_on(app);
+        let stepping = app.pending.take_step(app.paused, linked);
         // The core's frame (or rewind step): a panic in it closes the game
         let ran = caught(|| {
             if app.rewinding && app.emu_kind != ekNone && app.netlink.is_none() && !online_on(app) {
@@ -1371,7 +1357,8 @@ fn main() {
         guard_core(app, service_online);
         // States run at a frame boundary (a core parked mid-frame on the peer
         // keeps them pending)
-        if (app.pending_save || app.pending_load) && app.emu_kind != ekNone && !link_mid_frame(app) {
+        let mid_frame = link_mid_frame(app);
+        if app.emu_kind != ekNone && app.pending.states_due(mid_frame) {
             guard_core(app, process_pending_state);
         }
         poll_battery_notice(app);
