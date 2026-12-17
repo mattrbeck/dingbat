@@ -272,12 +272,10 @@ class Driver:
     def anchor(self):
         """The step that stands in for "in play" when seeking a save: in
         play itself, else a while after the title (a card or golf game may
-        never read as play), else PLAY_AFTER (a game list with no title)."""
-        if self.in_play_at is not None:
-            return self.in_play_at
-        if self.title_at is not None:
-            return self.title_at + NO_PLAY_AFTER
-        return PLAY_AFTER
+        never read as play), else PLAY_AFTER (a game list with no title);
+        the earliest, so play read late does not restart the budget."""
+        stand_in = PLAY_AFTER if self.title_at is None else self.title_at + NO_PLAY_AFTER
+        return stand_in if self.in_play_at is None else min(self.in_play_at, stand_in)
 
     def step(self, checks):
         h, png, ident = self.screen()
