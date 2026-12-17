@@ -552,6 +552,22 @@
     "web/index.js#settleRomClashes": "88f9e6c7b30bf411",
     "web/index.js#on:visibilitychange": "feb34e732d8601af"
   },
+  "WebState/LinkConsent": {
+    "web/netplay.js#rbConnect": "8f951d99c821cd2f",
+    "web/netplay.js#rbSendOurState": "7c2cac144ee3bf13",
+    "web/netplay.js#rbAskMismatch": "dc644d055c518aad",
+    "web/netplay.js#rbMismatchAnswer": "10a8682f09db1757",
+    "web/netplay.js#rbSendOurRom": "9063c5b509d3f0a7",
+    "web/netplay.js#rbHoldRemoteRom": "3788baf0b31f33c0",
+    "web/netplay.js#rbTryInit": "2d1fb9ed9e4a05c7",
+    "web/netplay.js#rbMessage": "e7133d66b643b48b",
+    "rust/crates/dingbat-desktop/src/online_link.rs#send_our_state": "4ec3805e2864c788",
+    "rust/crates/dingbat-desktop/src/online_link.rs#answer_mismatch": "b38ac8651fbe152d",
+    "rust/crates/dingbat-desktop/src/online_link.rs#send_our_rom": "c051008a70a31917",
+    "rust/crates/dingbat-desktop/src/online_link.rs#answer_rom": "5861100a3e050221",
+    "rust/crates/dingbat-desktop/src/online_link.rs#try_init": "7c706bb63f500e01",
+    "rust/crates/dingbat-desktop/src/online_link.rs#rb_message": "1b775604ec592ace"
+  },
   "WebState/LinkPairing": {
     "web/netplay.js#armManualFallback": "e828b02230fae0b7",
     "web/netplay.js#makeSession": "19b65df3e15ac612",
@@ -745,7 +761,7 @@
     "web/netplay.js#netShutdown": "f363363fd8a49faf",
     "web/netplay.js#onSigMessage": "3e41feef8b7d195b",
     "web/netplay.js#openNetConnect": "643ff00f82af8933",
-    "web/netplay.js#rbConnect": "a4551609e782a8dc",
+    "web/netplay.js#rbConnect": "8f951d99c821cd2f",
     "web/netplay.js#rbStartIfReady": "7e274b6d91d15e3b",
     "web/netplay.js#rbTeardown": "931f678465c89d34",
     "web/netplay.js#rbTryInit": "2d1fb9ed9e4a05c7",
@@ -807,7 +823,7 @@
     "web/netplay.js#netFail": "3f640b7a103c25c3",
     "web/netplay.js#netShutdown": "f363363fd8a49faf",
     "web/netplay.js#openNetConnect": "643ff00f82af8933",
-    "web/netplay.js#rbConnect": "a4551609e782a8dc",
+    "web/netplay.js#rbConnect": "8f951d99c821cd2f",
     "web/netplay.js#rbStartIfReady": "7e274b6d91d15e3b",
     "web/netplay.js#rbTeardown": "931f678465c89d34",
     "web/netplay.js#releaseWakeLock": "a1646d82e4e71995"

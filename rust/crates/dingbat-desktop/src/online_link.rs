@@ -306,12 +306,19 @@ struct RB {
     remote_rom_id: RomIdentity,
     has_remote_rom_id: bool,
     local_state: Vec<u8>,
+    state_sent: bool, // ours goes once the friend's game is ours too, or after the yes
     state_buf: Vec<u8>,
     remote_state: Vec<u8>,
     has_remote_state: bool,
     state_len: isize,
     remote_hello: bool,
     need_rom: bool,
+    // The friend's game is not ours: asked once; until the player agrees
+    // nothing of theirs boots and nothing of ours (game or state) is sent.
+    // `rom_wanted`: the friend asked for ours meanwhile.
+    mismatch_asked: bool,
+    mismatch_ok: bool,
+    rom_wanted: bool,
     local_ready: bool,
     remote_ready: bool,
     inited: bool,
@@ -356,6 +363,7 @@ struct RB {
     own_bios: BiosIdentity,
     peer_bios: BiosIdentity,
     has_peer_bios: bool,
+    peer_title: String, // the friend's cartridge title, from its HELLO (clean_title)
     sync_mine: OrderedTable,
     sync_theirs: OrderedTable,
     sync_checks: isize,
@@ -439,6 +447,8 @@ pub struct OnlineLink {
     pub toasts: Vec<String>,
     pub peer_away_at: i64, // -1: here
     pub peer_away_shown: bool,
+    /// The different-game question on screen: the friend's cartridge title.
+    pub mismatch_question: Option<String>,
     pub reconnecting_since: i64, // -1: not reconnecting
     pub reconnect_away: bool,
     page_id: String,
@@ -528,6 +538,7 @@ pub fn new_online_link(cache_dir: &str, live_path: &str, signal_url: &str) -> On
         toasts: Vec::new(),
         peer_away_at: -1,
         peer_away_shown: false,
+        mismatch_question: None,
         reconnecting_since: -1,
         reconnect_away: false,
         page_id: random_hex(16),
@@ -1639,6 +1650,37 @@ fn rb_connect(h: &mut dyn OnlineHost, s: &SessionRef) {
     hello.push(own_bios.mode);
     hello.extend(be32(own_bios.hash));
     send(s, &msg(K_HELLO, &hello));
+}
+
+/// A cartridge title as the friend's HELLO gives it: printable ASCII but `"`,
+/// `_` as a space, spaces collapsed, at most 16 characters (web rbCleanTitle).
+fn clean_title(raw: &[u8]) -> String {
+    let mut t = String::new();
+    for &c in raw {
+        if c == 0 {
+            break;
+        }
+        if (0x20..=0x7e).contains(&c) && c != 0x22 {
+            let ch = if c == 0x5f { ' ' } else { c as char };
+            if !(ch == ' ' && t.ends_with(' ')) {
+                t.push(ch);
+            }
+        }
+    }
+    t.trim().chars().take(16).collect()
+}
+
+/// The player's own state (their save's names and progress) goes only to a
+/// friend on the same game, or after this player's yes to a different one.
+fn send_our_state(rb: &RbRef, s: &SessionRef) {
+    let state = {
+        let mut r = rb.borrow_mut();
+        if r.state_sent {
+            return;
+        }
+        r.state_sent = true;
+        r.local_state.clone()
+    };
     send(s, &msg(K_STATE_BEGIN, &be32(state.len() as u32)));
     let mut off = 0usize;
     while off < state.len() {
@@ -1646,6 +1688,44 @@ fn rb_connect(h: &mut dyn OnlineHost, s: &SessionRef) {
         send(s, &msg(K_STATE_CHUNK, &state[off..e]));
         off = e;
     }
+}
+
+/// The player's answer to the different-game question.
+pub fn answer_mismatch(h: &mut dyn OnlineHost, yes: bool) {
+    h.ol().mismatch_question = None;
+    let s = match h.ol().session.clone() {
+        Some(s) => s,
+        None => return,
+    };
+    let rb = match rb_of(&s) {
+        Some(r) => r,
+        None => return,
+    };
+    if !rb.borrow().mismatch_asked || rb.borrow().mismatch_ok {
+        return;
+    }
+    if !yes {
+        disconnect(h);
+        return;
+    }
+    rb.borrow_mut().mismatch_ok = true;
+    send_our_state(&rb, &s);
+    show_transfer(h.ol(), &rb);
+    // A friend that names its whole ROM is told whether we have it and asks
+    // for ours if it needs it; an older build is just sent ours.
+    let (has_id, want, wanted) = {
+        let r = rb.borrow();
+        (r.has_remote_rom_id, r.remote_rom_id, r.rom_wanted)
+    };
+    if has_id {
+        answer_rom(h, want, &rb, &s);
+    } else {
+        send_our_rom(h, &s);
+    }
+    if wanted {
+        send_our_rom(h, &s);
+    }
+    try_init(h, &s);
 }
 
 fn show_transfer(ol: &mut OnlineLink, rb: &RbRef) {
@@ -1940,7 +2020,7 @@ fn try_init(h: &mut dyn OnlineHost, s: &SessionRef) {
         if r.inited || !r.remote_hello || !r.has_remote_state {
             return;
         }
-        if r.need_rom && !r.has_remote_rom {
+        if r.need_rom && (!r.has_remote_rom || !r.mismatch_ok) {
             return;
         }
     }
@@ -2290,7 +2370,12 @@ fn rb_message(h: &mut dyn OnlineHost, data: &[u8], s: &SessionRef) {
             return;
         }
         K_NEED_ROM => {
-            send_our_rom(h, s);
+            // Only to a friend this player agreed to connect to with another game.
+            if rb.borrow().mismatch_ok {
+                send_our_rom(h, s);
+            } else {
+                rb.borrow_mut().rom_wanted = true;
+            }
             return;
         }
         K_AWAY => {
@@ -2300,8 +2385,8 @@ fn rb_message(h: &mut dyn OnlineHost, data: &[u8], s: &SessionRef) {
             return;
         }
         K_HELLO => {
-            if data.len() < 9 {
-                return;
+            if data.len() < 9 || rb.borrow().remote_hello {
+                return; // one per session: a repeat would rename the friend's game
             }
             let is_host = s.borrow().is_host;
             let answers = data.len() >= HELLO_LEN;
@@ -2328,17 +2413,24 @@ fn rb_message(h: &mut dyn OnlineHost, data: &[u8], s: &SessionRef) {
                     r.peer_bios = BiosIdentity { mode: data[34], hash: read32(data, 35) };
                     r.has_peer_bios = true;
                 }
+                if data.len() > HELLO_BIOS_LEN {
+                    let n = (data[HELLO_BIOS_LEN] as usize).min(data.len() - HELLO_BIOS_LEN - 1);
+                    r.peer_title = clean_title(&data[HELLO_BIOS_LEN + 1..HELLO_BIOS_LEN + 1 + n]);
+                }
                 if answers { r.remote_rom_id != r.rom_id } else { r.remote_rom_hash != r.rom_hash }
             };
             if differs {
-                rb.borrow_mut().need_rom = true;
-                show_transfer(h.ol(), &rb);
-                if answers {
-                    let want = rb.borrow().remote_rom_id;
-                    answer_rom(h, want, &rb, s);
-                } else {
-                    send_our_rom(h, s);
-                }
+                // Nothing crosses either way until the player says yes.
+                let title = {
+                    let mut r = rb.borrow_mut();
+                    r.need_rom = true;
+                    r.mismatch_asked = true;
+                    r.peer_title.clone()
+                };
+                h.ol().mismatch_question = Some(title);
+                set_status(h.ol(), "", false);
+            } else {
+                send_our_state(&rb, s);
             }
         }
         K_STATE_BEGIN => {
@@ -2371,6 +2463,13 @@ fn rb_message(h: &mut dyn OnlineHost, data: &[u8], s: &SessionRef) {
             if data.len() < 5 {
                 return;
             }
+            {
+                // Only a friend whose game differs sends one, and only once.
+                let r = rb.borrow();
+                if !r.need_rom || r.inited || r.remote_rom_len > 0 || r.has_remote_rom {
+                    return;
+                }
+            }
             let n = read32(data, 1) as isize;
             if n <= 0 || n > ROM_MAX {
                 fail(h, "Your friend's game looks invalid - try again");
@@ -2386,7 +2485,10 @@ fn rb_message(h: &mut dyn OnlineHost, data: &[u8], s: &SessionRef) {
         K_ROM_CHUNK => {
             {
                 let r = rb.borrow();
-                if r.remote_rom_len <= 0 || r.has_remote_rom {
+                if r.remote_rom_len <= 0
+                    || r.has_remote_rom
+                    || r.rom_buf.len() as isize + data.len() as isize - 1 > r.remote_rom_len
+                {
                     return;
                 }
             }
@@ -3517,6 +3619,7 @@ pub fn disconnect(h: &mut dyn OnlineHost) {
 /// core back to the app (`ended`). `why` is the goodbye note's reason:
 /// "left" unless the session failed ("gave-up").
 pub fn shutdown(h: &mut dyn OnlineHost, why: &str) {
+    h.ol().mismatch_question = None;
     let s = match h.ol().session.clone() {
         Some(s) => s,
         None => {

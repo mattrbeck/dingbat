@@ -1536,8 +1536,9 @@ const rbShowXferProgress = () => {
 };
 
 // The friend's game is not ours: nothing of theirs boots here and nothing
-// of ours goes to them until the player says so. The friend's side asks its
-// own player the same; its game and state may arrive meanwhile and wait.
+// of ours (game or state) goes to them until the player says so. The
+// friend's side asks its own player the same; its game and state may arrive
+// meanwhile and wait.
 const rbAskMismatch = (rb) => {
   rb.needRom = true;
   rb.mismatchAsked = true;
@@ -1558,6 +1559,7 @@ const rbMismatchAnswer = (yes) => {
     return;
   }
   rb.mismatchOk = true;
+  rbSendOurState(rb);
   rbHoldRemoteRom(rb); // one that came before this yes
   rbShowXferProgress();
   // A friend that names its whole ROM is told whether we have it, and asks
@@ -1602,6 +1604,7 @@ const rbConnect = async () => {
     romBytes,
     romLen: romBytes.length,
     localState,
+    stateSent: false,   // ours goes once the friend's game is ours too, or after the yes
     remoteState: null,
     stateBuf: null,
     stateGot: 0,
@@ -1686,7 +1689,14 @@ const rbConnect = async () => {
   hv.setUint8(RB_HELLO_BIOS_LEN, title.length);
   new Uint8Array(h).set(title, RB_HELLO_BIOS_LEN + 1);
   rbSend(h);
-  rbSendState(localState);
+};
+
+// The player's own state (their save's names and progress) goes only to a
+// friend on the same game, or after this player's yes to a different one.
+const rbSendOurState = (rb) => {
+  if (rb.stateSent || !rb.localState) return;
+  rb.stateSent = true;
+  rbSendState(rb.localState);
 };
 
 // The fewest bytes each kind is read at: a shorter one is dropped whole
@@ -1793,6 +1803,8 @@ const rbMessage = (data) => {
     }
     if (answers ? !rbSameRom(rb.remoteRomId, rb.romId) : rb.remoteRomHash !== rb.romHash) {
       if (!rb.mismatchAsked) rbAskMismatch(rb);
+    } else {
+      rbSendOurState(rb);
     }
   } else if (kind === RB_STATE_BEGIN) {
     const len = v.getUint32(1);
@@ -1810,8 +1822,9 @@ const rbMessage = (data) => {
     rb.stateGot += part.length;
     if (rb.stateGot >= rb.stateBuf.length) rb.remoteState = rb.stateBuf;
   } else if (kind === RB_ROM_BEGIN) {
-    // Only a friend whose game differs sends one, and only once.
-    if (!rb.needRom || rb.romBuf || rb.remoteRom) return;
+    // Only a friend whose game differs sends one, only once, and only
+    // before the session starts (which lets go of both buffers).
+    if (!rb.needRom || rb.inited || rb.remoteRomLen || rb.romBuf || rb.remoteRom) return;
     const len = v.getUint32(1);
     if (len <= 0 || len > RB_ROM_MAX) {
       netFail("Your friend's game looks invalid — try again");

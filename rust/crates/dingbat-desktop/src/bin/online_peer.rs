@@ -201,6 +201,10 @@ fn main() {
     let mut last_sync = String::new();
     while now_ms() - t0 < timeout as i64 * 1000 {
         service(&mut p);
+        if p.ol.mismatch_question.is_some() {
+            println!("peer: a different game: yes");
+            answer_mismatch(&mut p, true);
+        }
         if !active(&p.ol) && !started(&p.ol) && p.ol.status_error {
             println!("peer: FAILED: {}", p.ol.status);
             std::process::exit(1);

@@ -80,6 +80,14 @@ and the link transfer, 2026-12-16; not by fuzzing ROMs).
   whose ROM differs is asked about first ("Your friend is playing “TITLE”, a different
   game than you…"); until both say yes no ROM is sent or started on either side. The
   title is the cartridge header's, cleaned to printable ASCII, at most 16 characters.
+  Web, iOS and desktop all ask.
+- **A player's own state goes only to a friend on the same game, or after the yes.**
+  The HELLO goes alone; the state (their save's names and progress) follows the
+  friend's HELLO when it names this game, or the player's yes when it does not. A
+  stranger on the code who is declined, or never answered, gets none of it. Proved
+  under any messages the friend sends, in any order, in
+  `tools/formal/WebState/LinkConsent.lean`; older builds, which send theirs with the
+  HELLO, still link (`web/e2e/link-native.e2e.mjs` both ways).
 - **A friend's game that came over is held for two hours after the last link that
   used it**, and only once this player has said yes to it (one that arrives first
   waits in memory), so linking again soon answers "have it" instead of taking it again (web
@@ -92,8 +100,8 @@ and the link transfer, 2026-12-16; not by fuzzing ROMs).
 - **Sizes are capped before anything is allocated**: a ROM at `RB_ROM_MAX` (48 MiB), a
   state or re-sync state at `RB_STATE_MAX` (8 MiB), the same on iOS (`romMax`,
   `stateMax`). Chunks past an announced size are dropped. A session takes one HELLO
-  and at most one ROM, and that only when the games differ, so a friend cannot pile
-  up held ROMs.
+  and at most one ROM, and that only when the games differ and before the session
+  starts, so a friend cannot pile up held ROMs or memory.
 - **Messages too short for their kind are dropped whole** (`RB_MIN_LEN` on the web; iOS
   guards each read). Input frames far ahead of the session are ignored
   (`FEED_AHEAD_SLACK` in the rollback cores), so a friend cannot make one allocate.
@@ -164,14 +172,11 @@ and the link transfer, 2026-12-16; not by fuzzing ROMs).
 - **`connect-src` allows any `https:` address**, because the save webhook posts to any
   address the player (or Drive) sets. Removing the webhook lets that shrink to Google's
   hosts and the signaling server.
-- **A player's own state goes to whoever joins the code** before the different-game
-  question (their save's names and progress, not their ROM). Holding it back until the
-  yes when the games differ would close that.
 - **Build inputs fetched by tag, not checked**: emsdk's own repo (its latest branch),
   libdatachannel and mbedTLS for iOS (`ios/build-webrtc.sh`), the SDL tarball, the
   Windows Docker image. Pinning each to a commit or digest would close it.
-- **The desktop's online link** has no different-game question and does not bind to
-  loopback only. Desktop builds are not published now.
+- **The desktop's online link** does not bind to loopback only. Desktop builds are not
+  published now.
 - **The desktop link's message parser** (`online_link.rs`) is not fuzzed.
 - **ROMs and battery saves are fuzzed on the Rust core only**
   (`rust/tools/fuzz.sh gbrom|gbarom|ndsrom|gbsave|gbasave`: each ROM or save

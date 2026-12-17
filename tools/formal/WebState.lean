@@ -2,6 +2,7 @@ import WebState.DriveLibrary
 import WebState.DriveSession
 import WebState.GameLifecycle
 import WebState.Handoff
+import WebState.LinkConsent
 import WebState.LinkPairing
 import WebState.LinkRedial
 import WebState.LinkResume

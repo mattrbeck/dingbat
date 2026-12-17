@@ -120,6 +120,8 @@ struct Side {
     bits: u16,
     // What `bios` returns (None: no BIOS hook), set by the sync block
     bios: Option<BiosIdentity>,
+    // The answer this player gives the different-game question
+    agree: bool,
 }
 
 impl OnlineHost for Side {
@@ -232,12 +234,17 @@ fn make_side(name: &str, rom: &str, tmp: &str, port: isize) -> Result<Side, Stri
         rng: Rand::new(name.as_bytes()[0] as u64 * 7919),
         bits: 0,
         bios: None,
+        agree: true,
     })
 }
 
 fn service_all(sides: &mut [&mut Side]) {
     for s in sides.iter_mut() {
         service(&mut **s);
+        if s.ol.mismatch_question.is_some() {
+            let yes = s.agree;
+            answer_mismatch(&mut **s, yes);
+        }
     }
 }
 
@@ -407,6 +414,23 @@ fn main_() -> Result<(), String> {
         let _ = wait_until(&mut [&mut a, &mut b], 10000, &mut |s| !active(&s[0].ol));
     }
 
+    println!("== cross-game, declined: nothing crosses ==");
+    {
+        let other = j(&j(&tmp, "other"), "attachtest-b.gba");
+        let mut a = make_side("e", ATTACH_ROM, &tmp, port)?;
+        let mut b = make_side("f", &other, &tmp, port)?;
+        b.agree = false;
+        connect(&mut a, &format!("NOPE{}", port));
+        connect(&mut b, &format!("NOPE{}", port));
+        let _ = wait_until(&mut [&mut a, &mut b], 20000, &mut |s| !active(&s[1].ol));
+        check(!active(&b.ol) && !started(&a.ol), "the player who said no left; nothing started");
+        let _ = wait_until(&mut [&mut a, &mut b], 15000, &mut |s| !active(&s[0].ol));
+        for (side, dir) in [(&a, "e"), (&b, "f")] {
+            let cached = j(&j(&j(&tmp, dir), "cache"), &format!("rbrom{}.gba", 1 - side.ol.rb_local));
+            check(!std::path::Path::new(&cached).exists(), &format!("{}: no friend's ROM in the cache", dir));
+        }
+    }
+
     println!("== Game Boy ==");
     {
         let mut a = make_side("e", GB_ROM, &tmp, port)?;
@@ -491,6 +515,7 @@ fn main_() -> Result<(), String> {
             rng: a.rng,
             bits: 0,
             bios: None,
+            agree: true,
         };
         connect(&mut dead, "NOSERVER");
         check(

@@ -195,4 +195,11 @@ test("a friend cannot send a game when the games match, or a second one", async 
   for (let i = 0; i < 6; i++) await settle();
   assert.equal(app.runIn(`net.rb.remoteRom`), before);
   eq(app.runIn(`net.rb.romBuf ?? null`), null);
+
+  // Once the session starts it lets go of both buffers: still no more.
+  app.runIn(`Object.assign(net.rb, { inited: true, remoteRom: null, romBuf: null })`);
+  sendRom(app);
+  for (let i = 0; i < 6; i++) await settle();
+  eq(app.runIn(`net.rb.romBuf ?? null`), null);
+  eq(app.runIn(`net.rb.remoteRom ?? null`), null);
 });

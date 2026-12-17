@@ -25,6 +25,7 @@ then `lake env lean AxiomAudit.lean`, which fails if any theorem rests on
 | `Thumbnails` | storeLastFrame, grid picture fetches, object URLs, the picture batch |
 | `Modals` | the focus trap, promise-returning prompts, the clip export's progress panel |
 | `Netplay` | web/netplay.js signaling, redial ladder, channel race, rollback entry/exit |
+| `LinkConsent` | what crosses before the different-game yes, with the friend sending anything at all: the player's state only to a friend on the same game or after the yes, their game only after the yes, the friend's game kept or booted only after it, one HELLO's verdict (proved); the state sent with the HELLO before, and a second HELLO releasing it without the gate (traces). Web, iOS and desktop run the same protocol |
 | `LinkPairing` | two players on one code: both clients, the signaling server (dingbat-signaling / server.js) and the network between them; suspension, unseen socket deaths, the pairing deadline |
 | `LinkResume` | a dropped link resuming: inputs, the input log and RESUME, pause and 2x across a resume, numbered pause presses agreeing, BYE and the goodbye note, the give-up clock, what each player sees |
 | `LinkRedial` | the redial on the retry code: both clients, the server (and its goodbye notes), sockets, the pairing/answer/re-rendezvous timers, suspension |

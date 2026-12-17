@@ -136,6 +136,8 @@ final class NetLink: ObservableObject {
         var held: RomIdentity?
         var friendHasRom = false
         var localState = Data()
+        /// Ours goes once the friend's game is ours too, or after the yes.
+        var stateSent = false
         var remoteState: Data?
         var stateBuf = Data()
         var stateLen = 0
@@ -902,6 +904,14 @@ final class NetLink: ObservableObject {
         hello.append(UInt8(title.count))
         hello += title
         send(hello, s)
+    }
+
+    /// The player's own state (their save's names and progress) goes only to
+    /// a friend on the same game, or after this player's yes to a different one.
+    private func sendOurState(_ rb: RB, _ s: Session) {
+        guard !rb.stateSent, !rb.localState.isEmpty else { return }
+        rb.stateSent = true
+        let state = rb.localState
         send([Self.stateBegin] + Self.be32(UInt32(state.count)), s)
         var off = 0
         while off < state.count {
@@ -944,6 +954,7 @@ final class NetLink: ObservableObject {
             return
         }
         rb.mismatchOk = true
+        sendOurState(rb, s)
         holdRemoteRom(rb)  // one that came before this yes
         showTransfer(rb)
         // A friend that names its whole ROM is told whether we have it and
@@ -1062,11 +1073,15 @@ final class NetLink: ObservableObject {
                 let n = min(Int(data[at]), data.count - Self.helloBiosLen - 1)
                 rb.peerTitle = Self.cleanTitle(data[(at + 1) ..< (at + 1 + n)])
             }
-            if (answers ? rb.remoteRomId != rb.romId : rb.remoteRomHash != rb.romHash), !rb.mismatchAsked {
-                rb.needRom = true
-                rb.mismatchAsked = true
-                mismatchTitle = rb.peerTitle
-                if Self.acceptMismatch { answerMismatch(true) } else { askingMismatch = true }
+            if answers ? rb.remoteRomId != rb.romId : rb.remoteRomHash != rb.romHash {
+                if !rb.mismatchAsked {
+                    rb.needRom = true
+                    rb.mismatchAsked = true
+                    mismatchTitle = rb.peerTitle
+                    if Self.acceptMismatch { answerMismatch(true) } else { askingMismatch = true }
+                }
+            } else {
+                sendOurState(rb, s)
             }
         case Self.stateBegin:
             guard data.count >= 5 else { return }
@@ -1083,8 +1098,8 @@ final class NetLink: ObservableObject {
             rb.stateBuf.append(data.dropFirst())
             if rb.stateBuf.count >= rb.stateLen { rb.remoteState = rb.stateBuf }
         case Self.romBegin:
-            // Only a friend whose game differs sends one, and only once.
-            guard data.count >= 5, rb.needRom, rb.remoteRom == nil, rb.remoteRomLen == 0 else { return }
+            // Only a friend whose game differs sends one, only once, and only before the start.
+            guard data.count >= 5, rb.needRom, !rb.inited, rb.remoteRom == nil, rb.remoteRomLen == 0 else { return }
             let len = Int(Self.read32(data, 1))
             guard len > 0 && len <= Self.romMax else {
                 fail("Your friend's game looks invalid — try again")

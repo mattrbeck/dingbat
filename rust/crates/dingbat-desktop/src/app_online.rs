@@ -190,6 +190,22 @@ pub fn render_online_section(app: &mut App) {
         }
         return;
     }
+    if let Some(title) = app.online.as_ref().unwrap().mismatch_question.clone() {
+        igTextWrapped(&if title.is_empty() {
+            "Your friend is playing a different game.".to_string()
+        } else {
+            format!("Your friend is playing \u{201c}{}\u{201d}.", title)
+        });
+        igTextWrapped("To link different games, you'll each send the other a temporary copy of your game.");
+        if igButton("Cancel##online_mismatch", ImVec2 { x: 0.0, y: 0.0 }) {
+            online_link::answer_mismatch(app, false);
+        }
+        igSameLine(0.0, -1.0);
+        if igButton("Connect##online_mismatch", ImVec2 { x: 0.0, y: 0.0 }) {
+            online_link::answer_mismatch(app, true);
+        }
+        return;
+    }
     if !online_ready(app) {
         igTextWrapped("Load a Game Boy or GBA game to link online.");
         return;
