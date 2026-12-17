@@ -1502,7 +1502,7 @@ final class DriveSync: ObservableObject {
             if let o = (try? JSONSerialization.jsonObject(with: bytes)) as? [String: Any] {
                 let ts = (o["ts"] as? NSNumber)?.doubleValue ?? 0
                 let url = (o["url"] as? String) ?? ""
-                if ts > state.saveHook.ts, url.isEmpty || url.hasPrefix("http://") || url.hasPrefix("https://") {
+                if ts > state.saveHook.ts, url.isEmpty || SaveWebhook.allowed(url) {
                     state.saveHook = SaveHookRec(url: url, ts: ts, dirty: false)
                     Settings.shared.adoptSyncedWebhook(url)
                 }

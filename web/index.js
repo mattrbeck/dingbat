@@ -7529,13 +7529,26 @@ const setSaveHookStatus = (text, error = false) => {
   saveHookStatus.classList.toggle("s-error", error);
 };
 
-// "" or an absolute http(s) URL; null for anything else.
+// Loopback, .local, RFC 1918, and IPv6 unique-local and link-local: where
+// an http: save stays off the internet. `h` is a URL's hostname.
+const isLanHost = (h) => {
+  h = h.toLowerCase();
+  if (h === "localhost" || h.endsWith(".local") || h === "[::1]") return true;
+  let v4 = /^(\d+)\.(\d+)\.\d+\.\d+$/.exec(h);
+  if (v4) {
+    let [a, b] = [+v4[1], +v4[2]];
+    return a === 127 || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+  }
+  return /^\[f[cd][0-9a-f]{2}:/.test(h) || /^\[fe[89ab][0-9a-f]:/.test(h);
+};
+
+// "" or an absolute https URL (http only to a LAN host); null for anything else.
 const normalizeSaveHookUrl = (s) => {
   s = String(s || "").trim();
   if (!s) return "";
   try {
     let u = new URL(s);
-    return u.protocol === "http:" || u.protocol === "https:" ? u.href : null;
+    return u.protocol === "https:" || (u.protocol === "http:" && isLanHost(u.hostname)) ? u.href : null;
   } catch { return null; }
 };
 
@@ -7569,7 +7582,9 @@ const setSaveHookUrl = async (url) => {
 if (saveHookInput) saveHookInput.addEventListener("change", async () => {
   let url = normalizeSaveHookUrl(saveHookInput.value);
   if (url === null) {
-    setSaveHookStatus("Not a web address — it must start with http:// or https://", true);
+    setSaveHookStatus(/^\s*http:/i.test(saveHookInput.value)
+      ? "http:// works only on your own network — use https://"
+      : "Not a web address — it must start with http:// or https://", true);
     return;
   }
   saveHookInput.value = url;

@@ -1826,9 +1826,33 @@ enum SaveWebhook {
         @Published var text = ""
     }
 
+    /// https anywhere; http only to this device or the local network, where
+    /// an unencrypted save stays off the internet.
+    static func allowed(_ s: String) -> Bool {
+        guard let u = URL(string: s), let scheme = u.scheme?.lowercased(),
+              let host = u.host?.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]")),
+              !host.isEmpty else { return false }
+        if scheme == "https" { return true }
+        return scheme == "http" && isLocal(host)
+    }
+
+    /// Loopback, .local, RFC 1918, and IPv6 unique-local and link-local.
+    static func isLocal(_ host: String) -> Bool {
+        if host == "localhost" || host.hasSuffix(".local") || host == "::1" { return true }
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false)
+        let v4 = parts.compactMap { UInt8($0) }
+        if parts.count == 4 && v4.count == 4 {
+            return v4[0] == 127 || v4[0] == 10 || (v4[0] == 172 && (16...31).contains(v4[1]))
+                || (v4[0] == 192 && v4[1] == 168)
+        }
+        guard host.contains(":"), let first = UInt16(host.split(separator: ":").first ?? "", radix: 16),
+              !host.hasPrefix(":") else { return false }
+        return first & 0xfe00 == 0xfc00 || first & 0xffc0 == 0xfe80
+    }
+
     static func post(game: RomEntry) {
         let urlString = Settings.shared.saveWebhook.trimmingCharacters(in: .whitespaces)
-        guard Supporter.storedUnlocked, !urlString.isEmpty, let url = URL(string: urlString),
+        guard Supporter.storedUnlocked, !urlString.isEmpty, allowed(urlString), let url = URL(string: urlString),
               let save = try? Data(contentsOf: game.saveURL), !save.isEmpty else { return }
         let boundary = "dingbat-\(UUID().uuidString)"
         var body = Data()

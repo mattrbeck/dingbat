@@ -857,7 +857,7 @@ private struct WebhookPane: View {
         .onDisappear(perform: commit)
     }
 
-    /// "" or an absolute http(s) address.
+    /// "" or an absolute https address (http on the local network).
     private func commit() {
         let t = hook.trimmingCharacters(in: .whitespaces)
         if t.isEmpty {
@@ -868,6 +868,10 @@ private struct WebhookPane: View {
         guard let u = URL(string: t), let scheme = u.scheme?.lowercased(),
               scheme == "http" || scheme == "https", u.host != nil else {
             problem = "Not a web address: it must start with http:// or https://"
+            return
+        }
+        guard SaveWebhook.allowed(t) else {
+            problem = "http:// works only on your own network: use https://"
             return
         }
         problem = ""
