@@ -3,6 +3,7 @@ emulator, no network).
 
   python3 -m unittest discover tools/playtest/tests
 """
+import json
 import os
 import sys
 import tempfile
@@ -12,6 +13,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 import decide  # noqa: E402
 import script  # noqa: E402
 import shorten  # noqa: E402
@@ -151,6 +153,28 @@ class Decide(unittest.TestCase):
         self.assertEqual(s['top2'], (1.0, 3))
         self.assertEqual(s['wait'], (1.0, 1))
         self.assertAlmostEqual(s['cost_per_1k'], 0.1)
+
+    def test_controls_go_in_the_prompt(self):
+        s = dict(self.S, game='Metroid Fusion (USA)')
+        q = decide.question(s)
+        self.assertIn('B = shoot', q['instructions'])
+        self.assertIn('shoot', q['criteria']['B'])
+        self.assertNotIn('cancel', q['criteria']['B'].split('In play:')[1])
+        self.assertNotIn('shoot', decide.question(s, controls=False)['criteria']['B'])
+        self.assertNotIn('In play:', decide.question(self.S)['instructions'])
+
+    def test_controls_name_scripted_games(self):
+        titles = set()
+        for f in [f for f in os.listdir(os.path.join(HERE, 'scripts')) if f.endswith('.play')]:
+            for line in open(os.path.join(HERE, 'scripts', f)):
+                if line.startswith('@title '):
+                    titles.add(line[7:].strip())
+        names = set(json.load(open(os.path.join(HERE, 'controls.json')))) - {'_about'}
+        self.assertEqual(names - titles, set())
+
+    def test_extra_questions_share_the_pictures(self):
+        b = decide.body('openrouter', 'm', self.S, {'title': {'type': 'choice', 'criteria': {}}})
+        self.assertEqual(sorted(b['questions']), ['button', 'title'])
 
     def test_goal_is_the_header_comment(self):
         self.assertEqual(decide.goal_of(TEXT), 'New game, save at once.')

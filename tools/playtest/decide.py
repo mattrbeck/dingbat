@@ -52,8 +52,8 @@ CACHE = os.path.join(OUT, 'decide', 'cache')
 DEFAULT_RTC = 1136073600
 
 ACTIONS = {
-    'A': 'Confirm, advance or speed up text, choose the highlighted item.',
-    'B': 'Cancel or go back.',
+    'A': 'In menus and text: confirm, advance, choose the highlighted item. In play: the game\'s A action.',
+    'B': 'In menus: cancel or go back. In play: the game\'s B action.',
     'START': 'Start the game, skip an intro, or open the pause menu.',
     'SELECT': 'The Select button (rarely needed).',
     'UP': 'Move up (cursor or character).',
@@ -166,24 +166,46 @@ def load_samples(only=()):
 
 
 # ---------------------------------------------------------------- requests
-def question(s):
+def controls_of(game):
+    """The game's buttons in play (controls.json), or {}."""
+    global _CONTROLS
+    if _CONTROLS is None:
+        p = os.path.join(HERE, 'controls.json')
+        _CONTROLS = json.load(open(p)) if os.path.exists(p) else {}
+    return _CONTROLS.get(game, {})
+
+
+_CONTROLS = None
+
+
+def question(s, controls=True):
     hist = '; '.join(s['history']) or 'nothing yet'
+    ctl = controls_of(s['game']) if controls else {}
     instructions = (
         f'You are playing {s["game"]} on a Game Boy Advance. Route: {s["goal"] or "start a new game and save"}. '
         'Get there in as few frames as possible: skip intros and cutscenes, advance text, and take the '
-        f'quickest menu path. Recent actions: {hist}. '
+        'quickest menu path. '
+        + (f'In play: {"; ".join(f"{k} = {v}" for k, v in ctl.items())}. ' if ctl else '')
+        + f'Recent actions: {hist}. '
         + ('The first picture is the screen at the previous decision, the second is the screen now. '
            if s.get('prev_image') else 'The picture is the screen now. ')
         + 'Which button should be pressed now?')
-    return {'type': 'choice', 'instructions': instructions, 'criteria': dict(ACTIONS)}
+    criteria = dict(ACTIONS)
+    for k, v in ctl.items():
+        if k in criteria:
+            criteria[k] = (criteria[k].split(' In play:')[0] + f' In play: {v}.') if k in ('A', 'B') else \
+                f'{criteria[k].rstrip(".")}. In this game: {v}.'
+    return {'type': 'choice', 'instructions': instructions, 'criteria': criteria}
 
 
 def b64(rel):
     return base64.b64encode(open(os.path.join(DATA, rel), 'rb').read()).decode()
 
 
-def body(backend, model, s):
-    q = {'button': question(s)}
+def body(backend, model, s, extra=None, controls=True):
+    """The request for sample `s`: the button question, plus `extra`
+    questions ({name: question}) on the same pictures."""
+    q = {'button': question(s, controls), **(extra or {})}
     pics = [p for p in (s.get('prev_image'), s['image']) if p]
     if backend == 'gemini':
         inp = []
@@ -245,8 +267,8 @@ def send(backend, payload, tries=5):
             return {'_error': str(e)}
 
 
-def ask(backend, model, s):
-    payload = body(backend, model, s)
+def ask(backend, model, s, extra=None, controls=True):
+    payload = body(backend, model, s, extra, controls)
     h = hashlib.sha1(json.dumps([backend, payload], sort_keys=True).encode()).hexdigest()
     p = os.path.join(CACHE, h[:2], h + '.json')
     if os.path.exists(p):
@@ -366,14 +388,14 @@ def cmd_eval(args):
         if args.dry_run:
             d = os.path.join(OUT, 'decide', 'dry')
             os.makedirs(d, exist_ok=True)
-            b = body(backend, model, samples[0])
+            b = body(backend, model, samples[0], controls=not args.no_controls)
             size = len(json.dumps(b))
             p = os.path.join(d, spec.replace('/', '_').replace(':', '_') + '.json')
             json.dump(b, open(p, 'w'), indent=1)
             print(f'{spec}: {len(samples)} requests, ~{size // 1024} KB each; first: {p}')
             continue
         with cf.ThreadPoolExecutor(args.jobs) as pool:
-            answers = list(pool.map(lambda s: ask(backend, model, s), samples))
+            answers = list(pool.map(lambda s: ask(backend, model, s, controls=not args.no_controls), samples))
         rows = score(samples, answers, model)
         results[spec] = (rows, summary(rows))
         s = results[spec][1]
@@ -403,6 +425,7 @@ def main():
     p.add_argument('--limit', type=int, help='a random subset of this many samples')
     p.add_argument('--jobs', type=int, default=8)
     p.add_argument('--dry-run', action='store_true')
+    p.add_argument('--no-controls', action='store_true', help='leave controls.json out of the prompt')
     args = ap.parse_args()
     {'data': cmd_data, 'eval': cmd_eval}[args.cmd](args)
 

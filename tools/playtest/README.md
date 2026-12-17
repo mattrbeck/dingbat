@@ -309,7 +309,17 @@ script pressed; `decide.py eval --model BACKEND:MODEL` asks each model which
 button to press and writes `out/decide/report.md` (agreement, latency, cost).
 Keys come from `OPENROUTER_API_KEY`, `GEMINI_API_KEY`, `TYPESAFE_API_KEY`;
 `--dry-run` builds the requests and sends nothing. Answers are cached by
-request.
+request. `controls.json` names what each button does in play, by `@title`,
+and goes in the prompt (`--no-controls` leaves it out).
+
+`drive.py ROM --name NAME` lets a model play a game with no script to its
+first save, in a lockstep session on the authoring emulators, so its steps
+come out as a frozen script (`out/drive/<sha1>.play`). Code does what the
+models cannot: a press or wait that changes nothing, or a press that loops
+back to a screen seen three times, is rewound and the next likeliest button
+tried; an unsure answer (`--escalate`) goes to a second model. Checkpoints
+are placed where the model says the screen is the title, the game in play,
+and the save done. Run `playtest.py shorten` and `run` on what it writes.
 
 ## Game list
 
@@ -334,6 +344,7 @@ found in the ROM.
 | `freeze.py` / `freeze_all.py` | condition script -> frozen input timeline |
 | `shorten.py` | `shorten`: the same route in fewer frames (`tests/test_shorten.py`) |
 | `decide.py` | decision models scored against the corpus's own inputs (`tests/test_shorten.py`) |
+| `drive.py` / `controls.json` | a decision model plays an unscripted game to a save, recorded as a script; each game's buttons in play |
 | `audio.py` | audio features, comparison, WAV clips |
 | `report.py` | suite -> findings (who stands alone at each difference) |
 | `divergences.py` | suite -> every frame, load, save and harness difference with a triage tier (S1 act ... S4 noted, R reference-side) from who stands alone, how big, and whether it lasts; `--prev` marks what is new (`tests/test_divergences.py`) |
