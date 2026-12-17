@@ -15,7 +15,11 @@ job of the Rust workflow: unit tests, the static build (musl, profile
 `dingbat-signaling-x86_64-linux-musl-<commit>` holding `dingbat-signaling` and
 `dingbat-signaling.sha256`.
 
+Take the run from a push to main, not a pull request's (their artifacts are
+named the same way):
+
 ```sh
+gh run list -w Rust -b main -e push -L 5   # <run-id> and its <commit>
 gh run download <run-id> -n dingbat-signaling-x86_64-linux-musl-<commit> -D sig
 cd sig && shasum -a 256 -c dingbat-signaling.sha256
 scp dingbat-signaling <user>@<host>:/tmp/dingbat-signaling.new
@@ -36,7 +40,18 @@ sudo systemctl restart <service>
 ```
 
 The environment: `SIGNAL_BIND`, `SIGNAL_ALLOWED_ORIGINS`, `SIGNAL_MIN_CLIENT`,
-`GOOGLE_OAUTH_*` (`src/config.rs`, `src/main.rs`). It raises its own descriptor limit as far as the hard limit
+`GOOGLE_OAUTH_*` (`src/config.rs`, `src/main.rs`).
+
+- `SIGNAL_BIND` unset listens on 127.0.0.1 only (since 2026-12-16; before, every
+  interface). The proxy must reach it there; set it only to listen elsewhere.
+- With `GOOGLE_OAUTH_*` set, `SIGNAL_ALLOWED_ORIGINS` must name the site
+  (`https://dingbat.gg`, comma-separated if more): since 2026-12-16 the server
+  will not start without it. Check before restarting, as the smoke run above
+  does not have the unit's environment:
+
+  ```sh
+  systemctl show <service> -p Environment -p EnvironmentFiles
+  ``` It raises its own descriptor limit as far as the hard limit
 allows (it wants about 4,000), so a `LimitNOFILE=` is only needed if the hard
 limit is lower.
 

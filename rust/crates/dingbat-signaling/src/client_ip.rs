@@ -4,12 +4,24 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 /// An IPv4 address, an IPv6 /64 (one subscriber's usual allocation, so
 /// hopping addresses inside it buys nothing), or whatever text the proxy
-/// sent that is not an address.
+/// sent that is not an address. `V6Wide` is a /48, the most a tunnel broker
+/// hands one person for free: counted beside the /64 (`wide`).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum ClientKey {
     V4(Ipv4Addr),
     V6Net([u8; 8]),
+    V6Wide([u8; 6]),
     Other(Box<[u8]>),
+}
+
+impl ClientKey {
+    /// The /48 an IPv6 /64 sits in; none for anything else.
+    pub fn wide(&self) -> Option<ClientKey> {
+        match self {
+            ClientKey::V6Net(n) => Some(ClientKey::V6Wide(n[..6].try_into().expect("6 bytes"))),
+            _ => None,
+        }
+    }
 }
 
 impl From<IpAddr> for ClientKey {
@@ -80,6 +92,11 @@ mod tests {
         let c = client_key(ip("127.0.0.1"), b"2001:db8:1:3::1");
         assert_eq!(a, b);
         assert_ne!(a, c);
+        // Both /64s are in one /48; an IPv4 address has none.
+        assert_eq!(a.wide(), c.wide());
+        assert!(a.wide().is_some());
+        assert_ne!(a.wide(), client_key(ip("127.0.0.1"), b"2001:db9:1:2::1").wide());
+        assert_eq!(client_key(ip("127.0.0.1"), b"1.2.3.4").wide(), None);
         // A mapped IPv4 address is that address.
         assert_eq!(client_key(ip("127.0.0.1"), b"::ffff:1.2.3.4"), client_key(ip("127.0.0.1"), b"1.2.3.4"));
     }

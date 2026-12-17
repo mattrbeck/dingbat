@@ -279,7 +279,7 @@ impl Conn {
         if !ws.seated {
             at = at.min(self.created + HANDSHAKE_TIMEOUT);
         }
-        if let Some(t) = self.server.hub.borrow().waiting_until(self.id) {
+        if let Some(t) = self.server.hub.borrow().room_until(self.id) {
             at = at.min(t);
         }
         at
@@ -294,7 +294,7 @@ impl Conn {
                 return false;
             }
         }
-        hub.expire_waiting(self.id, now);
+        hub.expire_room(self.id, now);
         if now >= ws.next_ping {
             if now.duration_since(self.last_recv) >= IDLE_TIMEOUT {
                 return false;

@@ -11,6 +11,12 @@ use std::time::Duration;
 
 const CURL_TIMEOUT_SECS: u64 = 10;
 
+/// What curl may speak: https, or plain http to a token URL on this host
+/// (the tests' stand-in for Google).
+fn proto(url: &str) -> &'static str {
+    if url.starts_with("http://127.0.0.1:") || url.starts_with("http://localhost:") { "=http" } else { "=https" }
+}
+
 pub async fn refresh(g: &OAuth, refresh_token: &str) -> (&'static str, String) {
     let form = form_encode(&[
         ("grant_type", "refresh_token"),
@@ -98,7 +104,13 @@ async fn curl_post(url: &str, form: &str) -> String {
     let run = async {
         let (mut reader, writer) = io::pipe()?;
         let mut curl = Curl(
+            // -q first: no ~/.curlrc; https only, redirects included; none
+            // of the server's environment (the secret may be in it, and
+            // proxy settings would reroute the call).
             Command::new("curl")
+                .env_clear()
+                .env("PATH", std::env::var_os("PATH").unwrap_or_else(|| "/usr/bin:/bin".into()))
+                .args(["-q", "--proto", proto(url), "--proto-redir", proto(url)])
                 .args(["-sS", "--max-time", &CURL_TIMEOUT_SECS.to_string()])
                 .args(["-H", "Content-Type: application/x-www-form-urlencoded", "--data-binary", "@-"])
                 .args(["-w", "\n%{http_code}", url])
@@ -129,6 +141,14 @@ async fn curl_post(url: &str, form: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn curl_speaks_https_except_to_this_host() {
+        assert_eq!(super::proto("https://oauth2.googleapis.com/token"), "=https");
+        assert_eq!(super::proto("http://oauth2.googleapis.com/token"), "=https");
+        assert_eq!(super::proto("http://127.0.0.1:9/token"), "=http");
+        assert_eq!(super::proto("http://127.0.0.1.evil.example/token"), "=https");
+    }
+
     use super::*;
 
     #[test]

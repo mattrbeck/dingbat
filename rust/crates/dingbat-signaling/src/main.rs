@@ -6,9 +6,11 @@
 //!
 //! No TLS: a reverse proxy terminates wss:// and forwards plain ws://. The
 //! request path is ignored, except /bye and /oauth (http.rs). SIGNAL_BIND is
-//! the address to listen on (default: every interface); behind a proxy on
-//! the same host set it to 127.0.0.1, or the port answers the internet
-//! without TLS. The Drive token broker reaches Google through the system
+//! the address to listen on (default 127.0.0.1, the proxy's side of the
+//! host; 0.0.0.0 answers every network, without TLS).
+//! With the token broker on, SIGNAL_ALLOWED_ORIGINS must name the site:
+//! an empty list lets every page use it (and every Origin open a socket),
+//! so the server will not start that way. The Drive token broker reaches Google through the system
 //! curl (oauth.rs), so the binary stays TLS-free and statically linked.
 //!
 //! One thread, many connections: each is a reading task that owns it and a
@@ -33,6 +35,10 @@ use server::Server;
 
 fn main() {
     let config = Config::from_env();
+    if config.oauth.is_some() && config.allowed_origins.is_empty() {
+        eprintln!("Error: the Drive token broker is on (GOOGLE_OAUTH_*) but SIGNAL_ALLOWED_ORIGINS is empty");
+        std::process::exit(1);
+    }
     let arg = std::env::args().nth(1).or_else(|| std::env::var("PORT").ok());
     let port: i64 = arg.and_then(|p| p.parse().ok()).unwrap_or(8790);
     let Ok(port) = u16::try_from(port) else {

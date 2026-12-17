@@ -14,6 +14,10 @@ use std::time::{Duration, Instant};
 
 /// An unclaimed waiting room is held this long.
 pub const ROOM_TTL: Duration = Duration::from_secs(600);
+/// A paired room is held this long: the clients leave the server once their
+/// WebRTC channel opens (and give up on one after 20 s), so a pair still
+/// here is one holding a room and two sockets for nothing.
+pub const PAIRED_TTL: Duration = Duration::from_secs(120);
 /// Total live sockets; past this a new one is closed at once.
 pub const MAX_CONNS: usize = 2000;
 /// Total live rooms; past this a new-room rendezvous is turned away.
@@ -22,8 +26,13 @@ pub const MAX_ROOMS: usize = 1000;
 const MIN_CODE_LEN: usize = 3;
 // Per-address quotas: codes are short and user-chosen (pairing is
 // first-come), so one address must not sweep the code space or eat the caps.
-const MAX_CONNS_PER_IP: u32 = 8;
+pub const MAX_CONNS_PER_IP: u32 = 8;
 const MAX_WAITING_PER_IP: u32 = 4;
+// The same for an IPv6 /48 (`ClientKey::wide`): a free tunnel hands one person
+// 65,536 /64s, enough to fill the caps above at 8 sockets apiece.
+const MAX_CONNS_PER_NET48: u32 = 64;
+const MAX_WAITING_PER_NET48: u32 = 32;
+const MAX_NOTES_PER_NET48_WINDOW: u32 = 40;
 pub const RATE_WINDOW: Duration = Duration::from_secs(60);
 const MAX_RENDEZVOUS_PER_WINDOW: u32 = 10;
 pub const MAX_NOTES_PER_WINDOW: u32 = 10;
@@ -90,6 +99,27 @@ fn release(t: &mut HashMap<ClientKey, u32>, k: &ClientKey) {
             t.remove(k);
         }
     }
+}
+
+/// `k` and its /48, if it has one, counted together.
+fn bump_both(t: &mut HashMap<ClientKey, u32>, k: &ClientKey) {
+    bump(t, k);
+    if let Some(w) = k.wide() {
+        bump(t, &w);
+    }
+}
+
+fn release_both(t: &mut HashMap<ClientKey, u32>, k: &ClientKey) {
+    release(t, k);
+    if let Some(w) = k.wide() {
+        release(t, &w);
+    }
+}
+
+/// `k` is at its own limit, or its /48 at the wider one.
+fn over(t: &HashMap<ClientKey, u32>, k: &ClientKey, own: u32, wide: u32) -> bool {
+    let at = |k: &ClientKey| t.get(k).copied().unwrap_or(0);
+    at(k) >= own || k.wide().is_some_and(|w| at(&w) >= wide)
 }
 
 struct Note {
@@ -180,12 +210,12 @@ impl Hub {
     /// After the WebSocket upgrade: counts the connection against its
     /// address, or turns it away. False when it was turned away.
     pub fn admit(&mut self, id: ConnId, key: ClientKey, now: Instant) -> bool {
-        if self.ip_conns.get(&key).copied().unwrap_or(0) >= MAX_CONNS_PER_IP {
+        if over(&self.ip_conns, &key, MAX_CONNS_PER_IP, MAX_CONNS_PER_NET48) {
             self.fail(id, "too many connections from your address — try again shortly", now);
             return false;
         }
         let Some(c) = self.conns.get_mut(&id) else { return false };
-        bump(&mut self.ip_conns, &key);
+        bump_both(&mut self.ip_conns, &key);
         c.key = Some(key);
         true
     }
@@ -207,7 +237,7 @@ impl Hub {
     pub fn close(&mut self, id: ConnId, now: Instant) {
         let Some(c) = self.conns.remove(&id) else { return };
         if let Some(k) = &c.key {
-            release(&mut self.ip_conns, k);
+            release_both(&mut self.ip_conns, k);
         }
         c.outbox.close(now);
     }
@@ -227,7 +257,7 @@ impl Hub {
         if member {
             let room = self.rooms.remove(&code).expect("checked above");
             if room.guest.is_none() {
-                release(&mut self.ip_waiting, &room.host_key);
+                release_both(&mut self.ip_waiting, &room.host_key);
             }
             let other = if room.host == id { room.guest } else { Some(room.host) };
             if let Some(other) = other {
@@ -308,11 +338,11 @@ impl Hub {
             if self.rooms.len() >= MAX_ROOMS {
                 return self.fail(id, "server busy — try again shortly", now);
             }
-            if self.ip_waiting.get(&key).copied().unwrap_or(0) >= MAX_WAITING_PER_IP {
+            if over(&self.ip_waiting, &key, MAX_WAITING_PER_IP, MAX_WAITING_PER_NET48) {
                 return self.fail(id, "too many open codes from your address — try again shortly", now);
             }
             self.conns.get_mut(&id).expect("live").code = Some(code.clone());
-            bump(&mut self.ip_waiting, &key);
+            bump_both(&mut self.ip_waiting, &key);
             let room = Room { host: id, host_key: key, guest: None, expires: Some(now + ROOM_TTL), relayed: 0 };
             self.rooms.insert(code, room);
             return self.send_text(id, r#"{"t":"waiting"}"#, now);
@@ -322,9 +352,9 @@ impl Hub {
         }
         // The host (first arrival) is the WebRTC offerer and the multi-mode parent.
         room.guest = Some(id);
-        room.expires = None;
+        room.expires = Some(now + PAIRED_TTL);
         let host = room.host;
-        release(&mut self.ip_waiting, &room.host_key.clone());
+        release_both(&mut self.ip_waiting, &room.host_key.clone());
         let c = self.conns.get_mut(&id).expect("live");
         c.code = Some(code);
         c.peer = Some(host);
@@ -351,7 +381,7 @@ impl Hub {
         };
         let room = self.rooms.remove(code).expect("looked up above");
         if room.guest.is_none() {
-            release(&mut self.ip_waiting, &room.host_key);
+            release_both(&mut self.ip_waiting, &room.host_key);
         }
         self.leave_room(stale);
         self.close(stale, now);
@@ -398,7 +428,7 @@ impl Hub {
         self.notes.insert(code.clone(), Note { page_id: page_id.clone(), why, until: now + self.note_ttl });
         let Some(room) = self.rooms.remove(&code) else { return true };
         if room.guest.is_none() {
-            release(&mut self.ip_waiting, &room.host_key);
+            release_both(&mut self.ip_waiting, &room.host_key);
         }
         for seat in [Some(room.host), room.guest].into_iter().flatten() {
             let Some(c) = self.conns.get(&seat) else { continue };
@@ -418,28 +448,37 @@ impl Hub {
         self.conns.get(&id).is_some_and(|c| c.code.is_some())
     }
 
-    /// When the room `id` waits in alone expires.
-    pub fn waiting_until(&self, id: ConnId) -> Option<Instant> {
+    /// When the room `id` holds a seat in expires (waiting or paired).
+    pub fn room_until(&self, id: ConnId) -> Option<Instant> {
         let code = self.conns.get(&id)?.code.as_ref()?;
-        self.rooms.get(code).filter(|r| r.host == id).and_then(|r| r.expires)
+        self.rooms.get(code).filter(|r| r.host == id || r.guest == Some(id)).and_then(|r| r.expires)
     }
 
-    /// Ends `id`'s waiting room if its time is up.
-    pub fn expire_waiting(&mut self, id: ConnId, now: Instant) {
-        if self.waiting_until(id).is_some_and(|t| t <= now) {
-            let code = self.conns[&id].code.clone().expect("has a room");
-            let room = self.rooms.remove(&code).expect("has a room");
-            release(&mut self.ip_waiting, &room.host_key);
-            self.fail(id, "nobody joined — try again", now);
+    /// Ends `id`'s room if its time is up: a waiting one with "nobody
+    /// joined", a paired one with its friend told the peer closed.
+    pub fn expire_room(&mut self, id: ConnId, now: Instant) {
+        if !self.room_until(id).is_some_and(|t| t <= now) {
+            return;
         }
+        let code = self.conns[&id].code.clone().expect("has a room");
+        if self.rooms[&code].guest.is_some() {
+            return self.fail(id, "the link never connected — try again", now);
+        }
+        let room = self.rooms.remove(&code).expect("has a room");
+        release_both(&mut self.ip_waiting, &room.host_key);
+        self.fail(id, "nobody joined — try again", now);
     }
 
     pub fn count_oauth(&mut self, key: &ClientKey, now: Instant) -> u32 {
         count(&mut self.oauth_windows, key, now)
     }
 
-    pub fn count_note(&mut self, key: &ClientKey, now: Instant) -> u32 {
-        count(&mut self.note_windows, key, now)
+    /// One more goodbye note from `key`: false when it or its /48 is over
+    /// the window's limit.
+    pub fn note_allowed(&mut self, key: &ClientKey, now: Instant) -> bool {
+        let own = count(&mut self.note_windows, key, now) <= MAX_NOTES_PER_WINDOW;
+        let wide = key.wide().is_none_or(|w| count(&mut self.note_windows, &w, now) <= MAX_NOTES_PER_NET48_WINDOW);
+        own && wide
     }
 
     /// Forgets lapsed rate windows and notes, so an address-hopping scan
@@ -472,10 +511,16 @@ mod tests {
             T { hub: Hub::new(0, Duration::from_secs(600)), now: Instant::now(), boxes: HashMap::new() }
         }
         fn conn(&mut self, ip: u8) -> ConnId {
+            let id = self.try_conn(key(ip));
+            assert!(self.hub.conns[&id].key.is_some());
+            id
+        }
+        /// A socket from `k`, admitted or turned away.
+        fn try_conn(&mut self, k: ClientKey) -> ConnId {
             let o = Rc::new(Outbox::default());
             let id = self.hub.register(o.clone());
             self.boxes.insert(id, o);
-            assert!(self.hub.admit(id, key(ip), self.now));
+            self.hub.admit(id, k, self.now);
             id
         }
         fn say(&mut self, id: ConnId, s: &str) {
@@ -688,11 +733,11 @@ mod tests {
         let a = t.conn(1);
         t.rz(a, "LONELY", "");
         t.heard(a);
-        let due = t.hub.waiting_until(a).unwrap();
+        let due = t.hub.room_until(a).unwrap();
         assert_eq!(due, t.now + ROOM_TTL);
-        t.hub.expire_waiting(a, due - Duration::from_millis(1));
+        t.hub.expire_room(a, due - Duration::from_millis(1));
         assert_eq!(t.heard(a), (vec![], false));
-        t.hub.expire_waiting(a, due);
+        t.hub.expire_room(a, due);
         assert_eq!(t.heard(a), (s(&[r#"{"t":"error","msg":"nobody joined — try again"}"#]), true));
         assert_eq!((t.waiting(1), t.conns(1), t.hub.room_count()), (0, 0, 0));
     }
@@ -712,6 +757,64 @@ mod tests {
         assert!(t.boxes[&b].is_closed());
         assert_eq!(t.heard(a), (s(&[PEER_CLOSED]), true));
         assert_eq!((t.conns(1), t.conns(2), t.hub.room_count()), (0, 0, 0));
+    }
+
+    #[test]
+    fn a_paired_room_that_never_links_is_ended() {
+        let mut t = T::new();
+        let (a, b) = (t.conn(1), t.conn(2));
+        t.rz(a, "SLOW", "");
+        t.rz(b, "SLOW", "");
+        t.heard(a);
+        t.heard(b);
+        let due = t.hub.room_until(b).unwrap();
+        assert_eq!((due, t.hub.room_until(a)), (t.now + PAIRED_TTL, Some(due)));
+        t.hub.expire_room(b, due - Duration::from_millis(1));
+        assert_eq!(t.hub.room_count(), 1);
+        t.hub.expire_room(b, due);
+        assert!(t.heard(b).1);
+        assert_eq!(t.heard(a), (s(&[PEER_CLOSED]), true));
+        assert_eq!((t.hub.room_count(), t.hub.conn_count(), t.waiting(1)), (0, 0, 0));
+    }
+
+    #[test]
+    fn an_ipv6_48_counts_beside_its_64s() {
+        let mut t = T::new();
+        // /64 number n inside 2001:db8:7::/48, or another /48.
+        let net = |n: u16, other: bool| {
+            let mut b = [0x20, 0x01, 0x0d, 0xb8, 0, if other { 8 } else { 7 }, 0, 0];
+            b[6..8].copy_from_slice(&n.to_be_bytes());
+            ClientKey::V6Net(b)
+        };
+        let mut ok = 0;
+        for n in 0..9u16 {
+            for _ in 0..8 {
+                let id = t.try_conn(net(n, false));
+                if t.hub.conns.get(&id).is_some_and(|c| c.key.is_some()) {
+                    ok += 1;
+                }
+            }
+        }
+        assert_eq!(ok, MAX_CONNS_PER_NET48 as usize);
+        let other = t.try_conn(net(0, true));
+        assert!(t.hub.conns[&other].key.is_some(), "another /48 is not held back");
+        // Open codes: four a /64, 32 a /48.
+        let mut t = T::new();
+        let mut waiting = 0;
+        for n in 0..9u16 {
+            for i in 0..4 {
+                let id = t.try_conn(net(n, false));
+                t.rz(id, &format!("C{n}X{i}"), "");
+                if t.heard(id).0 == s(&[r#"{"t":"waiting"}"#]) {
+                    waiting += 1;
+                }
+            }
+        }
+        assert_eq!(waiting, MAX_WAITING_PER_NET48);
+        // Goodbye notes, 40 a minute a /48.
+        let sent = (0..60u16).filter(|&n| t.hub.note_allowed(&net(n, false), t.now)).count();
+        assert_eq!(sent, MAX_NOTES_PER_NET48_WINDOW as usize);
+        assert!(t.hub.note_allowed(&net(0, true), t.now));
     }
 
     #[test]

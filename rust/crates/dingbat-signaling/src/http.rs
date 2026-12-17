@@ -6,7 +6,7 @@
 
 use crate::config::Config;
 use crate::conn::Conn;
-use crate::hub::{get_str, MAX_NOTES_PER_WINDOW, MAX_OAUTH_PER_WINDOW};
+use crate::hub::{get_str, MAX_OAUTH_PER_WINDOW};
 use crate::oauth;
 use serde_json::Value;
 use std::time::Instant;
@@ -142,7 +142,7 @@ pub async fn bye(conn: &mut Conn, r: &Request) -> Option<Vec<u8>> {
         return reply("404 Not Found", r#"{"error":"not_found"}"#, &r.origin, "");
     }
     let key = conn.client_key(r);
-    if server.hub.borrow_mut().count_note(&key, Instant::now()) > MAX_NOTES_PER_WINDOW {
+    if !server.hub.borrow_mut().note_allowed(&key, Instant::now()) {
         return reply("429 Too Many Requests", r#"{"error":"rate"}"#, &r.origin, "");
     }
     if !(0..=MAX_BODY).contains(&r.content_length) {
