@@ -19,15 +19,21 @@ enum ZipReader {
         var localOffset: Int
     }
 
+    /// The most an entry may unpack to: the largest DS cartridge, as on the
+    /// web and desktop (`ZIP_ENTRY_MAX`). A header can claim anything.
+    static let entryMax = 512 << 20
+
     static func extractRom(from zip: Data) -> Result? {
-        let b = [UInt8](zip)
-        func u16(_ o: Int) -> Int { o + 2 <= b.count ? Int(b[o]) | Int(b[o + 1]) << 8 : 0 }
-        func u32(_ o: Int) -> Int { o + 4 <= b.count ? u16(o) | u16(o + 2) << 16 : 0 }
+        // Read in place: a DS game's zip is hundreds of MiB, so no copies of it.
+        let z0 = zip.startIndex, zn = zip.count
+        func u8(_ o: Int) -> Int { Int(zip[z0 + o]) }
+        func u16(_ o: Int) -> Int { o >= 0 && o + 2 <= zn ? u8(o) | u8(o + 1) << 8 : 0 }
+        func u32(_ o: Int) -> Int { o >= 0 && o + 4 <= zn ? u16(o) | u16(o + 2) << 16 : 0 }
 
         // End of central directory: scan back over a comment of up to 64 KiB.
         var eocd = -1
-        var i = b.count - 22
-        while i >= max(0, b.count - 22 - 0xFFFF) {
+        var i = zn - 22
+        while i >= max(0, zn - 22 - 0xFFFF) {
             if u32(i) == 0x0605_4B50 { eocd = i; break }
             i -= 1
         }
@@ -41,7 +47,7 @@ enum ZipReader {
             let comp = u32(p + 20), size = u32(p + 24)
             let nlen = u16(p + 28), xlen = u16(p + 30), clen = u16(p + 32)
             let off = u32(p + 42)
-            let nameBytes = p + 46 + nlen <= b.count ? Array(b[(p + 46)..<(p + 46 + nlen)]) : []
+            let nameBytes = p + 46 + nlen <= zn ? zip.subdata(in: (z0 + p + 46)..<(z0 + p + 46 + nlen)) : Data()
             let name = String(decoding: nameBytes, as: UTF8.self)
             entries.append(Entry(name: name, method: method, compSize: comp, size: size, localOffset: off))
             p += 46 + nlen + xlen + clen
@@ -51,11 +57,11 @@ enum ZipReader {
             let lh = e.localOffset
             guard u32(lh) == 0x0403_4B50 else { return nil }
             let start = lh + 30 + u16(lh + 26) + u16(lh + 28)
-            guard start + e.compSize <= b.count else { return nil }
-            let raw = Data(b[start..<(start + e.compSize)])
+            guard e.size <= entryMax, start + e.compSize <= zn else { return nil }
+            let range = (z0 + start)..<(z0 + start + e.compSize)
             switch e.method {
-            case 0: return raw
-            case 8: return inflate(raw, size: e.size)
+            case 0: return zip.subdata(in: range)
+            case 8: return inflate(zip, range, size: e.size)
             default: return nil
             }
         }
@@ -84,17 +90,17 @@ enum ZipReader {
         return Result(name: base(romEntry.name), rom: rom, art: art)
     }
 
-    /// Raw deflate (Apple's COMPRESSION_ZLIB is raw RFC 1951).
-    private static func inflate(_ src: Data, size: Int) -> Data? {
+    /// Raw deflate (Apple's COMPRESSION_ZLIB is raw RFC 1951), of `range`
+    /// of `zip`, into exactly `size` bytes (at most `entryMax`).
+    private static func inflate(_ zip: Data, _ range: Range<Int>, size: Int) -> Data? {
         guard size > 0 else { return Data() }
-        // A header can claim anything; no cartridge or picture is near this.
-        guard !src.isEmpty, size <= 64 << 20 else { return nil }
+        guard !range.isEmpty, size <= entryMax else { return nil }
         var out = Data(count: size)
         let n = out.withUnsafeMutableBytes { dst in
-            src.withUnsafeBytes { s in
+            zip.withUnsafeBytes { z in
                 compression_decode_buffer(dst.bindMemory(to: UInt8.self).baseAddress!, size,
-                                          s.bindMemory(to: UInt8.self).baseAddress!, src.count,
-                                          nil, COMPRESSION_ZLIB)
+                                          z.bindMemory(to: UInt8.self).baseAddress! + (range.lowerBound - zip.startIndex),
+                                          range.count, nil, COMPRESSION_ZLIB)
             }
         }
         return n == size ? out : nil
