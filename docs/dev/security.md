@@ -104,12 +104,21 @@ and the link transfer, 2026-12-16; not by fuzzing ROMs).
   rendezvous rate, sockets and rooms per address, an IPv6 /64 counting as one address
   in the Rust server (`web/signaling/`, `rust/crates/dingbat-signaling`). A client
   that stops reading is disconnected once 64 KiB wait for it.
+- **One person cannot fill the server.** Beside the /64, the Rust server counts an
+  IPv6 /48 (what a free tunnel broker hands out): 64 sockets, 32 open codes and 40
+  goodbye notes a minute. A paired room lasts `PAIRED_TTL` (2 minutes; clients leave
+  once WebRTC is up), so pairs with themselves cannot hold the room cap. It listens on
+  127.0.0.1 unless `SIGNAL_BIND` says otherwise, and a peer other than the proxy is
+  held to 8 sockets from its first byte. With the token broker on it will not start
+  without `SIGNAL_ALLOWED_ORIGINS`, and its curl reads no `~/.curlrc`, speaks https
+  only and gets none of the server's environment.
 
 ### Files and Drive
 
 - **Zips**: an entry over `ZIP_ENTRY_MAX` (512 MiB) is refused before decompression,
   and decompression stops at the size the zip declares (web, desktop with its CRC
-  checked; iOS decodes into a fixed buffer).
+  checked; iOS decodes into a fixed buffer). The file a dingbat `info.json` calls the
+  ROM must still be a game the app takes (`.nds` only with DS beta on), on web and iOS.
 - **Names from Drive are not paths.** iOS refuses a game name that is empty, `.`, `..`,
   over 255 bytes, or holds a slash or a control character (`RomLibrary.validName`). On
   the web names are IndexedDB keys.
@@ -133,6 +142,18 @@ and the link transfer, 2026-12-16; not by fuzzing ROMs).
 - `'unsafe-eval'` sits beside `'wasm-unsafe-eval'` because iOS 15's Safari knows only
   the former and refuses to compile the core without it. Injected scripts and handlers
   are still refused; the app itself uses no `eval`.
+- **Only the app is deployed.** The Pages deploy deletes the test, bench and dev pages
+  (`bench/`, `lattest.html`, `signaling/`, the tests) before uploading: on the site's
+  origin they would share the players' storage and service worker, with no CSP.
+
+### Builds
+
+- **What players are offered is built from scratch.** The Pages deploy restores no
+  cache (any job on main can write one, and test.yml's run third-party code): it
+  installs Emscripten and fetches the crates (checked against `Cargo.lock`) each time.
+  The signaling server's binary, which goes on the host holding the Google client
+  secret, is built without a cache too. The one third-party action, `rust-cache`, is
+  pinned to a commit.
 
 ## Open
 
@@ -146,6 +167,9 @@ and the link transfer, 2026-12-16; not by fuzzing ROMs).
 - **A player's own state goes to whoever joins the code** before the different-game
   question (their save's names and progress, not their ROM). Holding it back until the
   yes when the games differ would close that.
+- **Build inputs fetched by tag, not checked**: emsdk's own repo (its latest branch),
+  libdatachannel and mbedTLS for iOS (`ios/build-webrtc.sh`), the SDL tarball, the
+  Windows Docker image. Pinning each to a commit or digest would close it.
 - **The desktop's online link** has no different-game question and does not bind to
   loopback only. Desktop builds are not published now.
 - **The desktop link's message parser** (`online_link.rs`) is not fuzzed.

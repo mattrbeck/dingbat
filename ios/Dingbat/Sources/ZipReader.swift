@@ -73,7 +73,9 @@ enum ZipReader {
         let ofKind = { (k: String) in kinds.flatMap { kinds in entries.first { kinds[$0.name] == k } } }
         // The entry's name becomes the game's, whatever info.json calls it.
         let usable = { (e: Entry) in romExts.contains(ext(e.name)) && RomLibrary.validName(base(e.name)) }
-        guard let romEntry = ofKind("rom").flatMap({ RomLibrary.validName(base($0.name)) ? $0 : nil })
+        // (info.json says which file is the game, not what a game may be: the
+        // extension check holds for it too)
+        guard let romEntry = ofKind("rom").flatMap({ usable($0) ? $0 : nil })
                 ?? visible.first(where: usable),
               let rom = data(romEntry) else { return nil }
         // Anyone else's zip: the largest image is almost always the box art.

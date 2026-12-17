@@ -190,6 +190,25 @@ test("an export with box art adds back with that box art", async () => {
   eq(Array.from(new Uint8Array(await art.arrayBuffer())), [0x89, 0x50, 71]);
 });
 
+test("info.json cannot make a file that is no game the game", async () => {
+  // A zip from anyone can carry our info.json: what it calls the ROM still
+  // has to be a game the app takes (.nds only with DS beta on).
+  for (const [inside, added] of [["notes.txt", false], ["Card.nds", false], ["Crystal.gbc", true]]) {
+    const app = await loadApp();
+    const zip = vm.runInContext("ZipWrite", app.context).blob([
+      { name: "info.json", data: new TextEncoder().encode(JSON.stringify(
+        { app: "dingbat", files: [{ path: inside, kind: "rom" }] })) },
+      { name: inside, data: gbRom() },
+    ], new Date(T));
+    app.runIn(`globalThis.Module = { ccall: () => {}, _loop_tick: () => {}, _clearAudioBuffer: () => {},
+      _wasm_fb_ptr: () => 16, _malloc: () => 8, _free: () => {},
+      memory: { buffer: new ArrayBuffer(16 + 240 * 160 * 4) } };`);
+    await vm.runInContext("handleZipFile", app.context)({ name: "x.zip", arrayBuffer: () => zip.arrayBuffer() });
+    await settle();
+    assert.equal(app.idb.has("rom:" + inside), added, inside);
+  }
+});
+
 // ── The Game Boy Camera's album ─────────────────────────────────────────────
 
 const camRom = () => { const r = new Uint8Array(0x150); r[0x147] = 0xfc; return r; };

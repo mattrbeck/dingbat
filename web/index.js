@@ -14929,8 +14929,9 @@ const zipGame = async (file) => {
   // Guessing would make the library thumbnail or a printed photo the cover.
   let kinds = await exportKinds(zip);
   let ofKind = (k) => kinds && zip.entries.find((e) => kinds.get(e.name) === k);
-  let romEntry = ofKind("rom") ||
-    zip.entries.find((e) => usable(e) && ROM_EXTS.includes(extOf(e.name)));
+  // (info.json says which file is the game, not what a game may be)
+  const isRom = (e) => usable(e) && ROM_EXTS.includes(extOf(e.name));
+  let romEntry = [ofKind("rom")].find((e) => e && isRom(e)) || zip.entries.find(isRom);
   if (!romEntry) {
     return { why: "No game in the zip",
              say: dsBetaOn ? "No .gba, .gb, .gbc or .nds ROM was found inside that zip."
