@@ -462,7 +462,10 @@ impl Hub {
         }
         let code = self.conns[&id].code.clone().expect("has a room");
         if self.rooms[&code].guest.is_some() {
-            return self.fail(id, "the link never connected — try again", now);
+            // Both told the friend left, as at any end: each goes back to
+            // waiting on the code (an error would be final).
+            self.send_text(id, PEER_CLOSED, now);
+            return self.end(id, now);
         }
         let room = self.rooms.remove(&code).expect("has a room");
         release_both(&mut self.ip_waiting, &room.host_key);
@@ -772,7 +775,7 @@ mod tests {
         t.hub.expire_room(b, due - Duration::from_millis(1));
         assert_eq!(t.hub.room_count(), 1);
         t.hub.expire_room(b, due);
-        assert!(t.heard(b).1);
+        assert_eq!(t.heard(b), (s(&[PEER_CLOSED]), true));
         assert_eq!(t.heard(a), (s(&[PEER_CLOSED]), true));
         assert_eq!((t.hub.room_count(), t.hub.conn_count(), t.waiting(1)), (0, 0, 0));
     }
