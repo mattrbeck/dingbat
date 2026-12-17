@@ -1159,8 +1159,8 @@ final class NetLink: ObservableObject {
                     rb.remoteRomLen = bytes.count
                     rb.romFromLibrary = own != nil
                     if own == nil { rb.held = want }
-                    print(own != nil ? "netlink: the friend's game is in the library — not transferred"
-                                     : "netlink: the friend's game is still here from an earlier link — not transferred")
+                    NSLog("%@", own != nil ? "netlink: the friend's game is in the library — not transferred"
+                                           : "netlink: the friend's game is still here from an earlier link — not transferred")
                     self.send([Self.haveRom], s)
                 } else {
                     self.send([Self.needRom], s)
@@ -1317,7 +1317,7 @@ final class NetLink: ObservableObject {
         rb.syncChecks += 1
         if m == t { return }
         rb.syncMismatches += 1
-        print("netlink: out of sync at frame \(frame) — re-syncing")
+        NSLog("netlink: out of sync at frame %d — re-syncing", frame)
         resyncBegin(rb, s)
     }
 
@@ -1371,7 +1371,7 @@ final class NetLink: ObservableObject {
             rb.resyncGen = r.gen
             rb.resync = nil
             rb.resyncs += 1
-            print("netlink: back in sync with the friend (\(Int((CACurrentMediaTime() - r.t0) * 1000)) ms)")
+            NSLog("netlink: back in sync with the friend (%ld ms)", Int((CACurrentMediaTime() - r.t0) * 1000))
             resyncWarn(rb)
         }
     }

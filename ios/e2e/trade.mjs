@@ -30,6 +30,7 @@ import { join } from "node:path";
 import { createRequire } from "node:module";
 import assert from "node:assert/strict";
 import { agreeToDifferentGame } from "../../web/e2e/devices.mjs";
+import { streamAppLog } from "./applog.mjs";
 
 // Each player's buttons, by linked frame: [from, to, buttons, every] taps
 // every `every` frames (held 4), or "hold" for the whole span. Player 0 (the
@@ -168,8 +169,8 @@ try {
     writeFileSync(join(data, `Documents/trade.p${p}.txt`), script(p).map((e) => e.join(" ")).join("\n") + "\n");
   }
   const log = join(SHOTS, "trade-app.log");
-  if (existsSync(log)) rmSync(log);
-  simctl("launch", "--stderr=" + log, UDID, BUNDLE, ...MUTED, "-autoplay", "PokemonLeafGreen.gba",
+  const appLogStream = streamAppLog(UDID, log);
+  simctl("launch", UDID, BUNDLE, ...MUTED, "-autoplay", "PokemonLeafGreen.gba",
          "-load-state", "lg.state", "-signal", sig, "-link", code,
          "-link-script", "trade", "-link-stop-at", String(STOP), "-link-accept-mismatch");
   await sleep(3000);
@@ -234,6 +235,7 @@ try {
   console.log("  app " + (appLine || "(no dump: " + appState + ")"));
   console.log("  web " + webLine);
   if (net) console.log("  relayed " + JSON.stringify(net.stats()));
+  await appLogStream.stop();
   const appLog = readFileSync(log, "utf8");
   assert.ok(appLine, "the app reached the stop frame with every input in");
   assert.equal(appLine, webLine, "both players' cores identical on both sides");

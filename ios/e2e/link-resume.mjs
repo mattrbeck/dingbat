@@ -51,6 +51,7 @@ import { createRequire } from "node:module";
 import assert from "node:assert/strict";
 import { serveWeb, builtWeb, WEB, sleep } from "../../web/e2e/devices.mjs";
 import { synctestRom, SYNCTEST_NAME as GAME } from "../../web/e2e/synctest-rom.mjs";
+import { streamAppLog } from "./applog.mjs";
 
 const APP = process.argv[2];
 const UDID = process.argv[3] || process.env.SIMDEV || "20B3E400-B140-4C0D-A981-A87BDBEDAEF9";
@@ -131,8 +132,8 @@ const link = async (name, { webFirst = false, appArgs = [] } = {}) => {
   mkdirSync(join(data, "Documents/roms"), { recursive: true });
   copyFileSync(romFile, join(data, "Documents/roms", GAME));
   simctl("spawn", UDID, "defaults", "write", BUNDLE, "audio.muted", "-bool", "true");
-  if (existsSync(log)) rmSync(log);
-  simctl("launch", "--stderr=" + log, UDID, BUNDLE, "-audio.muted", "YES", "-autoplay", GAME,
+  const appLogStream = streamAppLog(UDID, log);
+  simctl("launch", UDID, BUNDLE, "-audio.muted", "YES", "-autoplay", GAME,
          "-signal", "ws://127.0.0.1:" + PORT, "-link", code, "-link-stop-at", String(STOP), "-link-press",
          ...appArgs);
   if (!webFirst) { await sleep(1500); await webConnect(); }
@@ -187,7 +188,7 @@ const link = async (name, { webFirst = false, appArgs = [] } = {}) => {
       console.log("  app " + (appLine || "(no dump)") + "\n  web " + webLine);
       assert.equal(appLine, webLine, "both players' cores identical on both sides");
     },
-    end: async () => { trySimctl("terminate", UDID, BUNDLE); await ctx.close(); },
+    end: async () => { trySimctl("terminate", UDID, BUNDLE); await appLogStream.stop(); await ctx.close(); },
   };
   return s;
 };
@@ -339,12 +340,13 @@ const cases = {
     await sleep(2000);
     assert.ok(await s.linked(), "still waiting on the friend");
     const log2 = join(SHOTS, "link-resume-killed-relaunch.log");
-    if (existsSync(log2)) rmSync(log2);
+    const relaunchLog = streamAppLog(UDID, log2);
     const t0 = Date.now();
-    simctl("launch", "--stderr=" + log2, UDID, BUNDLE, "-audio.muted", "YES", "-signal", "ws://127.0.0.1:" + PORT);
+    simctl("launch", UDID, BUNDLE, "-audio.muted", "YES", "-signal", "ws://127.0.0.1:" + PORT);
     await until(async () => !(await s.linked()), "the browser told", 20000);
     console.log(`  told ${((Date.now() - t0) / 1000).toFixed(1)} s after the relaunch`);
     assert.ok((await s.toasts()).some((t) => t.startsWith("Your friend disconnected")), (await s.toasts()).join(" | "));
+    await relaunchLog.stop();
     const relaunch = existsSync(log2) ? readFileSync(log2, "utf8") : "";
     assert.ok(relaunch.includes("the last session never ended"), "the app's goodbye on launch");
     await s.end();

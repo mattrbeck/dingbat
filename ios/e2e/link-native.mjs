@@ -21,6 +21,7 @@ import { readFileSync, writeFileSync, copyFileSync, mkdirSync, existsSync, rmSyn
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import assert from "node:assert/strict";
+import { streamAppLog } from "./applog.mjs";
 
 const APP = process.argv[2];
 const UDID = process.argv[3] || process.env.SIMDEV || "20B3E400-B140-4C0D-A981-A87BDBEDAEF9";
@@ -44,6 +45,8 @@ await sleep(500);
 const STOP = 600;
 const LOGS = mkdtempSync("/tmp/dingbat-link-native-");
 
+// The app's log, streamed from each launch (applog.mjs).
+let appLog = null;
 const launchApp = (rom, args, log) => {
   trySimctl("boot", UDID);
   simctl("bootstatus", UDID);
@@ -53,9 +56,9 @@ const launchApp = (rom, args, log) => {
   const data = simctl("get_app_container", UDID, BUNDLE, "data").trim();
   mkdirSync(join(data, "Documents/roms"), { recursive: true });
   copyFileSync(rom, join(data, "Documents/roms", rom.split("/").pop()));
-  if (existsSync(log)) rmSync(log);
-  if (existsSync(log + ".out")) rmSync(log + ".out");
-  simctl("launch", "--stderr=" + log, "--stdout=" + log + ".out", UDID, BUNDLE, ...MUTED, ...args);
+  appLog?.stop();
+  appLog = streamAppLog(UDID, log);
+  simctl("launch", UDID, BUNDLE, ...MUTED, ...args);
   return data;
 };
 
@@ -99,7 +102,8 @@ const runCase = async (name, { appRom, peerRom, appFirst }) => {
     return m ? { checks: +m[1], mismatches: +m[2], resyncs: +m[3] } : { checks: 0, mismatches: 0, resyncs: 0 };
   };
   for (let i = 0; i < 100 && sync().checks < STOP / 120; i++) await sleep(100);
-  const appOut = existsSync(log + ".out") ? readFileSync(log + ".out", "utf8") : "";
+  await appLog?.stop();
+  const appOut = existsSync(log) ? readFileSync(log, "utf8") : "";
   console.log("  sync: desktop " + JSON.stringify(sync()) +
               (/out of sync/.test(appOut) ? " | app: OUT OF SYNC" : " | app: no difference seen"));
   trySimctl("terminate", UDID, BUNDLE);

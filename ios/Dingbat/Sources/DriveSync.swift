@@ -371,7 +371,7 @@ final class DriveSync: ObservableObject {
         // Dev hook: `-keychain-report` says what came back from the Keychain
         // (lengths only).
         if args.contains("-keychain-report") {
-            print("tokenvault: token \(state.token?.count ?? 0) chars, refresh \(state.refresh?.count ?? 0) chars")
+            NSLog("tokenvault: token %ld chars, refresh %ld chars", state.token?.count ?? 0, state.refresh?.count ?? 0)
         }
         #endif
         // The boot pull says so from the first frame: a linked device with a

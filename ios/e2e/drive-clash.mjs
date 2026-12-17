@@ -23,6 +23,7 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, rmSync
 import { join } from "node:path";
 import assert from "node:assert/strict";
 import { makeDrive } from "../../web/e2e/fakedrive.mjs";
+import { streamAppLog } from "./applog.mjs";
 
 const APP = process.argv[2];
 const UDID = process.argv[3] || process.env.SIMDEV || "20B3E400-B140-4C0D-A981-A87BDBEDAEF9";
@@ -78,8 +79,8 @@ const seed = (name, bytes) => {
 const seedLibrary = (lib) => seed("library", JSON.stringify({ recents: [], tomb: [], ren: [], ...lib }));
 
 let data = "";
-// The app's stderr, NSLog's lines with it, in its own tmp/.
-const log = () => join(data, "tmp/e2e-stderr.log");
+// The app's log (applog.mjs), in its own tmp/.
+const log = () => join(data, "tmp/e2e-app.log");
 const simEnv = { ...process.env, SIMCTL_CHILD_OS_ACTIVITY_DT_MODE: "1" };
 const games = () => join(data, "Library/Application Support/dingbat/games");
 const romsDir = () => join(data, "Documents/roms");
@@ -100,11 +101,14 @@ const install = (roms, args) => {
     }
   }
   return () => {
-    if (existsSync(log())) rmSync(log());
-    execFileSync("xcrun", ["simctl", "launch", "--stderr=" + log(), UDID, BUNDLE, "-audio.muted", "YES",
+    appLog?.stop();
+    appLog = streamAppLog(UDID, log());
+    execFileSync("xcrun", ["simctl", "launch", UDID, BUNDLE, "-audio.muted", "YES",
                            "-debug-events", ...args], { env: simEnv });
   };
 };
+// The app's log, streamed from each launch (applog.mjs).
+let appLog = null;
 const appToasts = () => (data && existsSync(log()) ? readFileSync(log(), "utf8") : "").split("\n")
   .filter((l) => l.includes("toast: ")).map((l) => l.replace(/^.*toast: /, ""));
 const romNamed = (bytes) => readdirSync(romsDir()).find((n) => readFileSync(join(romsDir(), n)).equals(bytes));
@@ -190,6 +194,7 @@ try {
     await sleep(8000);
     const said = appToasts();
     console.log("  app toasts: " + said.join(" / "));
+    assert.ok(readFileSync(log(), "utf8").includes("Dingbat["), "the app's log was read");
     assert.ok(!said.some((t) => t.includes("was played on")), "no hand-off of the other game");
     assert.ok(readFileSync(join(games(), "Pocket.gb", "rom.sav")).equals(mine), "the game's save is its own");
     assert.ok(drive.get("save:Pocket.gb").bytes.equals(theirs), "and Drive's is the other game's");

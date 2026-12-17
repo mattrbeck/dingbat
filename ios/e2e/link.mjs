@@ -32,11 +32,12 @@
 // question is pictured in link-*-question.png.
 
 import { spawn, execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync, copyFileSync, mkdirSync, existsSync, rmSync, openSync, closeSync } from "node:fs";
+import { readFileSync, writeFileSync, copyFileSync, mkdirSync, existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { createRequire } from "node:module";
 import assert from "node:assert/strict";
 import { serveWeb, builtWeb, WEB, sleep, agreeToDifferentGame } from "../../web/e2e/devices.mjs";
+import { streamAppLog } from "./applog.mjs";
 
 const APP = process.argv[2];
 const UDID = process.argv[3] || process.env.SIMDEV || "20B3E400-B140-4C0D-A981-A87BDBEDAEF9";
@@ -67,18 +68,9 @@ await sleep(500);
 const web = await serveWeb();
 const browser = await playwright.chromium.launch({ headless: true, args: ["--mute-audio"] });
 
-// The app's NSLog lines go to the simulator's system log (a newer runtime
-// no longer copies them to the --stderr file): streamed into `log` from
-// launch until stopAppLog().
-let appLogProc = null, appLogFd = null;
-const stopAppLog = async () => {
-  if (!appLogProc) return;
-  await sleep(500);
-  appLogProc.kill();
-  await new Promise((r) => appLogProc.exitCode !== null ? r() : appLogProc.once("exit", r));
-  closeSync(appLogFd);
-  appLogProc = null;
-};
+// The app's log, streamed into `log` from its launch (applog.mjs).
+let appLog = null;
+const stopAppLog = async () => { await appLog?.stop(); appLog = null; };
 
 // The app, freshly installed and muted, with `rom` in its library.
 const launchApp = (rom, args, log, extra = []) => {
@@ -92,13 +84,9 @@ const launchApp = (rom, args, log, extra = []) => {
   for (const r of [...extra, rom]) copyFileSync(r, join(data, "Documents/roms", r.split("/").pop()));
   simctl("spawn", UDID, "defaults", "write", BUNDLE, "audio.muted", "-bool", "true");
   if (existsSync(log)) rmSync(log);
-  if (existsSync(log + ".out")) rmSync(log + ".out");
-  if (appLogProc) { appLogProc.kill(); closeSync(appLogFd); }
-  appLogFd = openSync(log, "w");
-  appLogProc = spawn("xcrun", ["simctl", "spawn", UDID, "log", "stream", "--style", "compact",
-                               "--predicate", 'process == "Dingbat"'], { stdio: ["ignore", appLogFd, appLogFd] });
-  execFileSync("sleep", ["1"]);
-  simctl("launch", "--stdout=" + log + ".out", UDID, BUNDLE, ...MUTED, ...args);
+  appLog?.stop();
+  appLog = streamAppLog(UDID, log);
+  simctl("launch", UDID, BUNDLE, ...MUTED, ...args);
 };
 
 const STOP = 600;
@@ -264,7 +252,6 @@ const runCase = async (name, { webRom, appRom, appGame, manual = false, webHas =
   const alive = trySimctl("spawn", UDID, "launchctl", "list").includes(BUNDLE);
   await stopAppLog();
   const appLog = readFileSync(log, "utf8");
-  const appOut = existsSync(log + ".out") ? readFileSync(log + ".out", "utf8") : "";
   trySimctl("terminate", UDID, BUNDLE);
   await ctx.close();
   assert.ok(appLine, "the app reached the stop frame with every input in");

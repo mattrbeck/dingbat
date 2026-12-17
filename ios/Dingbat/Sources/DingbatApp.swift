@@ -118,7 +118,7 @@ struct DingbatApp: App {
                             let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
                             if let d = try? Data(contentsOf: docs.appendingPathComponent(st)),
                                let why = model.session.apply(state: d, keepRewind: false) {
-                                print("load-state: " + why)
+                                NSLog("load-state: %@", why)
                             }
                         }
                     }

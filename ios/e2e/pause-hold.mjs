@@ -13,6 +13,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, mkdirSync, copyFileSync, existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import assert from "node:assert/strict";
+import { streamAppLog } from "./applog.mjs";
 
 const APP = process.argv[2];
 const UDID = process.argv[3] || process.env.SIMDEV || "20B3E400-B140-4C0D-A981-A87BDBEDAEF9";
@@ -27,7 +28,7 @@ const post = (name) => simctl("spawn", UDID, "notifyutil", "-p", "com.mattrb.din
 // DebugEvents' state: bit 0 paused, bit 2 a game.
 const state = () => Number(simctl("spawn", UDID, "notifyutil", "-g", "com.mattrb.dingbat.debug.state").trim().split(/\s+/).pop());
 const paused = () => (state() & 1) === 1;
-let LOG = "";
+let LOG = "", appLogStream = null;
 const appLog = () => (LOG && existsSync(LOG) ? readFileSync(LOG, "utf8") : "");
 const until = async (what, fn, ms = 20000) => {
   for (const end = Date.now() + ms; ;) {
@@ -52,10 +53,10 @@ try {
   const data = simctl("get_app_container", UDID, BUNDLE, "data").trim();
   mkdirSync(join(data, "Documents/roms"), { recursive: true });
   copyFileSync(new URL("../../tests/roms/" + GAME, import.meta.url).pathname, join(data, "Documents/roms", GAME));
-  // The app's stderr in its own tmp/ (ClipExporter.debug's lines).
-  LOG = join(data, "tmp/e2e-stderr.log");
-  if (existsSync(LOG)) rmSync(LOG);
-  simctl("launch", "--stderr=" + LOG, UDID, BUNDLE, "-audio.muted", "YES", "-debug-events", "-autoplay", GAME);
+  // The app's log in its own tmp/ (ClipExporter.debug's lines; applog.mjs).
+  LOG = join(data, "tmp/e2e-app.log");
+  appLogStream = streamAppLog(UDID, LOG);
+  simctl("launch", UDID, BUNDLE, "-audio.muted", "YES", "-debug-events", "-autoplay", GAME);
   await until("the game running", () => (state() & 5) === 4, 30000);
   await sleep(3000);
 

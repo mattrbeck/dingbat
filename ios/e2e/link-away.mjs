@@ -33,6 +33,7 @@ import { join } from "node:path";
 import { createRequire } from "node:module";
 import assert from "node:assert/strict";
 import { serveWeb, builtWeb, WEB, sleep } from "../../web/e2e/devices.mjs";
+import { streamAppLog } from "./applog.mjs";
 
 const APP = process.argv[2];
 const UDID = process.argv[3] || process.env.SIMDEV || "20B3E400-B140-4C0D-A981-A87BDBEDAEF9";
@@ -100,8 +101,8 @@ const link = async (name, rom, busy = BUSY) => {
   mkdirSync(join(data, "Documents/roms"), { recursive: true });
   copyFileSync(rom, join(data, "Documents/roms", rom.split("/").pop()));
   simctl("spawn", UDID, "defaults", "write", BUNDLE, "audio.muted", "-bool", "true");
-  if (existsSync(log)) rmSync(log);
-  simctl("launch", "--stderr=" + log, UDID, BUNDLE, ...MUTED,
+  const appLog = streamAppLog(UDID, log);
+  simctl("launch", UDID, BUNDLE, ...MUTED,
          "-autoplay", rom.split("/").pop(), "-signal", "ws://127.0.0.1:" + PORT, "-link", code);
   await sleep(1500);
   await page.click("#menu-btn");
@@ -110,7 +111,7 @@ const link = async (name, rom, busy = BUSY) => {
   await page.click("#net-join-go");
   await page.waitForFunction(() => rollbackMode && !!net?.started, null, { timeout: 60000 });
   const s = {
-    page, ctx, log,
+    page, ctx, log, appLogStream: appLog,
     appLog: () => (existsSync(log) ? readFileSync(log, "utf8") : ""),
     netlink: () => s.appLog().split("\n").filter((l) => l.includes("netlink: ")).map((l) => l.replace(/^.*netlink: /, "")),
     toastsApp: () => s.appLog().split("\n").filter((l) => l.includes("] toast: ")).map((l) => l.replace(/^.*\] toast: /, "")),
@@ -138,7 +139,7 @@ const link = async (name, rom, busy = BUSY) => {
     // The app to the background (Settings forward) and back.
     appAway: () => simctl("launch", UDID, "com.apple.Preferences"),
     appBack: () => simctl("launch", UDID, BUNDLE),
-    end: async () => { trySimctl("terminate", UDID, BUNDLE); await ctx.close(); },
+    end: async () => { trySimctl("terminate", UDID, BUNDLE); await appLog.stop(); await ctx.close(); },
   };
   return s;
 };

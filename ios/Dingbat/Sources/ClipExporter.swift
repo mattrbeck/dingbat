@@ -232,10 +232,10 @@ final class ClipExporter: ObservableObject {
         return url
     }
 
-    /// Debug builds: what the export did, on stderr (`simctl launch --stderr`).
+    /// Debug builds: what the export did, in the system log (ios/e2e/applog.mjs).
     static func debug(_ s: String) {
         #if DEBUG
-        FileHandle.standardError.write(Data(("clip: " + s + "\n").utf8))
+        NSLog("clip: %@", s)
         #endif
     }
 
