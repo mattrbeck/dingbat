@@ -101,8 +101,9 @@ without anyone pressing Connect again. The fixes, by function:
   `conn.rs` `on_deadline`, both since 4e9531920). A waiting room ends after
   10 minutes, "nobody joined — try again" to its host (both servers); a
   paired room 2 minutes after the pairing (`PAIRED_TTL`, Rust only):
+  `peer-closed` to both seats, both closed (at f95db3657, `Cfg.loudTtl`:
   "the link never connected — try again" to the seat whose socket task
-  ran out first, `peer-closed` to the other, both closed. Each pairing
+  ran out first). Each pairing
   starts its own 2 minutes: the guest's join sets `expires` (hub.rs:355),
   and every other way out of a room (`end`, `evict_stale_seat`,
   `leave_note`, the expiry itself) removes it, so a rendezvous after any
@@ -128,13 +129,14 @@ without anyone pressing Connect again. The fixes, by function:
 
 ## Results
 
-On the code at f95db3657 (open, `bug_ttl_fails_frozen_pair`): both pages
-suspended after pairing, past the 2 minutes, with their sockets alive. The
-seat that runs out first reads "the link never connected — try again"
-(`onSigMessage`'s `error` is `netFail`), so that player must press Connect
-again, while the friend, told `peer-closed`, goes back to waiting on the
-code for it. Without the TTL (`witness_frozen_pair_links`) the same freeze
-links on waking with no press. Only a pair whose pages both stopped for
+On the code at f95db3657 (`bug_ttl_fails_frozen_pair`, `Cfg.loudTtl`): both
+pages suspended after pairing, past the 2 minutes, with their sockets alive.
+The seat that runs out first read "the link never connected — try again"
+(`onSigMessage`'s `error` is `netFail`), so that player had to press Connect
+again, while the friend, told `peer-closed`, went back to waiting on the
+code for it. Fixed: both seats are told `peer-closed`, both wait on the code
+again and link with no press (`regress_ttl_frozen_pair`), as the same freeze
+woken before the 2 minutes does (`witness_frozen_pair_links`). Only a pair whose pages both stopped for
 the whole 2 minutes meets it; every other pairing has ended by then
 (`expire`'s bound, above).
 
@@ -264,13 +266,18 @@ structure Room where
 structure Cfg where
   client : Bool
   server : Bool
+  /-- A paired room's 2 minutes end with `peer-closed` to both seats (since
+      the fix after f95db3657); off, the seat that runs out is sent an error. -/
+  ttlQuiet : Bool := true
   deriving DecidableEq, Repr
 
-def Cfg.old : Cfg := ⟨false, false⟩
-def Cfg.new : Cfg := ⟨true, true⟩
+def Cfg.old : Cfg := ⟨false, false, true⟩
+def Cfg.new : Cfg := ⟨true, true, true⟩
 /-- The fixed web app against a server without the stale-seat drop (both servers
     have it now). -/
-def Cfg.newClient : Cfg := ⟨true, false⟩
+def Cfg.newClient : Cfg := ⟨true, false, true⟩
+/-- The code at f95db3657: the paired room's time sends the error. -/
+def Cfg.loudTtl : Cfg := ⟨true, true, false⟩
 
 structure State where
   cl       : Cl → Client
@@ -381,14 +388,17 @@ def srvRecv (cfg : Cfg) (k : Nat) (s : State) : State :=
     | .sdp p => relay k p s
     | .bye => teardown k s
 
+/-- What the seat that runs out of a paired room's time is told. -/
+def ttlMsg (cfg : Cfg) : Down := if cfg.ttlQuiet then .peerClosed else .never
+
 /-- `expire_room` (hub.rs), from seat `k`'s `on_deadline`: the room's time
     is up. A waiting room is removed and its host told why and closed; a
-    paired one goes through `fail`: `k` is told why, then `end` tells the
+    paired one tells `k` `peer-closed` (`ttlMsg`), then `end` tells the
     other seat `peer-closed` and closes it, and `k` is closed. -/
-def expire (k : Nat) (s : State) : State :=
+def expire (cfg : Cfg) (k : Nat) (s : State) : State :=
   match s.room with
   | some ⟨h, none⟩ => if h = k then srvClose k (push k .nobody { s with room := none }) else s
-  | some ⟨h, some g⟩ => if h = k ∨ g = k then srvClose k (teardown k (push k .never s)) else s
+  | some ⟨h, some g⟩ => if h = k ∨ g = k then srvClose k (teardown k (push k (ttlMsg cfg) s)) else s
   | none => s
 
 /-- When `expire k` may fire (see the header): `k` holds a seat the server
@@ -629,7 +639,7 @@ def step (cfg : Cfg) (s : State) : Event → State
       updC c (fun x => { x with ph := .linked, deadline := false, ws := none }) s
     | none => s
   | .dcClose c => fail c .lostLink s
-  | .expire k => expire k s
+  | .expire k => expire cfg k s
 
 inductive Reachable (cfg : Cfg) : State → Prop
   | init (nat : Bool) : Reachable cfg (init nat)
@@ -794,7 +804,7 @@ theorem regress_fallback_after_pairing :
       (fun s => (s.cl .a).ph == .waiting && errOf s .a == none) = true := by
   decide
 
-/-! ### The paired room's 2 minutes (open on f95db3657)
+/-! ### The paired room's 2 minutes (fixed after f95db3657)
 
 A waits, B pairs, A's offer reaches B's socket, and both phones lock with
 their sockets alive. -/
@@ -810,15 +820,26 @@ theorem witness_frozen_pair_links :
       bothLinked = true := by
   decide
 
-/-- Past them, A's seat runs out first: A reads "the link never connected —
-    try again" and must press Connect; B, its offer in hand, lets
+/-- Past them, on f95db3657, A's seat runs out first: A reads "the link never
+    connected — try again" and must press Connect; B, its offer in hand, lets
     `peer-closed` go, its deadline sends it back to waiting on the code, and
     it waits for a friend whose modal shows an error. -/
 theorem bug_ttl_fails_frozen_pair :
-    witnesses .new (frozenPair ++ [.expire 0, .resume .a, .resume .b,
+    witnesses .loudTtl (frozenPair ++ [.expire 0, .resume .a, .resume .b,
         .deliver 0, .deliver 1, .deliver 1, .deadline .b, .open_ 2, .srvRecv 2, .deliver 2])
       (fun s => errOf s .a == some .never && (s.cl .a).ph == .failed &&
         (s.cl .b).ph == .waiting && errOf s .b == none) = true := by
+  decide
+
+/-- The fixed server tells both seats `peer-closed`: each goes back to waiting
+    on the code with no error, and they link again with no press. -/
+theorem regress_ttl_frozen_pair :
+    witnesses .new (frozenPair ++ [.expire 0, .resume .a, .resume .b,
+        .deliver 0, .deliver 1, .deliver 1, .deadline .b,
+        .open_ 2, .srvRecv 2, .deliver 2, .open_ 3, .srvRecv 3,
+        .deliver 2, .deliver 3, .srvRecv 2, .deliver 3, .srvRecv 3, .deliver 2,
+        .dcOpen .a, .dcOpen .b])
+      bothLinked = true := by
   decide
 
 /-! ## Invariants -/
@@ -862,7 +883,7 @@ theorem teardown_cl : (teardown k s).cl = s.cl := by
     · split <;> simp [srvClose, push_cl]
     · split <;> simp [srvClose, push_cl]
   · rfl
-theorem expire_cl : (expire k s).cl = s.cl := by
+theorem expire_cl {cfg : Cfg} : (expire cfg k s).cl = s.cl := by
   unfold expire; split
   · split <;> simp [srvClose, push_cl]
   · split <;> simp [srvClose, teardown_cl, push_cl]
@@ -1449,34 +1470,35 @@ theorem sinv_teardown {s : State} (h : SInv s) (k : Nat) : SInv (teardown k s) :
       (by simp [teardown_cl, h.errs])
   · exact sinv_same_room h (mono_teardown k) hr (by simp [teardown_cl, h.errs])
 
-theorem mono_expire {s : State} (k : Nat) : Mono s (expire k s) := by
+theorem mono_expire {cfg : Cfg} {s : State} (k : Nat) : Mono s (expire cfg k s) := by
   unfold expire
   split
   · split
     · exact Mono.trans (Mono.trans (mono_room _) (mono_push _ (by simp))) (mono_srvClose _)
     · exact Mono.refl s
   · split
-    · exact Mono.trans (Mono.trans (mono_push _ (by simp)) (mono_teardown _)) (mono_srvClose _)
+    · exact Mono.trans (Mono.trans (mono_push _ (by unfold ttlMsg; split <;> simp))
+        (mono_teardown _)) (mono_srvClose _)
     · exact Mono.refl s
   · exact Mono.refl s
 
-theorem expire_room (s : State) (k : Nat) :
-    (expire k s).room = none ∨ (expire k s).room = s.room := by
+theorem expire_room {cfg : Cfg} (s : State) (k : Nat) :
+    (expire cfg k s).room = none ∨ (expire cfg k s).room = s.room := by
   unfold expire
   split
   · split
     · left; simp [srvClose, push_room]
     · right; rfl
   · split
-    · have := teardown_room (push k .never s) k
+    · have := teardown_room (push k (ttlMsg cfg) s) k
       simp only [srvClose, updK_room, push_room] at this ⊢
       exact this
     · right; rfl
   · right; rfl
 
 /-- The room's time: the room goes, or stays as it was. -/
-theorem sinv_expire {s : State} (h : SInv s) (k : Nat) : SInv (expire k s) := by
-  rcases expire_room s k with hr | hr
+theorem sinv_expire {cfg : Cfg} {s : State} (h : SInv s) (k : Nat) : SInv (expire cfg k s) := by
+  rcases expire_room (cfg := cfg) s k with hr | hr
   · exact sinv_mono h (mono_expire k) (by simp [hr]) (by simp [hr])
       (by simp [expire_cl, h.errs])
   · exact sinv_same_room h (mono_expire k) hr (by simp [expire_cl, h.errs])

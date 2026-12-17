@@ -1418,7 +1418,7 @@ until the friend's RESUME). So the TTL only meets a pair whose pages are
 both stopped, with sockets that still answer pings (a frozen socket is the
 90 s reaper's first). Every theorem of both models holds with it.
 
-**Low, open (model; read in the code too): both pages frozen past the 2
+**Low, fixed (model; read in the code too): both pages frozen past the 2
 minutes, one player must press Connect.** `LinkPairing.bug_ttl_fails_frozen_pair`:
 A waits, B pairs, both phones lock. The seat that runs out reads "the link
 never connected — try again", and `onSigMessage`'s `error` branch is
@@ -1427,11 +1427,15 @@ the friend, told `peer-closed`, goes back to waiting on the code for it
 (hub.rs:459-470). `witness_frozen_pair_links`: the same freeze woken
 earlier links with no press, as the reaper's silent end would. Either end
 could heal it: a paired expiry that closes both seats with `peer-closed`
-and no `error`, or that message taken as `sigRewait`. A redial is not hurt
+and no `error`, or that message taken as `sigRewait`. A redial was not hurt
 (`LinkRedial.witness_ttl_redials`: its `error` is `rsRestart`, both
-redial and resume).
+redial and resume). Fixed on the server: a paired expiry now tells both
+seats `peer-closed`, so both wait on the code again and link with no press
+(`LinkPairing.regress_ttl_frozen_pair`); a redial's open channels ignore it
+and resume with no redial at all (`LinkRedial.regress_ttl_no_redial`). The
+error trace stays on `Cfg.loudTtl`.
 
-**Low, open (read, not modelled): one more ROM after the start.**
+**Low, fixed (read, not modelled): one more ROM after the start.**
 d2ca419e1's guard on RB_ROM_BEGIN (web/netplay.js:1814) is `!rb.needRom ||
 rb.romBuf || rb.remoteRom`, and `rbStartIfReady` sets `rb.remoteRom` and
 `rb.romBuf` to null at the start (web/netplay.js:1915-1916). In a
@@ -1441,7 +1445,9 @@ one is kept in `rb.remoteRom` and, if the first came from the library (no
 `heldKey`), held in IndexedDB. Still at most one held ROM a session and
 only the agreed game; an honest friend never sends it. The iPhone's guard
 also needs `remoteRomLen == 0`, which the start does not clear; the web's
-could test `rb.remoteRomLen` the same way.
+could test `rb.remoteRomLen` the same way. Fixed: web, iOS and desktop all
+refuse a ROM_BEGIN once `remoteRomLen` is set or the session is `inited`
+(`web/tests/link-held-rom.test.mjs`).
 
 The one-HELLO rule drops nothing an honest friend sends: a HELLO goes once
 a session (`rbConnect`), and a resume or redial carries RESUME on the new

@@ -122,8 +122,9 @@ the code from another page is answered `bye` and closed. A redial socket's
 * The room's time (`expire`; hub.rs `room_until` / `expire_room` from
   `conn.rs` `on_deadline`, since 4e9531920), as in `LinkPairing`: a
   waiting room ends after 10 minutes, a paired one 2 minutes after its
-  pairing (Rust only); the seat whose task runs out is sent an `error` and
-  closed, the other told `peer-closed` and closed. Each pairing starts its
+  pairing (Rust only); both seats are told `peer-closed` and closed (at
+  f95db3657, `Cfg.loudTtl`: the seat whose task runs out was sent an
+  `error`, the other `peer-closed`). Each pairing starts its
   own 2 minutes (the join sets them; every other way out removes the
   room). A redial answers any `error` but "update" with `rsRestart`
   (`Down.err`). Unclocked, `expire` may fire on a waiting room once the
@@ -178,13 +179,14 @@ the code from another page is answered `bye` and closed. A redial socket's
   invariant `Inv` (`inv_init`, `inv_step`): each timer's callback finds
   the state it was armed for, an adopted channel has its answer timer, a
   pairing not yet open its deadline, a retry is armed only with no socket.
-* `witness_ttl_redials` (reviewed, with the note): both channels open and
-  both RESUMEs sent, both phones lock with their sockets still in the room,
-  and the paired room's 2 minutes run out. The side that reads the `error`
-  restarts and closes its adopted channel; the friend's drops with it, and
-  both redial and resume with no press. The TTL costs that pair one redial
-  (within the 180 s give-up), never the session by itself; `no_dead_end`
-  and `heard_only_after_end` hold with it in the machine.
+* `regress_ttl_no_redial`: both channels open and both RESUMEs sent, both
+  phones lock with their sockets still in the room, and the paired room's
+  2 minutes run out. Both read `peer-closed`, which an open channel
+  ignores, and both resume with no redial. On f95db3657
+  (`witness_ttl_redials`, `Cfg.loudTtl`) the side that read the `error`
+  restarted and closed its adopted channel, costing the pair one redial
+  (within the 180 s give-up). `no_dead_end` and `heard_only_after_end` hold
+  with the expiry in the machine, either way.
 * Witnesses (reviewed): `witness_happy`; `regress_early_resume` (the
   friend's RESUME before our open); `witness_unseen_socket_death` (a
   waiting socket dies unseen: re-rendezvous, the server drops the ghost
@@ -298,14 +300,19 @@ structure Room where
 structure Cfg where
   review : Bool
   note   : Bool
+  /-- A paired room's 2 minutes end with `peer-closed` to both seats (since
+      the fix after f95db3657); off, the seat that runs out is sent an error. -/
+  ttlQuiet : Bool := true
   deriving DecidableEq, Repr
 
 /-- netplay.js at fd7b0432, the prototype. -/
-def Cfg.pre : Cfg := ⟨false, false⟩
+def Cfg.pre : Cfg := ⟨false, false, true⟩
 /-- netplay.js at d22e0527, after the adversarial review. -/
-def Cfg.rev : Cfg := ⟨true, false⟩
+def Cfg.rev : Cfg := ⟨true, false, true⟩
 /-- With the server's goodbye note (`rbLeaveNote`, `leaveNote`). -/
-def Cfg.fix : Cfg := ⟨true, true⟩
+def Cfg.fix : Cfg := ⟨true, true, true⟩
+/-- The server at f95db3657: the paired room's time sends the error. -/
+def Cfg.loudTtl : Cfg := ⟨true, true, false⟩
 
 structure State where
   cl       : Cl → Client
@@ -437,14 +444,17 @@ def srvRecv (k : Nat) (s : State) : State :=
     | .sdp p => relay k p s
     | .bye => teardown k s
 
+/-- What the seat that runs out of a paired room's time is told. -/
+def ttlMsg (cfg : Cfg) : Down := if cfg.ttlQuiet then .peerClosed else .err
+
 /-- `expire_room` (hub.rs), from seat `k`'s `on_deadline`: a waiting room is
-    removed and its host told why and closed; a paired one goes through
-    `fail`: `k` is told why, `end` tells the other seat `peer-closed` and
+    removed and its host told why and closed; a paired one tells `k`
+    `peer-closed` (`ttlMsg`), `end` tells the other seat `peer-closed` and
     closes it, and `k` is closed. -/
-def expire (k : Nat) (s : State) : State :=
+def expire (cfg : Cfg) (k : Nat) (s : State) : State :=
   match s.room with
   | some ⟨h, none⟩ => if h = k then srvClose k (push k .err { s with room := none }) else s
-  | some ⟨h, some g⟩ => if h = k ∨ g = k then srvClose k (teardown k (push k .err s)) else s
+  | some ⟨h, some g⟩ => if h = k ∨ g = k then srvClose k (teardown k (push k (ttlMsg cfg) s)) else s
   | none => s
 
 /-- When `expire k` may fire (see the header). -/
@@ -734,7 +744,7 @@ def step (cfg : Cfg) (s : State) : Event → State
   | .arrive c => arrive cfg c s
   | .quit c => leave cfg c s
   | .srvNote c => leaveNote c s
-  | .expire k => expire k s
+  | .expire k => expire cfg k s
 
 inductive Reachable (cfg : Cfg) : State → Prop
   | init : Reachable cfg init
@@ -856,13 +866,21 @@ theorem regress_dead_end :
         .pcFail .b, .srvRecv 0] ++ redial2 2 3) bothResumed = true := by
   decide
 
-/-- Both channels open and both RESUMEs are sent, but both phones lock
-    before either arrives, the sockets still in the room past its 2
-    minutes. A's seat runs out first: A reads the `error` and restarts,
+/-- The same on the fixed server: both seats read `peer-closed`, which an
+    open channel ignores; both RESUMEs arrive and nobody redials. -/
+theorem regress_ttl_no_redial :
+    witnesses .fix (handshake ++ [.dcOpen .a, .dcOpen .b, .suspend .a, .suspend .b,
+        .expire 0, .wake .a, .wake .b, .deliver 0, .deliver 1, .arrive .a, .arrive .b])
+      bothResumed = true := by
+  decide
+
+/-- On f95db3657: both channels open and both RESUMEs are sent, but both
+    phones lock before either arrives, the sockets still in the room past
+    its 2 minutes. A's seat runs out first: A reads the `error` and restarts,
     closing its adopted channel; B's drops with it and B restarts too.
     Both redial and resume with no press. -/
 theorem witness_ttl_redials :
-    witnesses .fix (handshake ++ [.dcOpen .a, .dcOpen .b, .suspend .a, .suspend .b,
+    witnesses .loudTtl (handshake ++ [.dcOpen .a, .dcOpen .b, .suspend .a, .suspend .b,
         .expire 0, .wake .a, .wake .b, .deliver 0, .dcClose .b] ++ redial2 2 3)
       bothResumed = true := by
   decide
@@ -1081,7 +1099,7 @@ theorem keep_teardown {s : State} (k : Nat) : Keep s (teardown k s) := by
       · exact h0
   · exact h0
 
-theorem keep_expire {s : State} (k : Nat) : Keep s (expire k s) := by
+theorem keep_expire {cfg : Cfg} {s : State} (k : Nat) : Keep s (expire cfg k s) := by
   unfold expire
   split
   · split
@@ -2075,14 +2093,15 @@ theorem mono_teardown {s : State} (k : Nat) : Mono s (teardown k s) := by
       · exact h0
   · exact h0
 
-theorem mono_expire {s : State} (k : Nat) : Mono s (expire k s) := by
+theorem mono_expire {cfg : Cfg} {s : State} (k : Nat) : Mono s (expire cfg k s) := by
   unfold expire
   split
   · split
     · exact (mono_room _).trans ((mono_push _ (by intro h; cases h)).trans (mono_srvClose _))
     · exact Mono.refl s
   · split
-    · exact (mono_push _ (by intro h; cases h)).trans ((mono_teardown _).trans (mono_srvClose _))
+    · exact (mono_push _ (by unfold ttlMsg; split <;> (intro h; cases h))).trans
+        ((mono_teardown _).trans (mono_srvClose _))
     · exact Mono.refl s
   · exact Mono.refl s
 

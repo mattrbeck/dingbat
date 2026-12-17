@@ -139,11 +139,14 @@ no RESUME in 10 s, ICE failure, the server dropping a socket) is one
   (or, to an older build that does not name its ROM, at the friend's
   yes), so `needRom` is already set; and setup never spans a drop (no
   drop redials before `started`: `rbCanResume` needs it, and the retry
-  code is dealt only after it). By reading, not modelled. One gap, also by
-  reading (FINDINGS): `rbStartIfReady` drops `rb.remoteRom` and
-  `rb.romBuf` at the start, so a cross-game session's guard lets one more
-  ROM_BEGIN through afterwards (the iPhone's, keyed on `remoteRomLen`,
-  does not).
+  code is dealt only after it). By reading, not modelled. The gap found
+  then (`rbStartIfReady` drops `rb.remoteRom` and `rb.romBuf` at the start,
+  so one more ROM_BEGIN got through) is closed: the guard also refuses
+  once `remoteRomLen` is set or the session is `inited`.
+* Checked again for the state held to the yes (2026-12-16): the HELLO
+  branch now also sends our state when the games match (`rbSendOurState`,
+  once, never after the start: `stateSent` is set by then and `localState`
+  dropped). Still no modelled message; the hold is `LinkConsent`'s.
 
 ## Results
 
