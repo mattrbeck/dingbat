@@ -22,7 +22,13 @@ whether the game has just been saved. Then:
     such in the prompt
   - once in play, the prompt says to look for a way to save (and --hint
     can say where)
+  - a press is also rewound when the lead emulator, given the same frames
+    with nothing pressed, ends on the same frame: the game took no notice
   - an answer below `--escalate` confidence goes to the fallback model
+  - once in play with no save, every SWEEP_EVERY steps each menu button is
+    pressed in turn and the screen read for SAVE (the screen reader, no
+    model call); a menu that shows one stays open. After --play-budget
+    steps in play with no save, it gives up
   - checkpoints are taken the first time a screen reads as the title, the
     first time it reads as play, and at the save
   - it stops once the save reads as done, or the lead emulator's battery
@@ -39,6 +45,7 @@ import datetime
 import hashlib
 import json
 import os
+import re
 import shutil
 import sys
 
@@ -49,6 +56,7 @@ import decide  # noqa: E402
 import emu as emulib  # noqa: E402
 import img  # noqa: E402
 import saves as saveslib  # noqa: E402
+import screen  # noqa: E402
 import session as sessionlib  # noqa: E402
 
 OUT = os.environ.get('PLAYTEST_OUT', os.path.join(HERE, 'out'))
@@ -61,6 +69,12 @@ SAVE_WRITE = 60        # frames past the last battery write, then the checkpoint
 SURE = 0.8             # a yes/no answer counts from this probability
 PLAY_AFTER = 60        # with no title seen, "in play" counts from this step
 TEXTS = 3              # lines of game text remembered for the prompt
+PLAY_BUDGET = 200      # steps from the first "in play" to a save, or stop
+NO_PLAY_AFTER = 70     # steps past the title that stand in for "in play"
+SWEEP_AFTER = 30       # steps in play with no save before the menus are swept
+SWEEP_EVERY = 60
+SWEEP_KEYS = ('START', 'SELECT', 'B', 'R', 'L')
+SAVE_WORDS = re.compile(r'\b(SAVE|RECORD|DIARY|REPORT)\b', re.I)
 
 CHECKS = {
     'title': 'The screen is the game\'s title screen (the logo, usually with PRESS START).',
@@ -73,6 +87,18 @@ CHECKS = {
 LOAD_CHECKS = {k: v for k, v in CHECKS.items() if k != 'saved'}
 
 
+def ident_of(h, read):
+    """What makes two screens the same one for the prompt's "come up N
+    times": the text and the highlighted entry when there is text (an
+    animated menu never repeats a frame hash), else the frame hash. Buttons
+    tried and presses undone go by the exact frame: the same text can be a
+    different screen (a chess move leaves the board's text as it was)."""
+    words = read['text'].split()
+    if len(words) < 2:
+        return h
+    return 'T:' + screen.normalize(read['text']) + '|' + screen.normalize(read.get('selected') or '')
+
+
 def yes_no(statement):
     return {'type': 'choice', 'instructions': f'Is this true of the screen now? {statement}',
             'criteria': {'yes': 'It is true.', 'no': 'It is not true.'}}
@@ -80,7 +106,7 @@ def yes_no(statement):
 
 class Driver:
     def __init__(self, name, rom, title, goal, model, fallback, escalate, emus, rtc, save=None, log=print,
-                 seek_save=False):
+                 seek_save=False, targets=()):
         self.name = name
         self.title = title
         self.goal = goal
@@ -94,8 +120,14 @@ class Driver:
         os.makedirs(os.path.join(self.dir, 'screens'), exist_ok=True)
         self.history, self.prev = [], None
         self.texts = []
+        self.text = ''         # the screen's text now
+        self.text_log = []     # (step, normalized text) of every screen with words
+        self.targets = set(targets)   # [load]: texts that mean the saved game is back
+        self.in_play_at = None
+        self.title_at = None
+        self.swept_at = None
         self.split = None      # (step, frame, key) since which the emulators' screens differ
-        self.seen, self.tried = {}, {}
+        self.seen, self.tried, self.seen_frames = {}, {}, {}
         self.checkpoints = set()
         self.calls, self.cost, self.steps = 0, 0.0, 0
         self.seek_save = seek_save
@@ -110,10 +142,13 @@ class Driver:
         img.write_png(png, img.upscale(img.read_ppm(ppm), 2))
         # directions given in a text box are gone once it closes: keep the
         # last few sentences the game showed
-        text = self.sess.reader.read(ppm, key=h)['text'].replace(' | ', ' ')
+        r = self.sess.reader.read(ppm, key=h)
+        text = self.text = r['text'].replace(' | ', ' ')
+        if len(text.split()) >= 3:
+            self.text_log.append((self.steps, screen.normalize(text)))
         if len(text.split()) >= 4 and not any(text in t or t in text for t in self.texts[-1:]):
             self.texts = (self.texts + [text[:160]])[-TEXTS:]
-        return h, png
+        return h, png, ident_of(h, r)
 
     def do(self, *lines):
         for line in lines:
@@ -180,24 +215,75 @@ class Driver:
     def act(self, key):
         self.do('wait 60' if key == 'WAIT' else f'press {key} hold={HOLD} after={AFTER}')
 
+    def ignored(self):
+        """After a press from mark `try`: True when the lead emulator ends on
+        the same frame with nothing pressed, i.e. the game took no notice
+        (an animated screen changes either way, so comparing with the
+        screen before the press cannot tell). Only the lead runs it."""
+        lead, name = self.lead, self.lead.name
+        pressed, frame, held = lead.hash(), lead.frame, lead.held
+        tmp = os.path.join(self.sess.dir, f'idle-{name}.state')
+        lead.state_save(tmp)
+        lead.state_load(os.path.join(self.sess.dir, f'mark-try-{name}.state'))
+        sessionlib.restore_keys(lead, self.sess.marks['try'][2][name][1])
+        lead.run(HOLD + AFTER)
+        idle = lead.hash()
+        lead.state_load(tmp)
+        lead.frame = frame
+        sessionlib.restore_keys(lead, held)
+        return idle == pressed
+
+    def read(self):
+        ppm = os.path.join(self.dir, 'screens', 'now.ppm')
+        self.lead.shot(ppm)
+        h = self.lead.hash()
+        return h, self.sess.reader.read(ppm, key=h)
+
+    def read_text(self):
+        return self.read()[1]['text'].replace(' | ', ' ')
+
+    def sweep(self):
+        """Opens each menu button in turn and reads the screen for a save
+        entry (the screen reader, no model call); the first that shows one
+        stays open, the rest are rewound."""
+        self.swept_at = self.steps
+        for key in SWEEP_KEYS:
+            self.do('mark sweep')
+            self.act(key)
+            m = SAVE_WORDS.search(self.read_text())
+            if m:
+                self.history.append(f'pressed {key}')
+                self.log(f'   sweep at step {self.steps}: {key} shows "{m.group(0)}"')
+                return key
+            self.do('rewind sweep')
+        self.log(f'   sweep at step {self.steps}: no menu shows a save')
+        return None
+
     def checkpoint(self, name):
         if name not in self.checkpoints:
+            if name == 'in_play':
+                self.in_play_at = self.steps
+            if name == 'title':
+                self.title_at = self.steps
             self.checkpoints.add(name)
             self.do(f'checkpoint {name} window=30')
             self.log(f'   checkpoint {name} at step {self.steps}')
 
     def step(self, checks):
-        h, png = self.screen()
-        self.seen[h] = self.seen.get(h, 0) + 1
+        h, png, ident = self.screen()
+        self.seen[ident] = self.seen.get(ident, 0) + 1
+        self.seen_frames[h] = self.seen_frames.get(h, 0) + 1
         tried = self.tried.setdefault(h, set())
         note = []
         if self.texts:
             note.append('Text the game showed recently, oldest first: '
                         + ' / '.join(f'"{t}"' for t in self.texts) + '.')
-        if self.seek_save and 'in_play' in self.checkpoints:
-            note.append(SEEK_SAVE)
-        if self.seen[h] >= LOOP:
-            note.append(f'This screen has come up {self.seen[h]} times: do something not yet done here'
+        if self.seek_save and ('in_play' in self.checkpoints or (
+                self.title_at is not None and self.steps - self.title_at >= NO_PLAY_AFTER)):
+            m = SAVE_WORDS.search(self.text)
+            note.append(f'The screen shows "{m.group(0)}": choose it to save.' if m else SEEK_SAVE)
+        if self.seen[ident] >= LOOP:
+            note.append(f'This screen has come up {self.seen[ident]} times: do something not yet done here'
                         + (f' (already pressed: {", ".join(sorted(tried))})' if tried else '') + '.')
         button, flags = self.ask(png, checks, ' '.join(note))
         probs = button.get('probabilities') or {}
@@ -217,6 +303,10 @@ class Driver:
         # is not
         if flags.get('playing', 0) >= SURE and ('title' in self.checkpoints or self.steps >= PLAY_AFTER):
             self.checkpoint('in_play')
+        # a game that never reads as play is back when a screen from just
+        # before its save comes up again
+        elif self.targets and 'title' in self.checkpoints and screen.normalize(self.text) in self.targets:
+            self.checkpoint('in_play')
         if flags.get('saved', 0) >= SURE:
             record['pressed'] = 'SAVED'
             self.trace.write(json.dumps(record) + '\n')
@@ -227,7 +317,12 @@ class Driver:
             self.do('mark try')
             self.act(key)
             after = self.lead.hash()
-            if after == h or (key != 'WAIT' and self.seen.get(after, 0) >= LOOP):
+            if key != 'WAIT' and after != h and self.ignored():
+                record['rejected'].append(key)
+                record.setdefault('ignored', []).append(key)
+                self.do('rewind try')
+                continue
+            if after == h or (key != 'WAIT' and self.seen_frames.get(after, 0) >= LOOP):
                 record['rejected'].append(key)
                 self.do('rewind try')
                 if after != h and looping is None:
@@ -262,9 +357,21 @@ class Driver:
         self.trace.flush()
         return 'saved' if record['battery'] else None
 
-    def play(self, checks, max_steps, until):
+    def play(self, checks, max_steps, until, play_budget=PLAY_BUDGET):
         """Steps until `until(flags)` or the budget; True when reached."""
         while self.steps < max_steps:
+            # a card or golf game may never read as "in play": count from a
+            # while after the title then
+            anchor = self.in_play_at
+            if anchor is None and self.title_at is not None and self.steps - self.title_at >= NO_PLAY_AFTER:
+                anchor = self.title_at + NO_PLAY_AFTER
+            if until == 'saved' and anchor is not None:
+                if self.steps - anchor >= play_budget:
+                    self.log(f'   stopping: {play_budget} steps in play and no save')
+                    return False
+                if self.steps - anchor >= SWEEP_AFTER and \
+                        (self.swept_at is None or self.steps - self.swept_at >= SWEEP_EVERY):
+                    self.sweep()
             self.steps += 1
             if self.step(checks) == 'saved' and until == 'saved':
                 return True
@@ -275,7 +382,8 @@ class Driver:
         return False
 
 
-def drive(rom, name, title, goal, model, fallback, escalate, emus, rtc, max_steps, log=print):
+def drive(rom, name, title, goal, model, fallback, escalate, emus, rtc, max_steps, log=print,
+          play_budget=PLAY_BUDGET):
     """`goal` may carry a hint on where the game saves (--hint)."""
     for sec in ('new', 'load'):
         shutil.rmtree(os.path.join(OUT, 'drive', f'{name}-{sec}'), ignore_errors=True)
@@ -286,15 +394,17 @@ def drive(rom, name, title, goal, model, fallback, escalate, emus, rtc, max_step
     d = Driver(name + '-new', rom, title, goal, model, fallback, escalate, emus, rtc, log=log, seek_save=True)
     saved = False
     try:
-        saved = d.play(CHECKS, max_steps, 'saved')
-        if d.split:
-            log(f'[new] the emulators\' screens differ from step {d.split[0]} (frame {d.split[1]}, '
-                f'after {d.split[2]}) to the end: check the route\'s saves before trusting it')
+        saved = d.play(CHECKS, max_steps, 'saved', play_budget)
         if saved:
             if not d.settle():
                 log('[new] a battery file was still changing after 1200 frames')
             d.do(f'wait {SAVE_WRITE}')
+            if len({ex.emu.hash() for ex in d.sess.execs.values()}) <= 1:
+                d.split = None      # apart only while one emulator was still saving
             d.checkpoint('saved')
+        if d.split:
+            log(f'[new] the emulators\' screens differ from step {d.split[0]} (frame {d.split[1]}, '
+                f'after {d.split[2]}) to the end: check the route\'s saves before trusting it')
         new_script = d.sess.render()
     finally:
         d.sess.close()
@@ -312,8 +422,10 @@ def drive(rom, name, title, goal, model, fallback, escalate, emus, rtc, max_step
     if saved and saves:
         log('[load]')
         goal_load = 'continue the saved game until it is being played again'
+        last = d.text_log[-1][0] if d.text_log else 0
+        targets = {t for st, t in d.text_log if st >= last - 30}
         dl = Driver(name + '-load', rom, title, goal_load, model, fallback, escalate, list(saves), rtc,
-                    save=saves, log=log)
+                    save=saves, log=log, targets=targets)
         try:
             back = dl.play(LOAD_CHECKS, max_steps // 2, 'playing')
             load_script = dl.sess.render()
@@ -356,11 +468,13 @@ def main():
     ap.add_argument('--emus', default=','.join(sessionlib.AUTHORING))
     ap.add_argument('--rtc', type=int, default=DEFAULT_RTC)
     ap.add_argument('--max-steps', type=int, default=400)
+    ap.add_argument('--play-budget', type=int, default=PLAY_BUDGET,
+                    help='steps from the first in-play screen to a save before giving up')
     a = ap.parse_args()
     title = a.title or os.path.splitext(os.path.basename(a.rom))[0]
     goal = f'{a.goal} ({a.hint})' if a.hint else a.goal
     drive(a.rom, a.name, title, goal, a.model, a.fallback or None, a.escalate, a.emus.split(','), a.rtc,
-          a.max_steps)
+          a.max_steps, play_budget=a.play_budget)
 
 
 if __name__ == '__main__':

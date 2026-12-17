@@ -1,5 +1,5 @@
 //! dingbat_driver's biosdrvtrace commands (apulog, swilog, pcwatch,
-//! rundigest). The core's hooks are fn pointers, so their captured
+//! keyreads, rundigest). The core's hooks are fn pointers, so their captured
 //! variables are thread_locals.
 
 use dingbat_core::gba::*;
@@ -23,6 +23,9 @@ thread_local! {
     static T0: Cell<i64> = const { Cell::new(0) };
     static NUM: Cell<u32> = const { Cell::new(0) };
     static REGS: RefCell<String> = const { RefCell::new(String::new()) };
+    static KEY_READS: Cell<isize> = const { Cell::new(0) };
+    static KEY_FRAMES: Cell<isize> = const { Cell::new(0) };
+    static KEY_LAST: Cell<isize> = const { Cell::new(-1) };
 }
 
 pub fn set_frame(f: isize) {
@@ -69,6 +72,18 @@ fn watch_pc(_emu: &mut Gba, pc: u32) {
             WILD_FRAME.with(|c| c.set(FRAME.with(|c| c.get())));
         }
         WILD_COUNT.with(|c| c.set(c.get() + 1));
+    }
+}
+
+/// keyreads: CPU reads of KEYINPUT, and the frames they fell in
+fn key_read(_emu: &mut Gba, address: u32) {
+    if address & 0xFFFFFEu32 == 0x130u32 {
+        let f = FRAME.with(|c| c.get());
+        KEY_READS.with(|c| c.set(c.get() + 1));
+        if KEY_LAST.with(|c| c.get()) != f {
+            KEY_LAST.with(|c| c.set(f));
+            KEY_FRAMES.with(|c| c.set(c.get() + 1));
+        }
     }
 }
 
@@ -192,6 +207,24 @@ impl Trace {
             WILD_FIRST.with(|c| c.get()) as u32,
             WILD_FRAME.with(|c| c.get())
         )
+    }
+
+    pub fn keyreads_on(&self) {
+        BD_IO_READ_HOOK.with(|c| c.set(Some(key_read)));
+    }
+
+    /// "ok READS FRAMES LAST_FRAME" since the last report: reads of
+    /// KEYINPUT, frames with at least one, the last such frame (-1: none yet)
+    pub fn keyreads_report(&self) -> String {
+        let out = format!(
+            "ok {} {} {}",
+            KEY_READS.with(|c| c.get()),
+            KEY_FRAMES.with(|c| c.get()),
+            KEY_LAST.with(|c| c.get())
+        );
+        KEY_READS.with(|c| c.set(0));
+        KEY_FRAMES.with(|c| c.set(0));
+        out
     }
 
     pub fn close_apulog(&self) {

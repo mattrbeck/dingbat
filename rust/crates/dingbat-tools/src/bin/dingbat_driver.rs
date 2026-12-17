@@ -5,7 +5,7 @@
 //!                       [--no-waitloop] [--audio PATH] [--mp2k-hle]
 //!                       [--no-fifo-interp] [--hle]
 //!
-//! The trace commands (apulog, swilog, pcwatch, rundigest) need this bin
+//! The trace commands (apulog, swilog, pcwatch, keyreads, rundigest) need this bin
 //! built with `--features biosdrvtrace` (into its own --target-dir); without
 //! it they answer "err build with --features biosdrvtrace".
 //!
@@ -334,6 +334,21 @@ fn main() {
                             reply("ok");
                         } else {
                             reply(&tr.pcwatch_report());
+                        }
+                    }
+                    #[cfg(not(feature = "biosdrvtrace"))]
+                    reply("err build with --features biosdrvtrace");
+                }
+                "keyreads" => {
+                    // keyreads on | keyreads -> "READS FRAMES LAST_FRAME" since the
+                    // last report (biosdrvtrace feature)
+                    #[cfg(feature = "biosdrvtrace")]
+                    {
+                        if parts.len() > 1 && parts[1] == "on" {
+                            tr.keyreads_on();
+                            reply("ok");
+                        } else {
+                            reply(&tr.keyreads_report());
                         }
                     }
                     #[cfg(not(feature = "biosdrvtrace"))]

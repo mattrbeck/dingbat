@@ -317,7 +317,14 @@ first save, in a lockstep session on the authoring emulators, so its steps
 come out as a frozen script (`out/drive/<sha1>.play`). Code does what the
 models cannot: a press or wait that changes nothing, or a press that loops
 back to a screen seen three times, is rewound and the next likeliest button
-tried; an unsure answer (`--escalate`) goes to a second model. Once in play
+tried, and so is a press after which the lead emulator ends on the same
+frame it reaches with nothing pressed (an animated screen changes either
+way); an unsure answer (`--escalate`) goes to a second model. Once in play
+with no save, it presses each menu button in turn and reads the screen for
+SAVE, keeping the menu that shows one, and gives up after `--play-budget`
+steps in play (200). Whether a game reads KEYINPUT says little: on 16
+routes the games read it in 88-100% of frames, ignoring input or not, and
+9 of ~1,900 presses fell where they did not (`keyreads`, trace build). Once in play
 the prompt asks for a way to save (`--hint` says where, when known), and
 the save counts as done when the lead emulator's battery file changes after
 the title (a profile written at new game counts), even if the model missed
@@ -414,6 +421,7 @@ command with `ok [...]` or `err ...`:
 | `runwild F` / `runpc F LO HI` / `runpct F LO HI` / `watchw F ADDR` | step for up to F frames until the CPU executes where no code lives / the PC is in [LO, HI) (`runpct`: in Thumb state) / the word at ADDR changes; replies `hit` or `none`, the frame, the last 48 jumps as `FROM>TO` with T/A and r13, then r0..r15 (dingbat) |
 | `cpu` | `HALTED STOPPED PC`: whether the CPU sits in Halt or Stop (SWI 2/3) and r15; a game asleep in Stop mode waits for its wake keys (dingbat) |
 | `pcwatch on` / `pcwatch` | count instructions executed where no code lives (above the BIOS, I/O, the save chip, above the address space); replies `COUNT FIRST_PC FIRST_FRAME` (dingbat trace build) |
+| `keyreads on` / `keyreads` | reads of KEYINPUT since the last report: `READS FRAMES LAST_FRAME` (frames with a read; the last one, -1 for none yet) (dingbat trace build) |
 | `pft PC N PATH` | run to r15 == PC, then N steps with the prefetch log to PATH (the Rust driver has no prefetch log: it answers `err`) |
 | `quit` | flush the battery file and exit |
 

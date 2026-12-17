@@ -1,0 +1,273 @@
+@title The Sims 2: Pets (USA)
+@file Sims 2, The - Pets (U).gba
+@game B4OE
+@chip FLASH512
+@frozen dingbat-bios,mgba,nba
+# start a new game and play to the first point where the game can be saved, then save it.
+# Route found by drive.py (openrouter:typesafe/jev-1.16, openrouter:google/gemini-decision-2 below 70% confidence, 2026-12-17).
+# the save is SELECT > Save in play (found by the menu sweep); saves identical on all three, mgba a few frames off the other two from in_play on.
+
+[new]
+wait 60
+wait 60
+wait 60
+wait 60
+press A after=40
+wait 60
+wait 60
+wait 60
+wait 60
+wait 60
+wait 60
+wait 60
+wait 60
+checkpoint title window=30
+wait 60
+wait 60
+wait 60
+press START after=40
+press DOWN after=40
+press UP after=40
+press A after=40
+press A after=40
+press A after=40
+press A after=40
+press A after=40
+press DOWN after=40
+press A after=40
+press A after=40
+press A after=40
+press A after=40
+press A after=40
+press A after=40
+press RIGHT after=40
+press A after=40
+press RIGHT after=40
+press A after=40
+press A after=40
+press A after=40
+press RIGHT after=40
+press A after=40
+press RIGHT after=40
+press A after=40
+press RIGHT after=40
+press DOWN after=40
+press A after=40
+press RIGHT after=40
+press A after=40
+press RIGHT after=40
+press A after=40
+press DOWN after=40
+press A after=40
+press DOWN after=40
+press DOWN after=40
+press DOWN after=40
+press A after=40
+press DOWN after=40
+press A after=40
+press A after=40
+wait 60
+wait 60
+checkpoint in_play window=30
+wait 60
+wait 60
+press A after=40
+press A after=40
+press A after=40
+press A after=40
+press A after=40
+press A after=40
+press A after=40
+press A after=40
+press A after=40
+press A after=40
+press A after=40
+press A after=40
+press A after=40
+press A after=40
+press A after=40
+press A after=40
+press A after=40
+press A after=40
+press A after=40
+press A after=40
+press A after=40
+press A after=40
+press A after=40
+press A after=40
+wait 60
+wait 60
+wait 60
+wait 60
+wait 60
+wait 60
+wait 60
+wait 60
+press A after=40
+press A after=40
+press A after=40
+press A after=40
+press A after=40
+wait 60
+wait 60
+press START after=40
+press R after=40
+press R after=40
+press R after=40
+press R after=40
+press L after=40
+press L after=40
+press L after=40
+press L after=40
+press B after=40
+press RIGHT after=40
+press RIGHT after=40
+press RIGHT after=40
+press RIGHT after=40
+press RIGHT after=40
+press RIGHT after=40
+press RIGHT after=40
+press RIGHT after=40
+press RIGHT after=40
+press RIGHT after=40
+press RIGHT after=40
+press RIGHT after=40
+press RIGHT after=40
+press RIGHT after=40
+press RIGHT after=40
+press RIGHT after=40
+press RIGHT after=40
+press RIGHT after=40
+press RIGHT after=40
+press RIGHT after=40
+press RIGHT after=40
+press RIGHT after=40
+press RIGHT after=40
+press RIGHT after=40
+wait 60
+wait 60
+press RIGHT after=40
+press RIGHT after=40
+press RIGHT after=40
+press RIGHT after=40
+wait 60
+wait 60
+wait 60
+wait 60
+wait 60
+wait 60
+press START after=40
+press RIGHT after=40
+press R after=40
+press B after=40
+press SELECT after=40
+press DOWN after=40
+press DOWN after=40
+press DOWN after=40
+press UP after=40
+press B after=40
+wait 60
+wait 60
+wait 60
+checkpoint saved window=30
+
+[load]
+wait 60
+wait 60
+wait 60
+press A after=40
+wait 60
+wait 60
+wait 60
+wait 60
+wait 60
+wait 60
+wait 60
+wait 60
+checkpoint title window=30
+wait 60
+wait 60
+wait 60
+press START after=40
+press DOWN after=40
+press UP after=40
+press DOWN after=40
+press UP after=40
+press DOWN after=40
+press UP after=40
+press DOWN after=40
+press UP after=40
+press DOWN after=40
+press UP after=40
+press DOWN after=40
+press UP after=40
+press DOWN after=40
+press UP after=40
+press DOWN after=40
+press UP after=40
+press A after=40
+press B after=40
+press START after=40
+press DOWN after=40
+press UP after=40
+press DOWN after=40
+press UP after=40
+press DOWN after=40
+press UP after=40
+press A after=40
+press A after=40
+press A after=40
+press A after=40
+press A after=40
+press A after=40
+press A after=40
+press A after=40
+press A after=40
+press A after=40
+press A after=40
+press B after=40
+press B after=40
+press A after=40
+press DOWN after=40
+press A after=40
+press RIGHT after=40
+press A after=40
+press RIGHT after=40
+press A after=40
+press A after=40
+press RIGHT after=40
+press A after=40
+press RIGHT after=40
+press RIGHT after=40
+press RIGHT after=40
+press A after=40
+press RIGHT after=40
+press DOWN after=40
+press A after=40
+press LEFT after=40
+press A after=40
+press B after=40
+press B after=40
+press B after=40
+press B after=40
+press B after=40
+press B after=40
+press A after=40
+press A after=40
+press RIGHT after=40
+press RIGHT after=40
+press A after=40
+press DOWN after=40
+press A after=40
+press DOWN after=40
+press DOWN after=40
+press DOWN after=40
+press DOWN after=40
+press DOWN after=40
+press RIGHT after=40
+press RIGHT after=40
+press A after=40
+press A after=40
+wait 60
+checkpoint in_play window=30
+wait 60
