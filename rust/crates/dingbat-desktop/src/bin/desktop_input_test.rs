@@ -464,6 +464,8 @@ fn main() {
         do_assert!(!p.slot_save(5, true) && !p.slot_save(3, true));
         do_assert!(!p.states_due(true), "still parked");
         do_assert!(p.states_due(false) && p.slots == [3, 5], format!("{:?}", p.slots));
+        p.slot_delete(3);
+        do_assert!(p.slots == [5], "a Save still waiting undoes the slot's Delete");
         p.clear();
         do_assert!(!p.states_due(false));
     }

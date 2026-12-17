@@ -941,7 +941,9 @@ pub fn refresh_state_slots(app: &mut App) {
     }
 }
 
-fn process_pending_saves(app: &mut App) {
+/// The saves asked for. The core is at a frame boundary. A failure is a modal
+/// notice: the Save States window may be closed, or another game's, by now.
+pub fn process_pending_saves(app: &mut App) {
     if std::mem::take(&mut app.pending.save) {
         if !save_state_slot(app, 0) {
             // The write goes to a temp file first, so the slot is as it was.
@@ -952,11 +954,11 @@ fn process_pending_saves(app: &mut App) {
         mark_stale(&mut app.save_states);
     }
     for slot in std::mem::take(&mut app.pending.slots) {
-        let saved = save_state_slot(app, slot);
-        mark_stale(&mut app.save_states);
-        if !saved {
-            app.save_states.notice = SLOT_SAVE_FAILED.to_string();
+        if !save_state_slot(app, slot) {
+            app.state_notice = SLOT_SAVE_FAILED.to_string();
+            app.state_notice_hint = last_state_error();
         }
+        mark_stale(&mut app.save_states);
     }
 }
 

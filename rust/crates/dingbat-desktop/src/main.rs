@@ -632,6 +632,7 @@ impl SaveStatesHost for App {
         true
     }
     fn on_delete(&mut self, slot: isize) {
+        self.pending.slot_delete(slot);
         delete_state_slot(self, slot);
     }
 }
@@ -1541,6 +1542,8 @@ fn main() {
     if app.online.is_some() {
         online_link::quitting(app);
     }
+    // A save asked for just before Quit, or held back by the link
+    guard_core(app, process_pending_saves);
     flush_saves(app);
     input_log_close(app);
     // Last first: the UI textures, the presenter, the window, SDL
