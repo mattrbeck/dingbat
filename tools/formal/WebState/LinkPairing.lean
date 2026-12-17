@@ -1,6 +1,6 @@
 -- What this models, for tools/formal/anchors.mjs (which lists stale models):
 -- @models web/netplay.js: armManualFallback makeSession netFail netShutdown onSigMessage rtcGaveUp sigConnect sigDialAgain sigRedial sigRendezvous sigRewait startRtc wireChannel on:click
--- @models rust/crates/dingbat-signaling/src/hub.rs: on_message relay rendezvous evict_stale_seat leave_room end close close_with fail send normalize_id
+-- @models rust/crates/dingbat-signaling/src/hub.rs: on_message relay rendezvous evict_stale_seat leave_room end close close_with fail send normalize_id room_until expire_room
 -- @models rust/crates/dingbat-signaling/src/conn.rs: websocket on_bytes on_deadline write_loop
 -- @models web/signaling/server.js: attach leave closeRoom relayFrom normalizeId
 
@@ -88,13 +88,38 @@ without anyone pressing Connect again. The fixes, by function:
   completion on one thread, so each is one event here) and its twin
   server.js; they match on every transition modelled (2026-12-15: create,
   join, a third arrival, relay, a stale seat, close, socket death, who is
-  told what and in which order). Not modelled: the per-address caps, the
-  rendezvous rate limit, the room TTL, the relay allowlist and byte budget,
+  told what and in which order), except that only Rust ends a paired room
+  on time (`expire`, below; server.js leaves that to its reaper). Not modelled: the per-address caps (since
+  4e9531920 an IPv6 /48 counted beside its /64), the
+  rendezvous rate limit, the relay allowlist and byte budget,
   the 64 KB message cap and the Rust outbox bound (a client that stops
   reading is ended). Each ends a socket with an `error` (the client's
   `netFail`) or without a word, and the latter is `die` then `srvNotice`.
   So is a socket that has not rendezvoused 30 s after it connected (Rust
   drops it silently; server.js sends "no rendezvous" first).
+* The room's time (`expire`; hub.rs `room_until` / `expire_room`, run from
+  `conn.rs` `on_deadline`, both since 4e9531920). A waiting room ends after
+  10 minutes, "nobody joined — try again" to its host (both servers); a
+  paired room 2 minutes after the pairing (`PAIRED_TTL`, Rust only):
+  "the link never connected — try again" to the seat whose socket task
+  ran out first, `peer-closed` to the other, both closed. Each pairing
+  starts its own 2 minutes: the guest's join sets `expires` (hub.rs:355),
+  and every other way out of a room (`end`, `evict_stale_seat`,
+  `leave_note`, the expiry itself) removes it, so a rendezvous after any
+  of them (a redial, back to waiting, a stale seat dropped) makes a new
+  room. The model has no clock; it bounds when each may fire instead. A
+  waiting room may run out whenever the server has read everything its
+  host sent (an arrival on the wire is read within a round trip). A
+  paired one only when, besides, both players' pages are suspended and
+  neither socket is dead: a page whose JavaScript runs leaves its pairing
+  within its own 20 s deadline (`startRtc`, `RTC_CONNECT_DEADLINE`; the
+  channel's `onopen`, `sigRewait` and `netFail` each close the socket,
+  which the server reads within a round trip), and a dead socket's last
+  frame came within that deadline, so the 90 s reaper takes it first. The
+  bound admits more than the code can do (a suspended page's frozen socket
+  does not answer pings either, so the reaper would come first there too):
+  the TTL reaches a page as an `error` only if its socket kept answering
+  pings while its JavaScript was stopped.
 * The 90 s reaper: Rust pings a socket quiet for 30 s and drops it after
   90 s with nothing received (`conn.rs`); server.js sweeps every 30 s, so
   90 to 120 s. A server close is a TCP shutdown after the queued frames
@@ -102,6 +127,16 @@ without anyone pressing Connect again. The fixes, by function:
   delivers what came first, then `onclose` (`srvClosed`).
 
 ## Results
+
+On the code at f95db3657 (open, `bug_ttl_fails_frozen_pair`): both pages
+suspended after pairing, past the 2 minutes, with their sockets alive. The
+seat that runs out first reads "the link never connected — try again"
+(`onSigMessage`'s `error` is `netFail`), so that player must press Connect
+again, while the friend, told `peer-closed`, goes back to waiting on the
+code for it. Without the TTL (`witness_frozen_pair_links`) the same freeze
+links on waking with no press. Only a pair whose pages both stopped for
+the whole 2 minutes meets it; every other pairing has ended by then
+(`expire`'s bound, above).
 
 Refuted on the code as it was (`bug_*`), every trace from a fresh start
 with an open path between the players:
@@ -137,6 +172,7 @@ server never answers "code in use" (`no_in_use`) and never seats one page
 twice (`seats_distinct`); the fixed client never shows "The other side
 left" (`no_peer_left`) and only says "strict NAT" after two pairings in a
 row that exchanged descriptions and still did not open (`nat_after_two_strikes`).
+All four hold with the rooms' time (`expire`, 2026-12-16) in the machine.
 -/
 namespace WebState.LinkPairing
 
@@ -165,6 +201,8 @@ inductive Up where
 /-- Server → client frames. -/
 inductive Down where
   | waiting | paired (r : Role) | sdp (p : Nat) | peerClosed | inUse
+  | nobody   -- the waiting room's 10 minutes ran out: "nobody joined — try again"
+  | never    -- the paired room's 2 minutes ran out: "the link never connected — try again"
   deriving DecidableEq, Repr
 
 inductive CSt where
@@ -201,6 +239,8 @@ inductive Err where
   | inUse      -- "that code is already in use — pick another"
   | nat        -- "Couldn't connect directly to your friend (a strict NAT ...)"
   | noServer   -- the manual view's "the linking server didn't respond"
+  | nobody     -- "nobody joined — try again" (the waiting room's time)
+  | never      -- "the link never connected — try again" (the paired room's time)
   deriving DecidableEq, Repr
 
 structure Client where
@@ -341,6 +381,29 @@ def srvRecv (cfg : Cfg) (k : Nat) (s : State) : State :=
     | .sdp p => relay k p s
     | .bye => teardown k s
 
+/-- `expire_room` (hub.rs), from seat `k`'s `on_deadline`: the room's time
+    is up. A waiting room is removed and its host told why and closed; a
+    paired one goes through `fail`: `k` is told why, then `end` tells the
+    other seat `peer-closed` and closes it, and `k` is closed. -/
+def expire (k : Nat) (s : State) : State :=
+  match s.room with
+  | some ⟨h, none⟩ => if h = k then srvClose k (push k .nobody { s with room := none }) else s
+  | some ⟨h, some g⟩ => if h = k ∨ g = k then srvClose k (teardown k (push k .never s)) else s
+  | none => s
+
+/-- When `expire k` may fire (see the header): `k` holds a seat the server
+    still serves and has read everything on; a paired room besides needs
+    both pages suspended and both sockets alive. -/
+def canExpire (s : State) (k : Nat) : Bool :=
+  (s.socks k).srv && (s.socks k).up.isEmpty &&
+  match s.room with
+  | some ⟨h, none⟩ => h == k
+  | some ⟨h, some g⟩ =>
+    (h == k || g == k) && (s.socks h).up.isEmpty && (s.socks g).up.isEmpty &&
+      !(s.socks h).dead && !(s.socks g).dead &&
+      (s.cl (s.socks h).owner).susp && (s.cl (s.socks g).owner).susp
+  | none => false
+
 /-! ## The client (web/netplay.js) -/
 
 /-- `sigSend`: dropped unless the socket is up (a frame on a socket the server
@@ -429,6 +492,9 @@ def onMsg (cfg : Cfg) (c : Cl) (k : Nat) (m : Down) (s : State) : State :=
       if (remoteOf s c).isSome then s else rewait c s
     else fail c .peerLeft s
   | .inUse => fail c .inUse s
+  -- Any other `error`: netFail with the server's words.
+  | .nobody => fail c .nobody s
+  | .never => fail c .never s
 
 /-- Once one side's channel is open the other's follows within a round trip,
     long before a 20 s timer: the deadline is not modelled as beating it. -/
@@ -463,6 +529,7 @@ inductive Event where
   | deadline (c : Cl)     -- rtcDeadline (20 s)
   | dcOpen (c : Cl)       -- c's DataChannel opens (dc.onopen)
   | dcClose (c : Cl)      -- c's open channel drops because the peer's pc closed
+  | expire (k : Nat)      -- the server: seat k's room ran out of time (`expire_room`)
   deriving DecidableEq, Repr
 
 def en (s : State) : Event → Bool
@@ -499,6 +566,7 @@ def en (s : State) : Event → Bool
         | some q => (s.pcs q).closed
         | none => false
       | none => false
+  | .expire k => canExpire s k
 
 def step (cfg : Cfg) (s : State) : Event → State
   | .click c =>
@@ -561,6 +629,7 @@ def step (cfg : Cfg) (s : State) : Event → State
       updC c (fun x => { x with ph := .linked, deadline := false, ws := none }) s
     | none => s
   | .dcClose c => fail c .lostLink s
+  | .expire k => expire k s
 
 inductive Reachable (cfg : Cfg) : State → Prop
   | init (nat : Bool) : Reachable cfg (init nat)
@@ -725,6 +794,33 @@ theorem regress_fallback_after_pairing :
       (fun s => (s.cl .a).ph == .waiting && errOf s .a == none) = true := by
   decide
 
+/-! ### The paired room's 2 minutes (open on f95db3657)
+
+A waits, B pairs, A's offer reaches B's socket, and both phones lock with
+their sockets alive. -/
+def frozenPair : List Event :=
+  [.click .a, .open_ 0, .srvRecv 0, .deliver 0,
+   .click .b, .open_ 1, .srvRecv 1, .deliver 0, .deliver 1, .srvRecv 0,
+   .suspend .a, .suspend .b]
+
+/-- Woken before the 2 minutes, they link with no press. -/
+theorem witness_frozen_pair_links :
+    witnesses .new (frozenPair ++ [.resume .a, .resume .b,
+        .deliver 1, .srvRecv 1, .deliver 0, .dcOpen .a, .dcOpen .b])
+      bothLinked = true := by
+  decide
+
+/-- Past them, A's seat runs out first: A reads "the link never connected —
+    try again" and must press Connect; B, its offer in hand, lets
+    `peer-closed` go, its deadline sends it back to waiting on the code, and
+    it waits for a friend whose modal shows an error. -/
+theorem bug_ttl_fails_frozen_pair :
+    witnesses .new (frozenPair ++ [.expire 0, .resume .a, .resume .b,
+        .deliver 0, .deliver 1, .deliver 1, .deadline .b, .open_ 2, .srvRecv 2, .deliver 2])
+      (fun s => errOf s .a == some .never && (s.cl .a).ph == .failed &&
+        (s.cl .b).ph == .waiting && errOf s .b == none) = true := by
+  decide
+
 /-! ## Invariants -/
 
 section proj
@@ -765,6 +861,11 @@ theorem teardown_cl : (teardown k s).cl = s.cl := by
   · split
     · split <;> simp [srvClose, push_cl]
     · split <;> simp [srvClose, push_cl]
+  · rfl
+theorem expire_cl : (expire k s).cl = s.cl := by
+  unfold expire; split
+  · split <;> simp [srvClose, push_cl]
+  · split <;> simp [srvClose, teardown_cl, push_cl]
   · rfl
 theorem evict_cl (i : Option Nat) : (evict j i k s).cl = s.cl := by
   unfold evict; cases i <;> simp [srvClose, push_cl]
@@ -840,7 +941,9 @@ theorem onMsg_err (cfg : Cfg) (c : Cl) (k : Nat) (m : Down) (s : State) (d : Cl)
     ((onMsg cfg c k m s).cl d).err = (s.cl d).err ∨
     (d = c ∧ m = .inUse ∧ ((onMsg cfg c k m s).cl d).err = some .inUse) ∨
     (d = c ∧ cfg.client = false ∧ ((onMsg cfg c k m s).cl d).err = some .peerLeft) ∨
-    ((onMsg cfg c k m s).cl d).err = some .noServer := by
+    ((onMsg cfg c k m s).cl d).err = some .noServer ∨
+    (((onMsg cfg c k m s).cl d).err = some .nobody ∨
+      ((onMsg cfg c k m s).cl d).err = some .never) := by
   unfold onMsg
   cases m with
   | waiting => left; simp only [updC_cl]; split <;> simp_all
@@ -861,13 +964,21 @@ theorem onMsg_err (cfg : Cfg) (c : Cl) (k : Nat) (m : Down) (s : State) (d : Cl)
         · left; rfl
         · rcases rewait_err (c := c) (d := d) (s := s) with h | h
           · left; exact h
-          · right; right; right; exact h
+          · right; right; right; left; exact h
       · rw [fail_err]; split
         · right; right; left; subst_vars; simp_all
         · left; rfl
   | inUse =>
     rw [fail_err]; split
     · right; left; simp_all
+    · left; rfl
+  | nobody =>
+    rw [fail_err]; split
+    · right; right; right; right; left; rfl
+    · left; rfl
+  | never =>
+    rw [fail_err]; split
+    · right; right; right; right; right; rfl
     · left; rfl
 
 /-- Every step leaves each client's error as it was, or sets it to one this
@@ -880,7 +991,8 @@ theorem step_err (cfg : Cfg) (s : State) (e : Event) (d : Cl) :
     ((step cfg s e).cl d).err = some .noServer ∨
     ((step cfg s e).cl d).err = some .lostLink ∨
     ((step cfg s e).cl d).err = some .nat ∨
-    (cfg.client = false ∧ ((step cfg s e).cl d).err = some .peerLeft) := by
+    (cfg.client = false ∧ ((step cfg s e).cl d).err = some .peerLeft) ∨
+    (((step cfg s e).cl d).err = some .nobody ∨ ((step cfg s e).cl d).err = some .never) := by
   cases e with
   | click c =>
     rw [step, dial_err]; simp only [updC_cl]; split <;> simp
@@ -916,11 +1028,13 @@ theorem step_err (cfg : Cfg) (s : State) (e : Event) (d : Cl) :
     · rename_i m rest hdown
       rcases onMsg_err cfg (s.socks k).owner k m (updC (s.socks k).owner
           (fun y => { y with fallback := false, redials := 0 })
-          (updK k (fun y => { y with down := rest }) s)) d with h | ⟨_, hm, h⟩ | ⟨_, hc, h⟩ | h
+          (updK k (fun y => { y with down := rest }) s)) d with
+          h | ⟨_, hm, h⟩ | ⟨_, hc, h⟩ | h | h
       · left; rw [h]; simp only [updC_cl, updK_cl]; split <;> rfl
       · right; right; left; subst hm; exact ⟨k, rfl, by simp [hdown], h⟩
-      · right; right; right; right; right; right; exact ⟨hc, h⟩
+      · right; right; right; right; right; right; left; exact ⟨hc, h⟩
       · right; right; right; left; exact h
+      · right; right; right; right; right; right; right; exact h
   | fallback c => simp only [step]; rw [toManual_err]; split <;> simp
   | redial c => rw [step, dial_err]; simp only [updC_cl]; split <;> simp
   | deadline c =>
@@ -940,6 +1054,7 @@ theorem step_err (cfg : Cfg) (s : State) (e : Event) (d : Cl) :
       · split <;> simp [closeOwn_cl]
     · rfl
   | dcClose c => simp only [step]; rw [fail_err]; split <;> simp
+  | expire k => left; simp [step, expire_cl]
 
 /-- The fixed client never says "The other side left": a peer that goes away
     before the channel opens sends it back to waiting, or leaves it to its own
@@ -949,7 +1064,7 @@ theorem no_peer_left {cfg : Cfg} (hc : cfg.client = true) {s : State} (h : Reach
   induction h generalizing d with
   | init nat => simp [init]
   | @step s e _ _ ih =>
-    rcases step_err cfg s e d with h | h | ⟨_, _, _, h⟩ | h | h | h | ⟨h1, _⟩ <;> simp_all
+    rcases step_err cfg s e d with h | h | ⟨_, _, _, h⟩ | h | h | h | ⟨h1, _⟩ | h | h <;> simp_all
 
 theorem onMsg_strikes (cfg : Cfg) (c : Cl) (k : Nat) (m : Down) (s : State) (d : Cl) :
     ((onMsg cfg c k m s).cl d).strikes = (s.cl d).strikes := by
@@ -965,6 +1080,8 @@ theorem onMsg_strikes (cfg : Cfg) (c : Cl) (k : Nat) (m : Down) (s : State) (d :
     repeat' split
     all_goals first | rfl | exact rewait_strikes .. | exact fail_strikes ..
   | inUse => exact fail_strikes ..
+  | nobody => exact fail_strikes ..
+  | never => exact fail_strikes ..
 
 theorem rewait_nat {s : State} {c d : Cl}
     (h : (s.cl d).err = some .nat → (s.cl d).strikes ≥ 2) :
@@ -1009,10 +1126,13 @@ theorem natOK_step {cfg : Cfg} (hc : cfg.client = true) {s : State} (h : NatOK s
       rw [onMsg_strikes]
       rcases onMsg_err cfg (s.socks k).owner k m (updC (s.socks k).owner
           (fun y => { y with fallback := false, redials := 0 })
-          (updK k (fun y => { y with down := rest }) s)) d with h' | ⟨_, _, h'⟩ | ⟨_, hc', _⟩ | h'
+          (updK k (fun y => { y with down := rest }) s)) d with
+          h' | ⟨_, _, h'⟩ | ⟨_, hc', _⟩ | h' | h' | h'
       · rw [h']; simp only [updC_cl, updK_cl]; split <;> simp_all
       · simp [h']
       · simp_all
+      · simp [h']
+      · simp [h']
       · simp [h']
   | fallback c => simp only [step]; rw [toManual_err, toManual_strikes]; split <;> simp_all
   | redial c => rw [step, dial_err, dial_strikes]; simp only [updC_cl]; split <;> simp_all
@@ -1033,6 +1153,7 @@ theorem natOK_step {cfg : Cfg} (hc : cfg.client = true) {s : State} (h : NatOK s
       · split <;> simp [closeOwn_cl] <;> exact h d
     · exact h d
   | dcClose c => simp only [step]; rw [fail_err, fail_strikes]; split <;> simp_all
+  | expire k => simpa [step, expire_cl] using h d
 
 theorem nat_after_two_strikes {cfg : Cfg} (hc : cfg.client = true) {s : State}
     (h : Reachable cfg s) : NatOK s := by
@@ -1198,6 +1319,8 @@ theorem mono_onMsg {s : State} (cfg : Cfg) (c : Cl) (k : Nat) (m : Down) :
     repeat' split
     all_goals first | exact Mono.refl s | exact mono_rewait c | exact mono_fail c _
   | inUse => exact mono_fail c _
+  | nobody => exact mono_fail c _
+  | never => exact mono_fail c _
 
 /-- Client-side helpers never touch the room. -/
 theorem shutdown_room (s : State) (c : Cl) : (shutdown c s).room = s.room := by
@@ -1231,6 +1354,8 @@ theorem onMsg_room (cfg : Cfg) (c : Cl) (k : Nat) (m : Down) (s : State) :
     repeat' split
     all_goals first | rfl | exact rewait_room s c | exact fail_room s c _
   | inUse => exact fail_room s c _
+  | nobody => exact fail_room s c _
+  | never => exact fail_room s c _
 
 /-- What the server keeps true: sockets in use are allocated, room seats
     are distinct pages, and nobody is (or will be) told "in use". -/
@@ -1324,6 +1449,38 @@ theorem sinv_teardown {s : State} (h : SInv s) (k : Nat) : SInv (teardown k s) :
       (by simp [teardown_cl, h.errs])
   · exact sinv_same_room h (mono_teardown k) hr (by simp [teardown_cl, h.errs])
 
+theorem mono_expire {s : State} (k : Nat) : Mono s (expire k s) := by
+  unfold expire
+  split
+  · split
+    · exact Mono.trans (Mono.trans (mono_room _) (mono_push _ (by simp))) (mono_srvClose _)
+    · exact Mono.refl s
+  · split
+    · exact Mono.trans (Mono.trans (mono_push _ (by simp)) (mono_teardown _)) (mono_srvClose _)
+    · exact Mono.refl s
+  · exact Mono.refl s
+
+theorem expire_room (s : State) (k : Nat) :
+    (expire k s).room = none ∨ (expire k s).room = s.room := by
+  unfold expire
+  split
+  · split
+    · left; simp [srvClose, push_room]
+    · right; rfl
+  · split
+    · have := teardown_room (push k .never s) k
+      simp only [srvClose, updK_room, push_room] at this ⊢
+      exact this
+    · right; rfl
+  · right; rfl
+
+/-- The room's time: the room goes, or stays as it was. -/
+theorem sinv_expire {s : State} (h : SInv s) (k : Nat) : SInv (expire k s) := by
+  rcases expire_room s k with hr | hr
+  · exact sinv_mono h (mono_expire k) (by simp [hr]) (by simp [hr])
+      (by simp [expire_cl, h.errs])
+  · exact sinv_same_room h (mono_expire k) hr (by simp [expire_cl, h.errs])
+
 theorem sinv_relay {s : State} (h : SInv s) (k p : Nat) : SInv (relay k p s) := by
   have hm : Mono s (relay k p s) := by
     unfold relay; split
@@ -1409,7 +1566,7 @@ theorem sinv_srvRecv {cfg : Cfg} (hs : cfg.server = true) {s : State} (h : SInv 
 /-- No step says "in use" unless a socket carried it there. -/
 theorem errs_step {cfg : Cfg} {s : State} (h : SInv s) (e : Event) (d : Cl) :
     ((step cfg s e).cl d).err ≠ some .inUse := by
-  rcases step_err cfg s e d with h' | h' | ⟨k, _, hk, _⟩ | h' | h' | h' | ⟨_, h'⟩
+  rcases step_err cfg s e d with h' | h' | ⟨k, _, hk, _⟩ | h' | h' | h' | ⟨_, h'⟩ | h' | h'
   · rw [h']; exact h.errs d
   all_goals first | (rw [h']; decide) | exact absurd hk (h.noInUse k)
 
@@ -1437,7 +1594,8 @@ theorem mr_sigRedial {s : State} (c : Cl) : MR s (sigRedial c s) :=
   ⟨mono_sigRedial c, sigRedial_room ..⟩
 
 theorem step_mr {cfg : Cfg} {s : State} (e : Event) (he : en s e = true)
-    (h1 : ∀ k, e ≠ .srvRecv k) (h2 : ∀ k, e ≠ .srvNotice k) : MR s (step cfg s e) := by
+    (h1 : ∀ k, e ≠ .srvRecv k) (h2 : ∀ k, e ≠ .srvNotice k) (h3 : ∀ k, e ≠ .expire k) :
+    MR s (step cfg s e) := by
   cases e with
   | click c => exact (mr_updC _ _).trans (mr_dial _ _)
   | cancel c => exact ⟨mono_cancel c, by simp [step, shutdown_room]⟩
@@ -1484,6 +1642,7 @@ theorem step_mr {cfg : Cfg} {s : State} (e : Event) (he : en s e = true)
       · exact (mr_updP _ _).trans (mr_updC _ _)
     · exact ⟨Mono.refl s, rfl⟩
   | dcClose c => exact mr_fail _ _
+  | expire k => exact absurd rfl (h3 k)
 
 theorem sinv_step {cfg : Cfg} (hs : cfg.server = true) {s : State} (h : SInv s) (e : Event)
     (he : en s e = true) : SInv (step cfg s e) := by
@@ -1496,8 +1655,9 @@ theorem sinv_step {cfg : Cfg} (hs : cfg.server = true) {s : State} (h : SInv s) 
     have h' : SInv (updK k (fun x => { x with up := [] }) s) :=
       sinv_same_room h (mono_updK k (fun x => ⟨rfl, id, Or.inl, id⟩)) rfl (by simp [h.errs])
     exact sinv_teardown h' k
+  | expire k => exact sinv_expire h k
   | _ =>
-    obtain ⟨m, hr⟩ := step_mr (cfg := cfg) _ he (by simp) (by simp)
+    obtain ⟨m, hr⟩ := step_mr (cfg := cfg) _ he (by simp) (by simp) (by simp)
     exact sinv_same_room h m hr herr
 
 theorem sinv_reachable {cfg : Cfg} (hs : cfg.server = true) {s : State} (h : Reachable cfg s) :

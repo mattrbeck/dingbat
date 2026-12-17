@@ -1401,3 +1401,48 @@ as they were: `bug_second_replace_drops_first`,
 and the narrowed `bug_open_during_keep_drops_first`. The models of
 `pullSyncInner` and `resumeMoment` (DriveSession, GameLifecycle, Handoff,
 SavePersistence, Thumbnails) say why the fix changes nothing of theirs.
+
+## The link caught up (2026-12-16, f95db3657: 4e9531920, d2ca419e1)
+
+`LinkPairing` and `LinkRedial` now have the rooms' time (`expire`: hub.rs
+`room_until` / `expire_room`). A waiting room ends after 10 minutes; since
+4e9531920 a paired one 2 minutes after its pairing (`PAIRED_TTL`, the Rust
+server only): an `error` to the seat whose task ran out, `peer-closed` to
+the other. Each pairing starts its own 2 minutes (the join sets them at
+hub.rs:355; `end`, `evict_stale_seat`, `leave_note` and the expiry each
+remove the room, so a redial, a rewait or a dropped stale seat makes a new
+one). A page whose JavaScript runs is off a pairing well inside them: 20 s
+to its channel (`RTC_CONNECT_DEADLINE`, `RB_RESUME_PAIR_MS`), then the
+socket closes at once (first link) or after at most 10 s more (a redial,
+until the friend's RESUME). So the TTL only meets a pair whose pages are
+both stopped, with sockets that still answer pings (a frozen socket is the
+90 s reaper's first). Every theorem of both models holds with it.
+
+**Low, open (model; read in the code too): both pages frozen past the 2
+minutes, one player must press Connect.** `LinkPairing.bug_ttl_fails_frozen_pair`:
+A waits, B pairs, both phones lock. The seat that runs out reads "the link
+never connected — try again", and `onSigMessage`'s `error` branch is
+`netFail` (web/netplay.js:525-528), so that player's modal shows the error;
+the friend, told `peer-closed`, goes back to waiting on the code for it
+(hub.rs:459-470). `witness_frozen_pair_links`: the same freeze woken
+earlier links with no press, as the reaper's silent end would. Either end
+could heal it: a paired expiry that closes both seats with `peer-closed`
+and no `error`, or that message taken as `sigRewait`. A redial is not hurt
+(`LinkRedial.witness_ttl_redials`: its `error` is `rsRestart`, both
+redial and resume).
+
+**Low, open (read, not modelled): one more ROM after the start.**
+d2ca419e1's guard on RB_ROM_BEGIN (web/netplay.js:1814) is `!rb.needRom ||
+rb.romBuf || rb.remoteRom`, and `rbStartIfReady` sets `rb.remoteRom` and
+`rb.romBuf` to null at the start (web/netplay.js:1915-1916). In a
+cross-game session a friend can then send one more ROM_BEGIN: up to
+`RB_ROM_MAX` (48 MB) is allocated, and a ROM that matches the announced
+one is kept in `rb.remoteRom` and, if the first came from the library (no
+`heldKey`), held in IndexedDB. Still at most one held ROM a session and
+only the agreed game; an honest friend never sends it. The iPhone's guard
+also needs `remoteRomLen == 0`, which the start does not clear; the web's
+could test `rb.remoteRomLen` the same way.
+
+The one-HELLO rule drops nothing an honest friend sends: a HELLO goes once
+a session (`rbConnect`), and a resume or redial carries RESUME on the new
+channel, never HELLO, state or ROM (`LinkResume`'s header).

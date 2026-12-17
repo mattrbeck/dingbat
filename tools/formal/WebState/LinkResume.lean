@@ -126,6 +126,24 @@ no RESUME in 10 s, ICE failure, the server dropping a socket) is one
   keypad-interrupt edge with the newest keys: "deterministic given the same
   inputs" above, which a GBA rollback could break before, holds for the GBA
   too. No state, event or step changed.
+* Checked again against d2ca419e1 (2026-12-16): `rbMessage` takes one
+  HELLO a session and a ROM only when the games differ and none is under
+  way or in hand (`rbHoldRemoteRom` keeps it only after the yes). Neither
+  is a modelled message, and a dropped one still counts for the silence
+  clock (`lastMsgAt` is set before either check), as it did. Neither drops
+  anything an honest friend sends: a HELLO goes once, from `rbConnect`,
+  which makes the session's `rb` and runs once per session (`wireChannel`
+  keeps the first channel); a resume keeps that `rb` and its new channel
+  carries RESUME, never HELLO, state or ROM (`rsAdopt`); a friend sends
+  its ROM only after the NEED_ROM this side sends past its own mismatch
+  (or, to an older build that does not name its ROM, at the friend's
+  yes), so `needRom` is already set; and setup never spans a drop (no
+  drop redials before `started`: `rbCanResume` needs it, and the retry
+  code is dealt only after it). By reading, not modelled. One gap, also by
+  reading (FINDINGS): `rbStartIfReady` drops `rb.remoteRom` and
+  `rb.romBuf` at the start, so a cross-game session's guard lets one more
+  ROM_BEGIN through afterwards (the iPhone's, keyed on `remoteRomLen`,
+  does not).
 
 ## Results
 

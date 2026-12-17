@@ -1,6 +1,6 @@
 -- What this models, for tools/formal/anchors.mjs (which lists stale models):
 -- @models web/netplay.js: rbDropped rbWatchDisconnected rbBeginResume rsDetach rsRestart rsStop rsDial rsStartRtc rsAdopt rsResumeIn rbLeaveNote
--- @models rust/crates/dingbat-signaling/src/hub.rs: on_message relay rendezvous evict_stale_seat leave_room end close close_with fail send normalize_id note_for leave_note
+-- @models rust/crates/dingbat-signaling/src/hub.rs: on_message relay rendezvous evict_stale_seat leave_room end close close_with fail send normalize_id note_for leave_note room_until expire_room note_allowed
 -- @models rust/crates/dingbat-signaling/src/conn.rs: websocket on_bytes on_deadline write_loop
 -- @models rust/crates/dingbat-signaling/src/http.rs: bye
 -- @models web/signaling/server.js: attach leave closeRoom relayFrom normalizeId leaveNote
@@ -111,11 +111,30 @@ the code from another page is answered `bye` and closed. A redial socket's
   does a redial's rendezvous answered "update" (the server's minimum
   client version): each is a `quit`.
 * The server: as `LinkPairing` (the Rust server, `hub.rs`, and server.js
-  agree on every transition here, 2026-12-15), and `POST /bye`
+  agree on every transition here, 2026-12-15, but the paired room's 2
+  minutes, Rust's only), and `POST /bye`
   (`http.rs` `bye` -> `leave_note`; server.js `leaveNote`). The note's rate
-  limit and the cap on notes held are a note that never arrives, which a
+  limit (`note_allowed`: since 4e9531920, 10 a minute an address and 40 an
+  IPv6 /48) and the cap on notes held are a note that never arrives, which a
   beacon may be anyway. Both servers close the leaver's own seat; its page
   closed it already, so `byeSeat` drops it without an `onclose`.
+
+* The room's time (`expire`; hub.rs `room_until` / `expire_room` from
+  `conn.rs` `on_deadline`, since 4e9531920), as in `LinkPairing`: a
+  waiting room ends after 10 minutes, a paired one 2 minutes after its
+  pairing (Rust only); the seat whose task runs out is sent an `error` and
+  closed, the other told `peer-closed` and closed. Each pairing starts its
+  own 2 minutes (the join sets them; every other way out removes the
+  room). A redial answers any `error` but "update" with `rsRestart`
+  (`Down.err`). Unclocked, `expire` may fire on a waiting room once the
+  server has read everything its host sent, and on a paired one only when,
+  besides, both pages are suspended and both sockets alive: a page whose
+  JavaScript runs leaves a pairing within 30 s (`RB_RESUME_PAIR_MS` 20 s to
+  the channel, then `RB_RESUME_ANSWER_MS` 10 s to the friend's RESUME, each
+  ending in `rsRestart` or `rsStop`, both closing the socket), and the 25 s
+  re-rendezvous leaves a waiting room long before 10 minutes. A redial that
+  keeps its socket after adopting (until the friend's RESUME) is inside
+  those 30 s.
 
 ## Results
 
@@ -159,6 +178,13 @@ the code from another page is answered `bye` and closed. A redial socket's
   invariant `Inv` (`inv_init`, `inv_step`): each timer's callback finds
   the state it was armed for, an adopted channel has its answer timer, a
   pairing not yet open its deadline, a retry is armed only with no socket.
+* `witness_ttl_redials` (reviewed, with the note): both channels open and
+  both RESUMEs sent, both phones lock with their sockets still in the room,
+  and the paired room's 2 minutes run out. The side that reads the `error`
+  restarts and closes its adopted channel; the friend's drops with it, and
+  both redial and resume with no press. The TTL costs that pair one redial
+  (within the 180 s give-up), never the session by itself; `no_dead_end`
+  and `heard_only_after_end` hold with it in the machine.
 * Witnesses (reviewed): `witness_happy`; `regress_early_resume` (the
   friend's RESUME before our open); `witness_unseen_socket_death` (a
   waiting socket dies unseen: re-rendezvous, the server drops the ghost
@@ -210,6 +236,7 @@ inductive Up where
     close frame `Up.bye`). -/
 inductive Down where
   | waiting | paired (r : Role) | sdp (p : Nat) | peerClosed | inUse | bye
+  | err   -- any other `error` but "update": here the room's time ran out
   deriving DecidableEq, Repr
 
 inductive CSt where
@@ -410,6 +437,27 @@ def srvRecv (k : Nat) (s : State) : State :=
     | .sdp p => relay k p s
     | .bye => teardown k s
 
+/-- `expire_room` (hub.rs), from seat `k`'s `on_deadline`: a waiting room is
+    removed and its host told why and closed; a paired one goes through
+    `fail`: `k` is told why, `end` tells the other seat `peer-closed` and
+    closes it, and `k` is closed. -/
+def expire (k : Nat) (s : State) : State :=
+  match s.room with
+  | some ⟨h, none⟩ => if h = k then srvClose k (push k .err { s with room := none }) else s
+  | some ⟨h, some g⟩ => if h = k ∨ g = k then srvClose k (teardown k (push k .err s)) else s
+  | none => s
+
+/-- When `expire k` may fire (see the header). -/
+def canExpire (s : State) (k : Nat) : Bool :=
+  (s.socks k).srv && (s.socks k).up.isEmpty &&
+  match s.room with
+  | some ⟨h, none⟩ => h == k
+  | some ⟨h, some g⟩ =>
+    (h == k || g == k) && (s.socks h).up.isEmpty && (s.socks g).up.isEmpty &&
+      !(s.socks h).dead && !(s.socks g).dead &&
+      (s.cl (s.socks h).owner).susp && (s.cl (s.socks g).owner).susp
+  | none => false
+
 /-! ## The client (web/netplay.js) -/
 
 /-- `ws.send`: dropped unless the server holds the socket. -/
@@ -516,6 +564,7 @@ def onMsg (cfg : Cfg) (c : Cl) (k : Nat) (m : Down) (s : State) : State :=
   | .peerClosed =>
     if !x.dcOpen && !(cfg.review && x.sdpIn) then restart c s else s
   | .inUse => restart c s
+  | .err => restart c s
   -- The friend's goodbye: byeIn, netPeerGone; no note of our own.
   | .bye => updC c (fun x => { x with heard := true }) (endS c s)
 
@@ -586,6 +635,7 @@ inductive Event where
   | arrive (c : Cl)       -- the friend's RESUME reaches c
   | quit (c : Cl)         -- Disconnect, or leaving the page: netShutdown
   | srvNote (c : Cl)      -- c's `POST /bye` reaches the server
+  | expire (k : Nat)      -- the server: seat k's room ran out of time (`expire_room`)
   deriving DecidableEq, Repr
 
 def en (s : State) : Event → Bool
@@ -634,6 +684,7 @@ def en (s : State) : Event → Bool
       | none => false
   | .quit c => !(s.cl c).susp && (s.cl c).ph != .ended
   | .srvNote c => s.post c
+  | .expire k => canExpire s k
 
 def step (cfg : Cfg) (s : State) : Event → State
   | .suspend c => updC c (fun x => { x with susp := true }) s
@@ -683,6 +734,7 @@ def step (cfg : Cfg) (s : State) : Event → State
   | .arrive c => arrive cfg c s
   | .quit c => leave cfg c s
   | .srvNote c => leaveNote c s
+  | .expire k => expire k s
 
 inductive Reachable (cfg : Cfg) : State → Prop
   | init : Reachable cfg init
@@ -802,6 +854,17 @@ theorem regress_dead_end :
       (fun s => (s.cl .a).ph == .recon && forward s .a) = true ∧
     witnesses .rev (handshake ++ [.dcOpen .a, .cut 2, .dcClose .a,
         .pcFail .b, .srvRecv 0] ++ redial2 2 3) bothResumed = true := by
+  decide
+
+/-- Both channels open and both RESUMEs are sent, but both phones lock
+    before either arrives, the sockets still in the room past its 2
+    minutes. A's seat runs out first: A reads the `error` and restarts,
+    closing its adopted channel; B's drops with it and B restarts too.
+    Both redial and resume with no press. -/
+theorem witness_ttl_redials :
+    witnesses .fix (handshake ++ [.dcOpen .a, .dcOpen .b, .suspend .a, .suspend .b,
+        .expire 0, .wake .a, .wake .b, .deliver 0, .dcClose .b] ++ redial2 2 3)
+      bothResumed = true := by
   decide
 
 /-- No fault: A's channel opens first and A closes its server socket; the
@@ -1017,6 +1080,17 @@ theorem keep_teardown {s : State} (k : Nat) : Keep s (teardown k s) := by
       · exact h0.trans ((keep_room _).trans ((keep_push _ _).trans (keep_srvClose _)))
       · exact h0
   · exact h0
+
+theorem keep_expire {s : State} (k : Nat) : Keep s (expire k s) := by
+  unfold expire
+  split
+  · split
+    · exact (keep_room _).trans ((keep_push _ _).trans (keep_srvClose _))
+    · exact Keep.refl s
+  · split
+    · exact (keep_push _ _).trans ((keep_teardown _).trans (keep_srvClose _))
+    · exact Keep.refl s
+  · exact Keep.refl s
 
 theorem keep_pair {s : State} (h k : Nat) : Keep s (pair h k s) :=
   (keep_room _).trans ((keep_push _ _).trans (keep_push _ _))
@@ -1469,6 +1543,7 @@ theorem onMsg_ok {cfg : Cfg} (hcf : cfg.review = true) {x : Cl} {s : State} {k :
     · exact restart_ok hoth hb.wsOwn (fun _ => hb)
     · exact hs
   | inUse => exact restart_ok hoth hb.wsOwn (fun _ => hb)
+  | err => exact restart_ok hoth hb.wsOwn (fun _ => hb)
   | bye =>
     show Inv (updC x (fun x => { x with heard := true }) (endS x s))
     have h1 := endS_ok (x := x) hs
@@ -1739,6 +1814,7 @@ theorem inv_step {cfg : Cfg} (hcf : cfg.review = true) {s : State} (hs : Inv s) 
   | arrive c => exact arrive_ok hcf hs
   | quit c => exact inv_keep (endS_ok hs) (keep_posted _ _)
   | srvNote c => exact inv_keep hs (keep_leaveNote c)
+  | expire k => exact inv_keep hs (keep_expire k)
 
 
 theorem inv_init : Inv init := by
@@ -1958,6 +2034,7 @@ theorem mono_onMsg {s : State} (cfg : Cfg) (c : Cl) (k : Nat) (m : Down) (hm : m
     · exact mono_restart c
     · exact Mono.refl s
   | inUse => exact mono_restart c
+  | err => exact mono_restart c
   | bye => exact absurd rfl hm
 
 theorem mono_adopt {s : State} (cfg : Cfg) (c : Cl) (p : Nat) : Mono s (adopt cfg c p s) := by
@@ -1997,6 +2074,17 @@ theorem mono_teardown {s : State} (k : Nat) : Mono s (teardown k s) := by
       · exact h0.trans ((mono_room _).trans ((mono_push _ (by intro h; cases h)).trans (mono_srvClose _)))
       · exact h0
   · exact h0
+
+theorem mono_expire {s : State} (k : Nat) : Mono s (expire k s) := by
+  unfold expire
+  split
+  · split
+    · exact (mono_room _).trans ((mono_push _ (by intro h; cases h)).trans (mono_srvClose _))
+    · exact Mono.refl s
+  · split
+    · exact (mono_push _ (by intro h; cases h)).trans ((mono_teardown _).trans (mono_srvClose _))
+    · exact Mono.refl s
+  · exact Mono.refl s
 
 theorem mono_evict {s : State} (j : Nat) (i : Option Nat) (k : Nat) : Mono s (evict j i k s) := by
   unfold evict; dsimp only
@@ -2202,6 +2290,7 @@ theorem hinv_step {cfg : Cfg} {s : State} (h : HInv s) (e : Event) (he : en s e 
   | arrive c => simp only [step]; exact h.mono (mono_arrive cfg c)
   | quit c => simp only [step]; exact h.onLeave
   | srvNote c => simp only [step]; exact h.onNote (by simpa [en] using he)
+  | expire k => simp only [step]; exact h.mono (mono_expire k)
 
 theorem hinv_reachable {cfg : Cfg} {s : State} (h : Reachable cfg s) : HInv s := by
   induction h with
