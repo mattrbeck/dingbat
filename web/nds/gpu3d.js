@@ -1336,7 +1336,8 @@ export class NdsGpu3d {
     let recs = 0;
     for (let p = 0; p < np; p++) {
       const w3 = scene[HEADER + p * 4 + 3];
-      const first = w3 & 0xFFFF, n = (w3 >>> 16) & 0xFF;
+      // (a polygon whose vertices would run past the list is skipped)
+      const first = w3 & 0xFFFF, n0 = (w3 >>> 16) & 0xFF, n = first + n0 <= nv ? n0 : 0;
       let xmin = 1 << 30, xmax = -(1 << 30), ymin = 1 << 30, ymax = -(1 << 30), top = 0;
       let line = true, o = -1, bx = -1, flat = false;
       for (let i = 0; i < n; i++) {

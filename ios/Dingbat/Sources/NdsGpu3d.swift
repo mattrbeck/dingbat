@@ -19,6 +19,9 @@ final class NdsGpu3d {
     static let maxPolys = 2048
     static let tileW = 32, tileH = 8
     static let maxBins = 1 << 22
+    /// The scene buffers of every slot and part together: a frame past this
+    /// gives up the GPU path for the CPU's.
+    static let maxSceneBytes = 256 << 20
 
     enum Failure: Error { case noDevice, library(String), pipeline(String), scene(String) }
 
@@ -55,6 +58,7 @@ final class NdsGpu3d {
         var recPoly: MTLBuffer, recPolyCap: Int
         var u = [UInt32](repeating: 0, count: 48)   // U in the shader
         var recTotal = 0
+        var bytes: Int { verts.length + bins.length + recPoly.length + (head?.length ?? 0) }
         init(_ d: MTLDevice) {
             polys = d.makeBuffer(length: NdsGpu3d.maxPolys * 16, options: .storageModeShared)!
             geo = d.makeBuffer(length: NdsGpu3d.maxPolys * 32, options: .storageModeShared)!
@@ -192,8 +196,10 @@ final class NdsGpu3d {
                 for (i, p) in parts.enumerated() {
                     let sb = slot.scenes[i]
                     st.bins += try setScene(sb, p.0, p.1)
+                    let held = slots.reduce(0) { $0 + $1.scenes.reduce(0) { $0 + $1.bytes } }
+                    if held > Self.maxSceneBytes { throw Failure.scene("\(held >> 20) MB of scene buffers") }
                     let to = i + 1 < parts.count ? parts[i + 1].2 : 192
-                    render(enc, slot, sb, from: p.2, to: to)
+                    try render(enc, slot, sb, from: p.2, to: to)
                     st.polys += Int(p.0[1]); st.recs += sb.recTotal
                 }
                 st.drew = true; st.renders = parts.count
@@ -272,12 +278,13 @@ final class NdsGpu3d {
 
     /// The scene at k: rows, raster, then the post passes into out3d (its
     /// lines from..<to at 1x; the rest stay as they were).
-    private func render(_ enc: MTLComputeCommandEncoder, _ slot: Slot, _ sb: SceneBufs, from: Int, to: Int) {
+    private func render(_ enc: MTLComputeCommandEncoder, _ slot: Slot, _ sb: SceneBufs, from: Int, to: Int) throws {
         let W = 256 * k, H = 192 * k
         if sb.recTotal > 0 {
             if recs == nil || recCap < sb.recTotal {
                 recCap = max(1 << 14, 1 << Int(ceil(log2(Double(sb.recTotal)))))
                 recs = device.makeBuffer(length: recCap * 80, options: .storageModePrivate)
+                if recs == nil { recCap = 0; throw Failure.scene("no memory for \(sb.recTotal) row records") }
             }
             enc.setComputePipelineState(rowsPS)
             enc.setBytes(sb.u, length: 192, index: 0)
@@ -311,6 +318,14 @@ final class NdsGpu3d {
         if ablate & 4 == 0 { dispatch2(enc, postPS, W, H) }
     }
 
+    /// A shared buffer of `length` bytes, or the failure that drops the GPU path.
+    private func buffer(_ length: Int) throws -> MTLBuffer {
+        guard let b = device.makeBuffer(length: length, options: .storageModeShared) else {
+            throw Failure.scene("no memory for a \(length)-byte buffer")
+        }
+        return b
+    }
+
     @inline(__always) private static func fdiv(_ a: Int, _ b: Int) -> Int { a >= 0 ? a / b : -((-a + b - 1) / b) }
 
     /// The scene words (gpuexport.rs) into sb: web/nds/gpu3d.js setScene.
@@ -326,7 +341,7 @@ final class NdsGpu3d {
         // vertices at k: floor(position * k / 192), render_hd's placement
         if nv > sb.vertCap {
             sb.vertCap = max(nv, 2 * sb.vertCap)
-            sb.verts = device.makeBuffer(length: sb.vertCap * 32, options: .storageModeShared)!
+            sb.verts = try buffer(sb.vertCap * 32)
         }
         let v0 = Self.header + np * Self.polyWords
         let vd = sb.verts.contents().assumingMemoryBound(to: Int32.self)
@@ -341,7 +356,7 @@ final class NdsGpu3d {
         let gd = sb.geo.contents().assumingMemoryBound(to: Int32.self)
         let tx = tilesX, nt = tilesX * tilesY
         if sb.head == nil || sb.headTiles != nt {
-            sb.head = device.makeBuffer(length: max(1, nt) * 8, options: .storageModeShared)
+            sb.head = try buffer(max(1, nt) * 8)
             sb.headTiles = nt
         }
         let head = sb.head!.contents().assumingMemoryBound(to: UInt32.self)
@@ -352,7 +367,8 @@ final class NdsGpu3d {
                 for t in 0..<nt { counts[t] = 0 }
                 for p in 0..<np {
                     let w3 = scene[Self.header + p * 4 + 3]
-                    let first = Int(w3 & 0xFFFF), n = Int((w3 >> 16) & 0xFF)
+                    // (a polygon whose vertices would run past the list is skipped)
+                    let first = Int(w3 & 0xFFFF), n0 = Int((w3 >> 16) & 0xFF), n = first + n0 <= nv ? n0 : 0
                     var xmin = 1 << 30, xmax = -(1 << 30), ymin = 1 << 30, ymax = -(1 << 30), top = 0
                     var line = true, o = -1, bx = -1, flat = false
                     @inline(__always) func vx(_ i: Int) -> Int { Int(vd[(first + i) * 8]) }
@@ -384,7 +400,7 @@ final class NdsGpu3d {
                     let rows = y1 - y0 + 1
                     if recs + rows > sb.recPolyCap {
                         let cap = max(recs + rows, 2 * sb.recPolyCap)
-                        let nb = device.makeBuffer(length: cap * 4, options: .storageModeShared)!
+                        let nb = try buffer(cap * 4)
                         nb.contents().copyMemory(from: sb.recPoly.contents(), byteCount: recs * 4)
                         sb.recPoly = nb; sb.recPolyCap = cap
                     }
@@ -402,7 +418,7 @@ final class NdsGpu3d {
                 if total > Self.maxBins { throw Failure.scene("\(total) bin entries") }
                 if total > sb.binCap {
                     sb.binCap = max(total, 2 * sb.binCap)
-                    sb.bins = device.makeBuffer(length: sb.binCap * 4, options: .storageModeShared)!
+                    sb.bins = try buffer(sb.binCap * 4)
                 }
                 let bins = sb.bins.contents().assumingMemoryBound(to: UInt32.self)
                 for p in 0..<np where box[p * 4] <= box[p * 4 + 1] {

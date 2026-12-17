@@ -30,7 +30,8 @@ and nothing they send waits for the player to choose a file.
   online link's C library).
 
 No route from a ROM alone to code execution on the host was found (by reading the GB/GBC
-and GBA cores, 2026-11-19, not by fuzzing ROMs).
+and GBA cores, 2026-11-19; then every core, the C and wasm exports, the DS 3D renderers
+and the link transfer, 2026-12-16; not by fuzzing ROMs).
 
 ## Defences
 
@@ -62,6 +63,14 @@ and GBA cores, 2026-11-19, not by fuzzing ROMs).
   (MBC5's reach), 32 MiB for GBA (the cartridge bus). A DS direct boot copies the
   header's ARM9/ARM7 binaries only where GBATEK allows them (main RAM, or ARM7 WRAM
   for the ARM7); any other header boots nothing (`nds/boot.rs`).
+- **The DS's 3D on the graphics card reads only what it was given.** Texture, palette,
+  toon, fog, edge and capture lookups in the shaders are masked or clamped to their
+  buffers; a polygon whose vertices would run past the list is skipped (iOS
+  `NdsGpu3d.swift` `setScene`, web `nds/gpu3d.js`). A game rewriting the render
+  registers on every line exports at most `GPU_LATE_MAX` (8) extra parts a frame
+  (`nds/gpu3d/gpu3d.rs`), and iOS holds at most 256 MiB of scene buffers
+  (`maxSceneBytes`): past that, or when a buffer cannot be had, the app draws the 3D
+  on the CPU instead.
 - **The desktop's settings file** (`dingbat.json`, `dingbat-desktop/src/config.rs`) is
   read by serde_json, which refuses nesting past 128.
 
@@ -72,7 +81,8 @@ and GBA cores, 2026-11-19, not by fuzzing ROMs).
   game than you…"); until both say yes no ROM is sent or started on either side. The
   title is the cartridge header's, cleaned to printable ASCII, at most 16 characters.
 - **A friend's game that came over is held for two hours after the last link that
-  used it**, so linking again soon answers "have it" instead of taking it again (web
+  used it**, and only once this player has said yes to it (one that arrives first
+  waits in memory), so linking again soon answers "have it" instead of taking it again (web
   `rbHoldRom` / `expireHeldRoms`, IndexedDB `linkrom:<id>`; iOS `LinkHeldRoms`,
   `Caches/link-held`). It is asked for by the identity the friend's hello names
   (length, CRC-32, FNV-1a) and its bytes are measured again before use; the question
@@ -81,7 +91,9 @@ and GBA cores, 2026-11-19, not by fuzzing ROMs).
   web it is also the first thing to go when storage runs out.
 - **Sizes are capped before anything is allocated**: a ROM at `RB_ROM_MAX` (48 MiB), a
   state or re-sync state at `RB_STATE_MAX` (8 MiB), the same on iOS (`romMax`,
-  `stateMax`). Chunks past an announced size are dropped.
+  `stateMax`). Chunks past an announced size are dropped. A session takes one HELLO
+  and at most one ROM, and that only when the games differ, so a friend cannot pile
+  up held ROMs.
 - **Messages too short for their kind are dropped whole** (`RB_MIN_LEN` on the web; iOS
   guards each read). Input frames far ahead of the session are ignored
   (`FEED_AHEAD_SLACK` in the rollback cores), so a friend cannot make one allocate.
@@ -131,6 +143,9 @@ and GBA cores, 2026-11-19, not by fuzzing ROMs).
 - **`connect-src` allows any `https:` address**, because the save webhook posts to any
   address the player (or Drive) sets. Removing the webhook lets that shrink to Google's
   hosts and the signaling server.
+- **A player's own state goes to whoever joins the code** before the different-game
+  question (their save's names and progress, not their ROM). Holding it back until the
+  yes when the games differ would close that.
 - **The desktop's online link** has no different-game question and does not bind to
   loopback only. Desktop builds are not published now.
 - **The desktop link's message parser** (`online_link.rs`) is not fuzzed.

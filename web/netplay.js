@@ -1317,6 +1317,14 @@ const rbTouchHeld = async (key) => {
   times[key] = Date.now();
   await dbPut(HELD_ROMS_KEY, times);
 };
+// Kept only once this player has said yes to the friend's game; a game that
+// arrives first waits in memory. Only a friend that names its whole ROM can
+// be answered next time.
+const rbHoldRemoteRom = (rb) => {
+  if (!rb.remoteRom || !rb.remoteRomId || !rb.mismatchOk || rb.heldKey) return;
+  rb.heldKey = rbHeldKey(rb.remoteRomId);
+  rbHoldRom(rb.remoteRomId, rb.remoteRom);
+};
 const rbHoldRom = async (id, bytes) => {
   const key = rbHeldKey(id);
   try {
@@ -1550,6 +1558,7 @@ const rbMismatchAnswer = (yes) => {
     return;
   }
   rb.mismatchOk = true;
+  rbHoldRemoteRom(rb); // one that came before this yes
   rbShowXferProgress();
   // A friend that names its whole ROM is told whether we have it, and asks
   // for ours if it needs it; an older build is just sent ours.
@@ -1763,6 +1772,7 @@ const rbMessage = (data) => {
     return;
   }
   if (kind === RB_HELLO) {
+    if (rb.remoteHello) return; // one per session: a repeat would rename the friend's game
     rb.remoteRomHash = v.getUint32(5);
     if (!net.isHost) rb.epoch = v.getUint32(1); // guest adopts the host's clock
     rb.remoteHello = true;
@@ -1800,6 +1810,8 @@ const rbMessage = (data) => {
     rb.stateGot += part.length;
     if (rb.stateGot >= rb.stateBuf.length) rb.remoteState = rb.stateBuf;
   } else if (kind === RB_ROM_BEGIN) {
+    // Only a friend whose game differs sends one, and only once.
+    if (!rb.needRom || rb.romBuf || rb.remoteRom) return;
     const len = v.getUint32(1);
     if (len <= 0 || len > RB_ROM_MAX) {
       netFail("Your friend's game looks invalid — try again");
@@ -1825,11 +1837,7 @@ const rbMessage = (data) => {
       }
       rb.remoteRom = rb.romBuf;
       rb.romBuf = null;
-      // Only a friend that names its whole ROM can be answered next time.
-      if (rb.remoteRomId) {
-        rb.heldKey = rbHeldKey(rb.remoteRomId);
-        rbHoldRom(rb.remoteRomId, rb.remoteRom);
-      }
+      rbHoldRemoteRom(rb);
     }
   }
   rbTryInit();

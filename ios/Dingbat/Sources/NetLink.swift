@@ -944,12 +944,22 @@ final class NetLink: ObservableObject {
             return
         }
         rb.mismatchOk = true
+        holdRemoteRom(rb)  // one that came before this yes
         showTransfer(rb)
         // A friend that names its whole ROM is told whether we have it and
         // asks for ours if it needs it; an older build is just sent ours.
         if let want = rb.remoteRomId { answerRom(want, rb, s) } else { sendOurRom(s) }
         if rb.romWanted { sendOurRom(s) }
         tryInit(s)
+    }
+
+    /// Kept only once the player has said yes to the friend's game; one that
+    /// arrives first waits in memory. Only a friend that names its whole ROM
+    /// can be answered next time.
+    private func holdRemoteRom(_ rb: RB) {
+        guard rb.mismatchOk, rb.held == nil, let id = rb.remoteRomId, let bytes = rb.remoteRom else { return }
+        rb.held = id
+        DispatchQueue.global(qos: .utility).async { LinkHeldRoms.hold(id, bytes) }
     }
 
     private func showTransfer(_ rb: RB) {
@@ -1026,7 +1036,8 @@ final class NetLink: ObservableObject {
             if data.count >= 2 { peerAway(data[data.startIndex + 1] == 1) }
             return
         case Self.hello:
-            guard data.count >= 9 else { return }
+            // One per session: a repeat would rename the friend's game.
+            guard data.count >= 9, !rb.remoteHello else { return }
             rb.remoteRomHash = Self.read32(data, 5)
             if s.isHost != true { rb.epoch = Self.read32(data, 1) }  // the host's clock
             rb.remoteHello = true
@@ -1072,7 +1083,8 @@ final class NetLink: ObservableObject {
             rb.stateBuf.append(data.dropFirst())
             if rb.stateBuf.count >= rb.stateLen { rb.remoteState = rb.stateBuf }
         case Self.romBegin:
-            guard data.count >= 5 else { return }
+            // Only a friend whose game differs sends one, and only once.
+            guard data.count >= 5, rb.needRom, rb.remoteRom == nil, rb.remoteRomLen == 0 else { return }
             let len = Int(Self.read32(data, 1))
             guard len > 0 && len <= Self.romMax else {
                 fail("Your friend's game looks invalid — try again")
@@ -1084,7 +1096,8 @@ final class NetLink: ObservableObject {
             rb.romBuf.reserveCapacity(len)
             showTransfer(rb)
         case Self.romChunk:
-            guard rb.remoteRomLen > 0, rb.remoteRom == nil else { return }
+            guard rb.remoteRomLen > 0, rb.remoteRom == nil,
+                  rb.romBuf.count + data.count - 1 <= rb.remoteRomLen else { return }
             rb.romBuf.append(data.dropFirst())
             showTransfer(rb)
             if rb.romBuf.count >= rb.remoteRomLen {
@@ -1095,12 +1108,7 @@ final class NetLink: ObservableObject {
                 }
                 rb.remoteRom = rb.romBuf
                 rb.romBuf = Data()
-                // Only a friend that names its whole ROM can be answered
-                // next time.
-                if let id = rb.remoteRomId, let bytes = rb.remoteRom {
-                    rb.held = id
-                    DispatchQueue.global(qos: .utility).async { LinkHeldRoms.hold(id, bytes) }
-                }
+                holdRemoteRom(rb)
             }
         default:
             return

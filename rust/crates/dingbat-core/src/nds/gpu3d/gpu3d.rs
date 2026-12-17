@@ -642,6 +642,9 @@ impl Gpu3d {
 static SCENE_SERIAL: AtomicU32 = AtomicU32::new(0);
 static TEX_SERIAL: AtomicU32 = AtomicU32::new(0);
 
+/// Late parts (render-register writes mid-frame) exported per frame.
+pub const GPU_LATE_MAX: usize = 8;
+
 impl Gpu3d {
     pub fn export_gpu(&mut self, vram: &Vram, reused: bool) {
         if self.gpu_idle {
@@ -684,8 +687,15 @@ impl Gpu3d {
                 self.gpu_late_line.clear();
                 self.gpu_late_frame = frame;
             }
-            self.gpu_late.push(self.gpu_last.clone());
-            self.gpu_late_line.push(self.done_lines);
+            // A host renders each part with buffers of its own, so a frame
+            // that rewrites the render registers on every line would ask for
+            // ~190 of them: past the cap the last part takes the newest scene.
+            if self.gpu_late.len() < GPU_LATE_MAX {
+                self.gpu_late.push(self.gpu_last.clone());
+                self.gpu_late_line.push(self.done_lines);
+            } else if let Some(last) = self.gpu_late.last_mut() {
+                last.clone_from(&self.gpu_last);
+            }
         }
     }
 
