@@ -26,9 +26,13 @@ impl Pending {
         !mid_frame
     }
 
-    /// The window's Delete: a Save waiting for the slot goes with it.
+    /// The window's Delete: a Save waiting for the slot (0 is Quick
+    /// Save's) goes with it.
     pub fn slot_delete(&mut self, slot: isize) {
         self.slots.retain(|s| *s != slot);
+        if slot == 0 {
+            self.save = false;
+        }
     }
 
     /// Something waits, and the core is at a frame boundary to do it.

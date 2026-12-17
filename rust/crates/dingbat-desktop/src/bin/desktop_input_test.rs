@@ -466,6 +466,12 @@ fn main() {
         do_assert!(p.states_due(false) && p.slots == [3, 5], format!("{:?}", p.slots));
         p.slot_delete(3);
         do_assert!(p.slots == [5], "a Save still waiting undoes the slot's Delete");
+        p.save = true;
+        p.slot_delete(5);
+        do_assert!(p.save && p.slots.is_empty());
+        p.slot_delete(0);
+        do_assert!(!p.save, "a Quick Save still waiting undoes the Quick slot's Delete");
+        p.load = true;
         p.clear();
         do_assert!(!p.states_due(false));
     }
