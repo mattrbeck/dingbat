@@ -16,8 +16,12 @@
 # Usage: ios/build-webrtc.sh [device|sim]
 set -eu
 
+# Each tag's commit, checked after the clone; its tree pins the submodules
+# (libdatachannel's and mbedTLS's), so checking it is enough.
 LIBDATACHANNEL_TAG=v0.24.6
+LIBDATACHANNEL_COMMIT=6b1e2e620f1e37f0eafeee702eaea0043cb305fd
 MBEDTLS_TAG=v3.6.7
+MBEDTLS_COMMIT=068ff080b369adfac81509f9b57b2afabaf82dc5
 
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 export DEVELOPER_DIR=${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}
@@ -28,13 +32,18 @@ ONLY=${1:-all}
 
 mkdir -p "$DEPS"
 fetch() {
-  # $1 = dir, $2 = url, $3 = tag
+  # $1 = dir, $2 = url, $3 = tag, $4 = the tag's commit
   if [ ! -d "$DEPS/$1/.git" ]; then
     git clone --quiet --depth 1 --branch "$3" --recurse-submodules --shallow-submodules "$2" "$DEPS/$1"
   fi
+  head=$(git -C "$DEPS/$1" rev-parse HEAD)
+  if [ "$head" != "$4" ]; then
+    echo "$1 is at $head, expected $4 ($3)" >&2
+    exit 1
+  fi
 }
-fetch libdatachannel https://github.com/paullouisageneau/libdatachannel.git "$LIBDATACHANNEL_TAG"
-fetch mbedtls https://github.com/Mbed-TLS/mbedtls.git "$MBEDTLS_TAG"
+fetch libdatachannel https://github.com/paullouisageneau/libdatachannel.git "$LIBDATACHANNEL_TAG" "$LIBDATACHANNEL_COMMIT"
+fetch mbedtls https://github.com/Mbed-TLS/mbedtls.git "$MBEDTLS_TAG" "$MBEDTLS_COMMIT"
 # libdatachannel's DTLS transport uses the SRTP extension API even without
 # media; mbedTLS leaves it out by default.
 python3 "$DEPS/mbedtls/scripts/config.py" -f "$DEPS/mbedtls/include/mbedtls/mbedtls_config.h" set MBEDTLS_SSL_DTLS_SRTP

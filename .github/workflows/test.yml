@@ -30,8 +30,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ env.NODE_VERSION }}
       - name: Web storage / Drive / SW unit tests (Node, zero deps)
@@ -59,7 +59,7 @@ jobs:
         run: node web/uv.test.mjs
       - name: Cache Playwright's Chromium
         # Exact key on the lockfile: a playwright bump must miss and re-download.
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('web/package-lock.json') }}
@@ -80,7 +80,7 @@ jobs:
         # A new runner image restores the last set and fetches only what moved;
         # with none of its own yet, web-e2e's set (Chromium's and WebKit's
         # packages) has every one of these.
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/apt-archives/*.deb
           key: apt-test-${{ runner.os }}-${{ steps.apt.outputs.image }}-${{ hashFiles('web/package-lock.json') }}
@@ -120,7 +120,7 @@ jobs:
       RUSTUP_TOOLCHAIN: "1.97.1"
       CARGO_INCREMENTAL: "0"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Rust
         run: .github/scripts/retry.sh 3 rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -130,7 +130,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Cache the static SDL 3 build
         id: sdl3-cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/sdl3-prefix
           # build-artifacts.yml's Linux key: the same build, whichever job
@@ -162,7 +162,7 @@ jobs:
         # libdatachannel + mbedTLS, static (.github/scripts/build-webrtc.sh): keyed
         # on the script, which pins both versions.
         id: webrtc-cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: deps/webrtc
           key: webrtc-${{ runner.os }}-22.04-${{ hashFiles('.github/scripts/build-webrtc.sh') }}
@@ -186,7 +186,7 @@ jobs:
           # A runner has no sound device; the dummy driver still paces.
           SDL_AUDIO_DRIVER: dummy
         run: xvfb-run -a -s "-screen 0 1280x1024x24" tests/desktop_gui_test.sh
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ env.NODE_VERSION }}
       - name: Desktop app linked online (Xvfb)
@@ -216,7 +216,7 @@ jobs:
       RUSTUP_TOOLCHAIN: "1.97.1"
       CARGO_INCREMENTAL: "0"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Rust
         run: .github/scripts/retry.sh 3 rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -224,10 +224,10 @@ jobs:
           workspaces: rust -> target
           shared-key: online-peer
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ env.NODE_VERSION }}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: wasm
           path: web
@@ -235,7 +235,7 @@ jobs:
         # libdatachannel + mbedTLS, static (.github/scripts/build-webrtc.sh): keyed
         # on the script, which pins both versions.
         id: webrtc-cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: deps/webrtc
           key: webrtc-${{ runner.os }}-24.04-${{ hashFiles('.github/scripts/build-webrtc.sh') }}
@@ -249,7 +249,7 @@ jobs:
         working-directory: rust
         run: cargo build --frozen --profile testrel -p dingbat-desktop --no-default-features --features test_harness,online --bin online_peer
       - name: Cache Playwright's browsers
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-native-${{ runner.os }}-${{ hashFiles('web/package-lock.json') }}
@@ -284,16 +284,16 @@ jobs:
           - { shard: "away + resume", files: "e2e/link-away.e2e.mjs e2e/link-resume.e2e.mjs" }
     name: web-link (${{ matrix.shard }})
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ env.NODE_VERSION }}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: wasm
           path: web
       - name: Cache Playwright's browsers
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-native-${{ runner.os }}-${{ hashFiles('web/package-lock.json') }}
@@ -321,10 +321,10 @@ jobs:
       DINGBAT_NDS_ROMS: ${{ github.workspace }}/nds-roms
       NDS_EXAMPLES_SHA: f1ba715a451c6407f8b0f805999d0153062ff552
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Cache the DS test ROMs
         id: nds-roms
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: nds-roms
           key: nds-roms-${{ env.NDS_EXAMPLES_SHA }}-${{ hashFiles('tests/nds/src/**', 'tests/nds/tools/build_fb.sh', 'tests/nds/tools/build_save.sh', 'tests/nds/tools/build_fw_power.sh', 'tests/nds/tools/mknds.py') }}
@@ -356,7 +356,7 @@ jobs:
           for f in fb_both snd_tone cheat_probe save_write fw_power built/touch_test built/simple built/Double_Buffer built/Simple_Tri; do
             test -s "nds-roms/$f.nds" || { echo "::error::$f.nds was not built"; exit 1; }
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: nds-roms
           path: nds-roms
@@ -374,20 +374,20 @@ jobs:
     env:
       DINGBAT_NDS_ROMS: ${{ github.workspace }}/nds-roms
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ env.NODE_VERSION }}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: wasm
           path: web
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: nds-roms
           path: nds-roms
       - name: Cache Playwright's browsers
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/Library/Caches/ms-playwright
           key: playwright-e2e-${{ runner.os }}-${{ hashFiles('web/package-lock.json') }}
@@ -411,7 +411,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Name the core's build
         # The trees the build follows from: an unchanged core is a cache hit.
         id: core-key
@@ -424,7 +424,7 @@ jobs:
           echo "key=web-core-${{ runner.os }}-rust${RUST_VERSION}-emsdk4.0.23-${trees}" >> "$GITHUB_OUTPUT"
       - name: Cache the core's build
         id: core-cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             web/em.js
@@ -434,10 +434,11 @@ jobs:
           key: ${{ steps.core-key.outputs.key }}
       - name: Cache Emscripten
         if: steps.core-cache.outputs.cache-hit != 'true'
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/emsdk
-          key: emsdk-${{ runner.os }}-4.0.23
+          # The emsdk commit install-emsdk.sh checks: older entries hold another.
+          key: emsdk-${{ runner.os }}-4.0.23-c0bb220c
       - name: Install Emscripten
         # Installs on a cache miss only (~45 s); the script says why this is
         # not mymindstorm/setup-emsdk.
@@ -451,7 +452,7 @@ jobs:
           echo "RUSTUP_TOOLCHAIN=$RUST_VERSION" >> "$GITHUB_ENV"
       - name: Cache cargo's registry
         if: steps.core-cache.outputs.cache-hit != 'true'
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cargo/registry/index
@@ -469,7 +470,7 @@ jobs:
           for f in web/em.js web/em.wasm web/nds/nds.js web/nds/nds.wasm; do
             test -s "$f" || { echo "::error::$f is missing or empty"; exit 1; }
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: wasm
           path: |
@@ -512,11 +513,11 @@ jobs:
           - { shard: "crash recovery + gamepad", files: "e2e/crash-recovery.e2e.mjs e2e/gamepad.e2e.mjs e2e/clip-speed.e2e.mjs e2e/gb-pictures.e2e.mjs e2e/boot-sync.e2e.mjs e2e/settings-touch.e2e.mjs e2e/csp.e2e.mjs e2e/sw-updates.e2e.mjs", pairs: "" }
     name: web-e2e (${{ matrix.shard }})
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ env.NODE_VERSION }}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: wasm
           path: web
@@ -537,13 +538,13 @@ jobs:
           echo "image=$ImageVersion" >> "$GITHUB_OUTPUT"
       - name: Cache WebKit's system packages
         # A new runner image restores the last set and fetches only what moved.
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/apt-archives/*.deb
           key: apt-e2e-${{ runner.os }}-${{ steps.apt.outputs.image }}-${{ hashFiles('web/package-lock.json') }}
           restore-keys: apt-e2e-${{ runner.os }}-
       - name: Cache Playwright's browsers
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-e2e-${{ runner.os }}-${{ hashFiles('web/package-lock.json') }}
@@ -591,7 +592,7 @@ jobs:
           - { shard: "crash recovery", files: "e2e/crash-recovery.e2e.mjs e2e/boot-sync.e2e.mjs e2e/settings-touch.e2e.mjs e2e/csp.e2e.mjs e2e/sw-updates.e2e.mjs", pairs: "" }
     name: web-e2e-macos (${{ matrix.shard }})
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # The update suite's old build is the one before this commit:
           # HEAD^ on a push to main, main itself anywhere else.
@@ -603,15 +604,15 @@ jobs:
         # sw-updates.e2e.mjs RUST_REF: its players update onto this one.
         if: matrix.pairs == ''
         run: .github/scripts/retry.sh 3 git fetch --no-tags --depth=1 origin d6db180638fbaa05e0d0c45aadf2de151f477946
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ env.NODE_VERSION }}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: wasm
           path: web
       - name: Cache Playwright's browsers
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/Library/Caches/ms-playwright
           key: playwright-e2e-${{ runner.os }}-${{ hashFiles('web/package-lock.json') }}

@@ -22,7 +22,7 @@ jobs:
     # Debian 12+, Fedora 36+); 24.04 would raise it to 2.39.
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Rust
         run: .github/scripts/retry.sh 3 rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -45,7 +45,7 @@ jobs:
             xvfb xauth libgl1-mesa-dri
       - name: Cache the static SDL 3 build
         id: sdl3-cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/sdl3-prefix
           # Keyed on build-sdl3.sh's version: bump both together.
@@ -64,7 +64,7 @@ jobs:
         # libdatachannel + mbedTLS, static (.github/scripts/build-webrtc.sh): keyed
         # on the script, which pins both versions.
         id: webrtc-cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: deps/webrtc
           key: webrtc-${{ runner.os }}-22.04-${{ hashFiles('.github/scripts/build-webrtc.sh') }}
@@ -95,7 +95,7 @@ jobs:
       - name: Smoke test (Xvfb, Mesa's software OpenGL)
         timeout-minutes: 5
         run: xvfb-run -a -s "-screen 0 1280x1024x24" .github/scripts/smoke-desktop.sh ./dingbat
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: failure()
         with:
           name: smoke-linux
@@ -108,7 +108,7 @@ jobs:
           mkdir -p dist/linux
           cp dingbat LICENSE THIRD_PARTY_NOTICES.md dist/linux/
           tar -C dist/linux -czf dingbat-linux-x64.tar.gz dingbat LICENSE THIRD_PARTY_NOTICES.md
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: dingbat-linux-x64
           path: dingbat-linux-x64.tar.gz
@@ -122,7 +122,7 @@ jobs:
       # The .app's LSMinimumSystemVersion (make-macos-app.sh), for SDL too.
       MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Rust
         run: .github/scripts/retry.sh 3 rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -134,7 +134,7 @@ jobs:
         run: command -v pkg-config || .github/scripts/retry.sh 3 brew install pkgconf
       - name: Cache the static SDL 3 build
         id: sdl3-cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/sdl3-prefix
           # Keyed on build-sdl3.sh's version: bump both together.
@@ -151,7 +151,7 @@ jobs:
         # libdatachannel + mbedTLS, static (.github/scripts/build-webrtc.sh): keyed
         # on the script, which pins both versions.
         id: webrtc-cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: deps/webrtc
           key: webrtc-${{ runner.os }}-${{ runner.arch }}-macos11-${{ hashFiles('.github/scripts/build-webrtc.sh') }}
@@ -178,7 +178,7 @@ jobs:
       - name: Smoke test
         timeout-minutes: 5
         run: .github/scripts/smoke-desktop.sh ./dingbat_dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: failure()
         with:
           name: smoke-macos
@@ -194,7 +194,7 @@ jobs:
             VERSION="0.0.0"
           fi
           .github/scripts/make-macos-app.sh dingbat_dist "$VERSION" dist/macos
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: dingbat-macos
           path: dist/macos/dingbat-macos.dmg
@@ -215,7 +215,7 @@ jobs:
       # pkg-config-rs looks at nothing when cross-compiling without this
       PKG_CONFIG_ALLOW_CROSS: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Rust
         run: .github/scripts/retry.sh 3 rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target x86_64-pc-windows-gnu
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -233,7 +233,7 @@ jobs:
           sudo update-alternatives --set x86_64-w64-mingw32-g++ /usr/bin/x86_64-w64-mingw32-g++-posix
       - name: Cache the static SDL 3 build
         id: sdl3-cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/sdl3-mingw
           # Keyed on build-sdl3.sh's version: bump both together.
@@ -252,7 +252,7 @@ jobs:
         # libdatachannel + mbedTLS, static (.github/scripts/build-webrtc.sh): keyed
         # on the script, which pins both versions.
         id: webrtc-cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: deps/webrtc
           key: webrtc-mingw64-posix-${{ hashFiles('.github/scripts/build-webrtc.sh') }}
@@ -274,7 +274,7 @@ jobs:
             echo "::error::dingbat.exe imports a DLL that does not ship with Windows"; exit 1
           fi
           x86_64-w64-mingw32-objdump -p dist/windows/dingbat.exe | grep -i subsystem
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: dingbat-windows-x64
           path: dist/windows
@@ -288,8 +288,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: dingbat-windows-x64
           path: smoke
@@ -299,6 +299,7 @@ jobs:
           set -e
           .github/scripts/retry.sh 3 curl -fsSL -o mesa.7z \
             https://github.com/pal1000/mesa-dist-win/releases/download/26.2.4/mesa3d-26.2.4-release-msvc.7z
+          echo "351fc8c8b695878ffb3eaa044b3ead08672a48b1a045e3c3e3975811df0f6695  mesa.7z" | sha256sum -c -
           7z x mesa.7z -omesa > /dev/null
           cp mesa/x64/*.dll smoke/
       - name: Smoke test (Mesa llvmpipe)
@@ -309,7 +310,7 @@ jobs:
         env:
           GALLIUM_DRIVER: llvmpipe
         run: .github/scripts/smoke-desktop.sh smoke/dingbat.exe
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: failure()
         with:
           name: smoke-windows

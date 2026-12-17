@@ -12,8 +12,9 @@
 #     '.github/scripts/build-webrtc.sh deps/webrtc --mingw && tools/docker/windows-cross/build.sh'
 # (deps/webrtc is kept between runs; skip that half once it is built.)
 #
-# rust.yml's toolchain, as build-artifacts.yml's windows job uses.
-FROM rust:1.97.1-bookworm
+# rust.yml's toolchain, as build-artifacts.yml's windows job uses. The digest
+# (the tag's multi-arch index) holds it to the image checked; bump both together.
+FROM rust:1.97.1-bookworm@sha256:0e2bcaef56d041a486784e54104a81aebe0da44bd03019bd70bc0401e42e4a97
 
 # Acquire::Retries rides out transient mirror 5xx.
 RUN apt-get -o Acquire::Retries=5 update \

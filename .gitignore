@@ -223,3 +223,10 @@ tools/gbfuzz/sources.local.json
 # Copied beside the app by deploy-pages.yml
 web/notices.txt
 web/licence.txt
+
+# Signing keys, profiles and secrets: never committed.
+*.p12
+*.p8
+*.mobileprovision
+AuthKey_*
+.env
