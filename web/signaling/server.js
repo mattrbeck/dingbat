@@ -548,8 +548,8 @@ function attach(ws) {
 // Google's browser-only token flow gives 1h access tokens and no refresh
 // token, and each renewal is a gesture-gated popup. The code flow gives a
 // refresh token, but trading it needs the client secret, so it lives here.
-// Stateless: the client keeps its refresh token (useless without the secret)
-// and sends it back. Off unless GOOGLE_OAUTH_CLIENT_ID and
+// Stateless: the client keeps its refresh token and sends it back (this
+// broker renews any it is sent, so a stolen one works here). Off unless GOOGLE_OAUTH_CLIENT_ID and
 // GOOGLE_OAUTH_CLIENT_SECRET (or GOOGLE_OAUTH_CLIENT_SECRET_FILE) are set.
 //   GET  /oauth           {"oauth":true}; 404 when not configured
 //   POST /oauth/exchange  {code, code_verifier, redirect_uri}

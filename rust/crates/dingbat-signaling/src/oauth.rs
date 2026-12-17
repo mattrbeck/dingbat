@@ -1,6 +1,7 @@
 //! The Drive token broker's calls to Google, through the system curl so the
-//! binary stays TLS-free. Stateless: the refresh token lives on the client
-//! and is useless without the secret, which lives only here.
+//! binary stays TLS-free. Stateless: the refresh token lives on the client.
+//! The secret lives only here, but this broker refreshes any token sent with
+//! an allowed Origin (a header any non-browser can set): a stolen one works.
 
 use crate::config::OAuth;
 use crate::hub::{get_int, get_str, json_string};
