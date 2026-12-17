@@ -187,6 +187,7 @@ def question(s, controls=True):
         'quickest menu path. '
         + (f'In play: {"; ".join(f"{k} = {v}" for k, v in ctl.items())}. ' if ctl else '')
         + f'Recent actions: {hist}. '
+        + (f'{s["note"]} ' if s.get('note') else '')
         + ('The first picture is the screen at the previous decision, the second is the screen now. '
            if s.get('prev_image') else 'The picture is the screen now. ')
         + 'Which button should be pressed now?')

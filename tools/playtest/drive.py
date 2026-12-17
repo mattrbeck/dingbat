@@ -17,11 +17,16 @@ whether the game has just been saved. Then:
     screen seen LOOP times,
     is rewound and the next likeliest button not yet tried on that screen
     is pressed instead (the models judge a screen well but cannot see
-    ahead: code does the trying)
+    ahead: code does the trying); once every button has been tried on a
+    screen it starts over there, and a screen seen LOOP times is named as
+    such in the prompt
+  - once in play, the prompt says to look for a way to save (and --hint
+    can say where)
   - an answer below `--escalate` confidence goes to the fallback model
   - checkpoints are taken the first time a screen reads as the title, the
     first time it reads as play, and at the save
-  - it stops once the save reads as done (then runs 120 frames so the
+  - it stops once the save reads as done, or the lead emulator's battery
+    file (`flush`ed after every step) has been written (then runs 120 frames so the
     battery write lands), or after --max-steps
 
 [load] is then played the same way from each emulator's own save, until
@@ -40,6 +45,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import decide  # noqa: E402
+import emu as emulib  # noqa: E402
 import img  # noqa: E402
 import saves as saveslib  # noqa: E402
 import session as sessionlib  # noqa: E402
@@ -48,6 +54,8 @@ OUT = os.environ.get('PLAYTEST_OUT', os.path.join(HERE, 'out'))
 DEFAULT_RTC = 1136073600
 HOLD, AFTER = 6, 40
 LOOP = 3               # a screen seen this often is a loop
+SEEK_SAVE = ('The game is in play now: find a way to save. Open the menus (START, or A or B outside a menu) '
+             'and look for an entry like Save, Record, Diary or Rest; in a town, a save point, inn or church.')
 SAVE_WRITE = 120       # frames after the save reads done, for the write
 SURE = 0.8             # a yes/no answer counts from this probability
 
@@ -68,7 +76,8 @@ def yes_no(statement):
 
 
 class Driver:
-    def __init__(self, name, rom, title, goal, model, fallback, escalate, emus, rtc, save=None, log=print):
+    def __init__(self, name, rom, title, goal, model, fallback, escalate, emus, rtc, save=None, log=print,
+                 seek_save=False):
         self.name = name
         self.title = title
         self.goal = goal
@@ -84,6 +93,8 @@ class Driver:
         self.seen, self.tried = {}, {}
         self.checkpoints = set()
         self.calls, self.cost, self.steps = 0, 0.0, 0
+        self.seek_save = seek_save
+        self.battery = self.written()
         self.trace = open(os.path.join(self.dir, f'{self.sess.section}.jsonl'), 'w')
 
     def screen(self):
@@ -100,9 +111,9 @@ class Driver:
             if r.get('error') or r.get('recorded') is False:
                 raise RuntimeError(f'{line!r}: {r.get("error") or r.get("results")}')
 
-    def ask(self, png, checks):
+    def ask(self, png, checks, note=''):
         s = {'game': self.title, 'goal': self.goal, 'history': self.history[-decide.HISTORY:],
-             'image': png, 'prev_image': self.prev}
+             'image': png, 'prev_image': self.prev, 'note': note}
         extra = {k: yes_no(v) for k, v in checks.items()}
         r = decide.ask(*self.model, s, extra)
         self.count(self.model, r)
@@ -123,6 +134,18 @@ class Driver:
         tok, cost = decide.tokens_and_cost(model[1], r)
         self.cost += cost or 0
 
+    def written(self):
+        """The lead emulator's battery file as it stands (`flush` first)."""
+        try:
+            self.lead.cmd('flush')
+        except emulib.DriverError:
+            return None
+        p = self.lead.save_path
+        return open(p, 'rb').read() if os.path.exists(p) else b''
+
+    def act(self, key):
+        self.do('wait 60' if key == 'WAIT' else f'press {key} hold={HOLD} after={AFTER}')
+
     def checkpoint(self, name):
         if name not in self.checkpoints:
             self.checkpoints.add(name)
@@ -132,11 +155,22 @@ class Driver:
     def step(self, checks):
         h, png = self.screen()
         self.seen[h] = self.seen.get(h, 0) + 1
-        button, flags = self.ask(png, checks)
+        tried = self.tried.setdefault(h, set())
+        note = []
+        if self.seek_save and 'in_play' in self.checkpoints:
+            note.append(SEEK_SAVE)
+        if self.seen[h] >= LOOP:
+            note.append(f'This screen has come up {self.seen[h]} times: do something not yet done here'
+                        + (f' (already pressed: {", ".join(sorted(tried))})' if tried else '') + '.')
+        button, flags = self.ask(png, checks, ' '.join(note))
         probs = button.get('probabilities') or {}
         ranked = sorted(probs, key=probs.get, reverse=True) or ['A']
-        tried = self.tried.setdefault(h, set())
-        order = [k for k in ranked if k not in tried] or ['WAIT']
+        order = [k for k in ranked if k not in tried]
+        if not order:
+            # every button has been tried here: the way on may be a button
+            # tried before, from somewhere else in the game, so start over
+            tried.clear()
+            order = ranked
         record = {'step': self.steps, 'frame': self.lead.frame, 'screen': h, 'flags': flags,
                   'choice': button.get('choice'), 'confidence': button.get('confidence'),
                   'escalated': bool(button.get('escalated')), 'pressed': None, 'rejected': []}
@@ -147,29 +181,37 @@ class Driver:
             record['pressed'] = 'SAVED'
             self.trace.write(json.dumps(record) + '\n')
             return 'saved'
+        looping = None
         for key in order[:3]:
             tried.add(key)
             self.do('mark try')
-            if key == 'WAIT':
-                self.do('wait 60')
-            else:
-                self.do(f'press {key} hold={HOLD} after={AFTER}')
+            self.act(key)
             after = self.lead.hash()
             if after == h or (key != 'WAIT' and self.seen.get(after, 0) >= LOOP):
                 record['rejected'].append(key)
                 self.do('rewind try')
+                if after != h and looping is None:
+                    looping = key
                 continue
             record['pressed'] = key
             break
         if record['pressed'] is None:
-            # nothing helped: let the game run, which a fade or a timer needs
-            self.do('wait 60')
-            record['pressed'] = 'WAIT'
+            # back to a well-worn screen beats standing still; failing that,
+            # let the game run, which a fade or a timer needs
+            record['pressed'] = looping or 'WAIT'
+            self.act(record['pressed'])
         self.history.append('waited' if record['pressed'] == 'WAIT' else f'pressed {record["pressed"]}')
         self.prev = png
+        # the battery file says a save happened even when the screen
+        # saying so goes by unrecognised
+        now = self.battery is not None and self.written()
+        record['battery'] = bool(now and now != self.battery and now.strip(b'\xff') and now.strip(b'\0')
+                                 and 'in_play' in self.checkpoints)
+        if now is not False and 'in_play' not in self.checkpoints:
+            self.battery = now      # a game may format its save at boot
         self.trace.write(json.dumps(record) + '\n')
         self.trace.flush()
-        return None
+        return 'saved' if record['battery'] else None
 
     def play(self, checks, max_steps, until):
         """Steps until `until(flags)` or the budget; True when reached."""
@@ -185,13 +227,14 @@ class Driver:
 
 
 def drive(rom, name, title, goal, model, fallback, escalate, emus, rtc, max_steps, log=print):
+    """`goal` may carry a hint on where the game saves (--hint)."""
     for sec in ('new', 'load'):
         shutil.rmtree(os.path.join(OUT, 'drive', f'{name}-{sec}'), ignore_errors=True)
         shutil.rmtree(os.path.join(OUT, 'sessions', f'{name}-{sec}'), ignore_errors=True)
     report = {'name': name, 'title': title, 'model': model, 'fallback': fallback,
               'when': datetime.datetime.now().isoformat(timespec='seconds')}
     log(f'[new] {title}: {goal}')
-    d = Driver(name + '-new', rom, title, goal, model, fallback, escalate, emus, rtc, log=log)
+    d = Driver(name + '-new', rom, title, goal, model, fallback, escalate, emus, rtc, log=log, seek_save=True)
     saved = False
     try:
         saved = d.play(CHECKS, max_steps, 'saved')
@@ -252,6 +295,7 @@ def main():
     ap.add_argument('--title', help='default: the ROM file name')
     ap.add_argument('--goal', default='start a new game and play to the first point where the game can be '
                                       'saved, then save it')
+    ap.add_argument('--hint', help='where the game saves, for the prompt (e.g. "save at the inn")')
     ap.add_argument('--model', default='openrouter:typesafe/jev-1.16')
     ap.add_argument('--fallback', default='openrouter:google/gemini-decision-2')
     ap.add_argument('--escalate', type=float, default=0.7)
@@ -260,7 +304,8 @@ def main():
     ap.add_argument('--max-steps', type=int, default=400)
     a = ap.parse_args()
     title = a.title or os.path.splitext(os.path.basename(a.rom))[0]
-    drive(a.rom, a.name, title, a.goal, a.model, a.fallback or None, a.escalate, a.emus.split(','), a.rtc,
+    goal = f'{a.goal} ({a.hint})' if a.hint else a.goal
+    drive(a.rom, a.name, title, goal, a.model, a.fallback or None, a.escalate, a.emus.split(','), a.rtc,
           a.max_steps)
 
 

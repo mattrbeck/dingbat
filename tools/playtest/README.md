@@ -317,9 +317,11 @@ first save, in a lockstep session on the authoring emulators, so its steps
 come out as a frozen script (`out/drive/<sha1>.play`). Code does what the
 models cannot: a press or wait that changes nothing, or a press that loops
 back to a screen seen three times, is rewound and the next likeliest button
-tried; an unsure answer (`--escalate`) goes to a second model. Checkpoints
-are placed where the model says the screen is the title, the game in play,
-and the save done. Run `playtest.py shorten` and `run` on what it writes.
+tried; an unsure answer (`--escalate`) goes to a second model. Once in play
+the prompt asks for a way to save (`--hint` says where, when known), and
+the save counts as done when the lead emulator's battery file changes, even
+if the model missed the screen. Checkpoints go where the model says the
+screen is the title and the game in play, and after the save. Run `playtest.py shorten` and `run` on what it writes.
 
 ## Game list
 
