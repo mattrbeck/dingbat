@@ -47,16 +47,21 @@ const answer = async (app) => {
   await app.runIn(`rbAnswerRom(__link(), __id)`);
   return app.runIn(`[...__sent]`);
 };
-// The friend's ROM arriving in two chunks after its begin.
-const receive = async (app) => {
-  app.runIn(`
-    Object.assign(__link(), { remoteRomId: __id, remoteRomHash: rbHash(__rom) });
+// The friend's ROM arriving in two chunks after its begin, on a new link
+// whose games differ; `agreed`: this player has already said yes.
+const sendRom = (app) => app.runIn(`
+  {
     const frame = (kind, body) => { const f = new Uint8Array(1 + body.length); f[0] = kind; f.set(body, 1); return f.buffer; };
     const len = new Uint8Array(4); new DataView(len.buffer).setUint32(0, __rom.length);
     rbMessage(frame(RB_ROM_BEGIN, len));
     rbMessage(frame(RB_ROM_CHUNK, __rom.subarray(0, 100)));
     rbMessage(frame(RB_ROM_CHUNK, __rom.subarray(100)));
-  `);
+  }
+`);
+const receive = async (app, agreed = true) => {
+  app.runIn(`Object.assign(__link(), { remoteRomId: __id, remoteRomHash: rbHash(__rom), needRom: true,
+                                         mismatchAsked: true, mismatchOk: ${agreed} })`);
+  sendRom(app);
   for (let i = 0; i < 6; i++) await settle();
 };
 
@@ -132,7 +137,7 @@ test("a clock set back does not keep it for ever", async () => {
 test("an older build's game (no whole-ROM name) is not held", async () => {
   const app = await setup();
   app.runIn(`
-    Object.assign(__link(), { remoteRomId: null, remoteRomHash: rbHash(__rom) });
+    Object.assign(__link(), { remoteRomId: null, remoteRomHash: rbHash(__rom), needRom: true, mismatchOk: true });
     const f = new Uint8Array(1 + __rom.length); f[0] = RB_ROM_CHUNK; f.set(__rom, 1);
     const b = new Uint8Array(5); b[0] = RB_ROM_BEGIN; new DataView(b.buffer).setUint32(1, __rom.length);
     rbMessage(b.buffer); rbMessage(f.buffer);
@@ -162,4 +167,32 @@ test("storage running out: a held game goes before anything of the player's", as
   eq(heldKeys(app), []);
   assert.ok(app.idb.has("rom:Mine.gba"), "the player's game stays");
   eq(app.idb.get("save:Mine.gba"), u8(1, 2));
+});
+
+test("a game that came before the player's yes waits in memory, and is held only once they agree", async () => {
+  const app = await setup();
+  await receive(app, false);
+  eq(app.runIn(`net.rb.remoteRom`), app.runIn(`__rom`));
+  eq(heldKeys(app), []);
+  app.sandbox.document.querySelector = () => null;
+  app.runIn(`rbMismatchAnswer(true)`);
+  for (let i = 0; i < 6; i++) await settle();
+  assert.equal(heldKeys(app).length, 1);
+});
+
+test("a friend cannot send a game when the games match, or a second one", async () => {
+  const app = await setup();
+  app.runIn(`Object.assign(__link(), { remoteRomId: __id, remoteRomHash: rbHash(__rom) })`);
+  sendRom(app);
+  for (let i = 0; i < 6; i++) await settle();
+  eq(app.runIn(`net.rb.remoteRom ?? null`), null);
+  eq(heldKeys(app), []);
+
+  await receive(app);
+  assert.equal(heldKeys(app).length, 1);
+  const before = app.runIn(`net.rb.remoteRom`);
+  sendRom(app);
+  for (let i = 0; i < 6; i++) await settle();
+  assert.equal(app.runIn(`net.rb.remoteRom`), before);
+  eq(app.runIn(`net.rb.romBuf ?? null`), null);
 });
