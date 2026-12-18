@@ -68,6 +68,10 @@ interface NdsCoreModule {
   _nds_audio_frames(): number;
   _nds_audio_ptr(): number;
   _nds_audio_clear(): void;
+  _nds_skim_feed(): void;
+  _nds_skim_pull(frames: number): number;
+  _nds_skim_ptr(): number;
+  _nds_skim_reset(): void;
   _nds_save_size(): number;
   _nds_save_ptr(): number;
   _nds_save_dirty(): number;

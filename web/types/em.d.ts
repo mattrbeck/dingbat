@@ -61,6 +61,9 @@ interface EmscriptenModule {
   _getAudioBufferPtr?(): number;
   _getAudioBufferLen?(): number;
   _clearAudioBuffer?(): void;
+  _wasm_skim_feed?(): void;
+  _wasm_skim_pull?(frames: number): number;
+  _wasm_skim_reset?(): void;
   _wasm_state_size?(): number;
   _wasm_state_plain_size?(): number;
   _wasm_state_data?(): number;

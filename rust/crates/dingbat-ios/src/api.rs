@@ -37,7 +37,7 @@ use crate::audio;
 use crate::writer;
 use dingbat_core::common::atomicfile::{set_save_writer, write_save_file};
 use dingbat_core::common::audio_out::{
-    SampleFormat, audio_clear, audio_open, audio_put_f32, audio_queued, audio_set_sink, audio_wait,
+    SampleFormat, audio_open, audio_put_f32, audio_put_unsynced_f32, audio_queued, audio_set_sink, audio_wait,
 };
 use dingbat_core::common::clip::ClipRing;
 use dingbat_core::common::picture::{self, GlowSource};
@@ -713,13 +713,13 @@ fn nds_queue_audio(st: &mut State) {
         return;
     }
     if *opt_fast_forward {
-        audio_clear(); // keep only the freshest, as the APUs do unsynced
+        audio_put_unsynced_f32(out);
     } else {
         while audio_queued() > host::SYNC_BACKSTOP_BYTES {
             audio_wait(1);
         }
+        audio_put_f32(out);
     }
-    audio_put_f32(out);
 }
 
 fn nds_audio_ahead(st: &State) -> bool {

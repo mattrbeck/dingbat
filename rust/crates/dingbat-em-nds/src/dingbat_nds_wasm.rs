@@ -458,6 +458,45 @@ pub fn nds_audio_clear(ds: &mut Ds) {
     }
 }
 
+// Fast forward: each frame's sound into FfSound (skim.rs), realtime-rate
+// sound out of it into SKIM_OUT as the page's ring wants it.
+thread_local! {
+    static SKIM: std::cell::RefCell<Option<dingbat_core::common::skim::FfSound>> = const { std::cell::RefCell::new(None) };
+    static SKIM_OUT: std::cell::RefCell<Vec<f32>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+pub fn nds_skim_feed(ds: &mut Ds) {
+    let Some(c) = ds.core.as_mut() else { return };
+    let n = c.spu.sample_count() * 2;
+    SKIM.with_borrow_mut(|s| {
+        s.get_or_insert_with(|| dingbat_core::common::skim::FfSound::new(dingbat_core::nds::host::AUDIO_RATE))
+            .push_f32(&c.spu.samples[..n])
+    });
+    c.spu.clear_samples();
+}
+
+pub fn nds_skim_pull(frames: i32) -> i32 {
+    SKIM.with_borrow_mut(|s| match s.as_mut() {
+        Some(s) => SKIM_OUT.with_borrow_mut(|o| {
+            o.clear();
+            s.pull(frames.max(0) as usize, o) as i32
+        }),
+        None => 0,
+    })
+}
+
+pub fn nds_skim_ptr() -> *const c_void {
+    SKIM_OUT.with_borrow(|o| o.as_ptr() as *const c_void)
+}
+
+pub fn nds_skim_reset() {
+    SKIM.with_borrow_mut(|s| {
+        if let Some(s) = s.as_mut() {
+            s.reset();
+        }
+    });
+}
+
 // GBA slot: kind 0 = empty, 1 = GBA cart (rom + its .sav), 2 = Rumble Pak,
 // 3 = Memory Expansion Pak.
 

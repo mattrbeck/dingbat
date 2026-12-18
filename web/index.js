@@ -15536,6 +15536,11 @@ const setSpeed2x = (on, fromRemote) => {
 // The peer toggled 2x: apply without echoing back.
 window.applyRemoteSpeed2x = (on) => setSpeed2x(on, true);
 const setFastForward = (on) => {
+  if (on && !fastForward) {
+    // Fast-forward sound (common/skim.rs) starts from the newest audio.
+    if (typeof Module !== "undefined" && Module._wasm_skim_reset) Module._wasm_skim_reset();
+    if (ndsCore && ndsCore._nds_skim_reset) ndsCore._nds_skim_reset();
+  }
   fastForward = on;
   fastForwardButton.classList.toggle("active", on);
   if (on) setSlowMotion(false);
@@ -19682,7 +19687,7 @@ const ndsAssetQuery = () => {
 // The DS core's memory grows to 4 GB, and wasm hands a pointer back as a
 // signed 32-bit number: one past 2 GB arrives negative, which no typed
 // array takes. Each export that returns a pointer returns it unsigned.
-const NDS_POINTER_EXPORTS = ["_malloc", "_nds_rom_alloc", "_nds_fb555_top", "_nds_fb555_bottom",
+const NDS_POINTER_EXPORTS = ["_malloc", "_nds_skim_ptr", "_nds_rom_alloc", "_nds_fb555_top", "_nds_fb555_bottom",
   "_nds_hd_fb555_top", "_nds_hd_fb555_bottom", "_nds_gpu_scene", "_nds_gpu_late", "_nds_gpu_tex",
   "_nds_gpu_pal", "_nds_gpu_plane", "_nds_gpu_plane2", "_nds_gpu_rows", "_nds_gpu_lines", "_nds_fb_top",
   "_nds_fb_bottom", "_nds_audio_ptr", "_nds_slot2_save_ptr", "_nds_save_ptr", "_nds_firmware_ptr",
@@ -19815,14 +19820,19 @@ const ndsTickFrames = (timestamp) => {
   let fill = out.fillFrames();
   let n = 0;
   if (fastForward) {
-    // Audio only while the ring wants it: realtime-rate sound, the rest dropped.
+    // Every frame's sound to common/skim.rs; the ring is topped up from it.
     const end = performance.now() + NDS_FF_BUDGET_MS;
     do {
-      const keep = fill !== null && fill < out.target();
-      ndsRunFrame(c, out, keep, 1);
-      if (keep) fill += out.FRAME;
+      if (ndsBlowers.size) ndsBlowFrame();
+      c._nds_run_frame();
+      c._nds_skim_feed();
       n++;
     } while (performance.now() < end && n < 60);
+    if (fill !== null && out.attached()) {
+      const want = Math.floor(out.target() - fill);
+      const got = want > 0 ? c._nds_skim_pull(want) : 0;
+      if (got > 0) out.push(new Float32Array(c.HEAPU8.buffer, c._nds_skim_ptr(), got * 2).slice());
+    }
     ndsAcc = 0;
     return n;
   }
@@ -21459,9 +21469,8 @@ var Module = {
       src.start(clipTapTime);
       clipTapTime += buffer.duration / rate;
     };
-    // Under fast-forward, play the frames that fit within this much queued
-    // lead and drop the rest (audio can only play at realtime rate).
-    const FF_MAX_AUDIO_LEAD = 0.15; // seconds of audio allowed queued ahead
+    // Fast forward tops its sound up to this lead: a tick and its stalls.
+    const FF_SKIM_LEAD = 0.08;
     // Cap on scheduled lead: when audioCtx.currentTime stalls while state
     // stays "running" (iOS route changes), source nodes would otherwise
     // accumulate at 60/s. Generous so 2x/catch-up bursts are never clipped.
@@ -21949,10 +21958,9 @@ var Module = {
         // and the browser's present (a reserve, widened by each tick that
         // missed its vsync). The aim spans enough vsyncs for 4 frames and
         // what follows them, so the partial frame lost at the end stays
-        // small. playTime
-        // stays continuous and only frames whose audio fits within
-        // FF_MAX_AUDIO_LEAD play; the rest are dropped, so audio stays
-        // realtime-rate.
+        // small. Every
+        // frame's sound goes to common/skim.rs, which plays it at realtime
+        // rate (grains of it, at up to 2x).
         const iv = timestamp - ffLastTs;
         const busy = tickEnd - ffLastTs; // the last tick, from its rAF time
         ffLastTs = timestamp;
@@ -21991,18 +21999,18 @@ var Module = {
         let n = 0;
         do {
           Module._loop_tick();
-          if (audioCtx && audioCtx.state === "running" &&
-              playTime - audioCtx.currentTime < FF_MAX_AUDIO_LEAD) {
-            pushAudio();
-          } else if (Module._clearAudioBuffer) {
-            Module._clearAudioBuffer(); // discard this frame's audio; keep the WASM buffer bounded
-          }
+          Module._wasm_skim_feed(); // every frame's sound; pulled below
           frameCount++;
           const now = performance.now();
           ffFrameMs += (Math.min(now - t, 50) - ffFrameMs) * 0.1;
           t = now;
           n++;
         } while (t + ffFrameMs < deadline);
+        if (audioCtx && audioCtx.state === "running") {
+          // Top the lead up to FF_SKIM_LEAD.
+          const want = Math.floor((FF_SKIM_LEAD - Math.max(0, playTime - audioCtx.currentTime)) * SAMPLE_RATE);
+          if (want > 0 && Module._wasm_skim_pull(want) > 0) pushAudio();
+        }
         ffEmuEnd = t;
         ffStatNote(timestamp, n, t - t0, late);
         accumulator = 0;

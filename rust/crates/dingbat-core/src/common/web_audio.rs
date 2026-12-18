@@ -28,3 +28,34 @@ pub fn append_audio_sample(left: f32, right: f32) {
         }
     });
 }
+
+// Fast forward: every frame's sound goes to FfSound (skim.rs); the page
+// pulls realtime-rate sound from it into AUDIO_BUFFER as its lead runs low.
+thread_local! {
+    static FF: RefCell<Option<crate::common::skim::FfSound>> = const { RefCell::new(None) };
+}
+
+/// Move this frame's sound into FfSound.
+pub fn skim_feed() {
+    AUDIO_BUFFER.with_borrow_mut(|b| {
+        FF.with_borrow_mut(|s| s.get_or_insert_with(|| crate::common::skim::FfSound::new(32768)).push_f32(b));
+        b.clear();
+    });
+}
+
+/// Up to `frames` frames from FfSound into AUDIO_BUFFER; how many.
+pub fn skim_pull(frames: usize) -> usize {
+    FF.with_borrow_mut(|s| match s.as_mut() {
+        Some(s) => AUDIO_BUFFER.with_borrow_mut(|b| s.pull(frames, b)),
+        None => 0,
+    })
+}
+
+/// Fast forward begins: start from the newest sound.
+pub fn skim_reset() {
+    FF.with_borrow_mut(|s| {
+        if let Some(s) = s.as_mut() {
+            s.reset();
+        }
+    });
+}

@@ -13,7 +13,9 @@
 use crate::game_load::paths::{change_file_ext, extract_filename, file_exists, parent_dir};
 use dingbat_core::common::atomicfile::{write_file_atomic, write_save_file};
 #[cfg(not(feature = "test_harness"))]
-use dingbat_core::common::audio_out::{SampleFormat, audio_clear, audio_open, audio_put_f32, audio_queued, audio_wait};
+use dingbat_core::common::audio_out::{
+    SampleFormat, audio_open, audio_put_f32, audio_put_unsynced_f32, audio_queued, audio_wait,
+};
 use dingbat_core::common::input::{DsInput, Input};
 use dingbat_core::common::serialize::{
     StateRejectKind, last_state_error, pack_state, set_last_state_error, set_last_state_reject_kind,
@@ -426,13 +428,13 @@ pub fn queue_audio(g: &mut NdsGame, volume: isize, mute: bool, pitch_correct: bo
     #[cfg(not(feature = "test_harness"))]
     {
         if !g.sync {
-            audio_clear(); // keep only the freshest, as the APUs do unsynced
+            audio_put_unsynced_f32(out);
         } else {
             while audio_queued() > host::SYNC_BACKSTOP_BYTES {
                 audio_wait(1);
             }
+            audio_put_f32(out);
         }
-        audio_put_f32(out);
     }
 }
 

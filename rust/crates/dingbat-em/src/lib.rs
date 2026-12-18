@@ -214,6 +214,21 @@ pub extern "C" fn clearAudioBuffer() {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn wasm_skim_feed() {
+    dingbat_core::common::web_audio::skim_feed()
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn wasm_skim_pull(frames: c_int) -> c_int {
+    dingbat_core::common::web_audio::skim_pull(frames.max(0) as usize) as c_int
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn wasm_skim_reset() {
+    dingbat_core::common::web_audio::skim_reset()
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn wasm_state_size() -> c_int {
     with_em(|em| w::wasm_state_size(em))
 }

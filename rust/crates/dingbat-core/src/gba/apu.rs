@@ -381,12 +381,13 @@ impl Gba {
             }
             if self.apu.owns_audio {
                 if !self.apu.sync {
-                    audio_clear();
+                    audio_put_unsynced_s16(&self.apu.buffer[..queue_len]);
+                } else {
+                    while audio_queued() > APU_SYNC_BACKSTOP_BYTES {
+                        audio_wait(1);
+                    }
+                    audio_put_s16(&self.apu.buffer[..queue_len]);
                 }
-                while audio_queued() > APU_SYNC_BACKSTOP_BYTES {
-                    audio_wait(1);
-                }
-                audio_put_s16(&self.apu.buffer[..queue_len]);
             }
             self.apu.buffer_pos = 0;
         }

@@ -19,6 +19,10 @@ _nds_status
 _nds_audio_frames
 _nds_audio_ptr
 _nds_audio_clear
+_nds_skim_feed
+_nds_skim_pull
+_nds_skim_ptr
+_nds_skim_reset
 _nds_save_size
 _nds_save_ptr
 _nds_save_dirty

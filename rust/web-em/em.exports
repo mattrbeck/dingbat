@@ -8,6 +8,9 @@ _benchFrames
 _getAudioBufferPtr
 _getAudioBufferLen
 _clearAudioBuffer
+_wasm_skim_feed
+_wasm_skim_pull
+_wasm_skim_reset
 _wasm_rumble
 _wasm_state_size
 _wasm_state_plain_size

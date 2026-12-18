@@ -426,12 +426,13 @@ impl GbApu {
             }
             if self.owns_audio {
                 if !self.sync {
-                    audio_clear();
+                    audio_put_unsynced_f32(&self.buffer[..queue_len]);
+                } else {
+                    while audio_queued() > GB_SYNC_BACKSTOP_BYTES {
+                        audio_wait(1);
+                    }
+                    audio_put_f32(&self.buffer[..queue_len]);
                 }
-                while audio_queued() > GB_SYNC_BACKSTOP_BYTES {
-                    audio_wait(1);
-                }
-                audio_put_f32(&self.buffer[..queue_len]);
             }
             self.buffer_pos = 0;
         }

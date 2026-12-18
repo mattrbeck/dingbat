@@ -276,6 +276,26 @@ pub extern "C" fn nds_audio_clear() {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn nds_skim_feed() {
+    with_ds(|ds| w::nds_skim_feed(ds))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn nds_skim_pull(frames: c_int) -> c_int {
+    w::nds_skim_pull(frames)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn nds_skim_ptr() -> *mut c_void {
+    ptr_out(w::nds_skim_ptr())
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn nds_skim_reset() {
+    w::nds_skim_reset()
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn nds_insert_slot2(
     kind: c_int,
     rom: *mut c_void,
