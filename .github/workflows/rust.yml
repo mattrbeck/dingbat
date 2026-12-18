@@ -217,6 +217,9 @@ jobs:
       - name: Fuzz ndsrom
         if: ${{ !cancelled() }}
         run: rust/tools/fuzz.sh ndsrom 60
+      - name: Fuzz link
+        if: ${{ !cancelled() }}
+        run: rust/tools/fuzz.sh link 60 -max_len=600000
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: failure()
         with:

@@ -107,6 +107,10 @@ and the link transfer, 2026-12-16; not by fuzzing ROMs).
   (`FEED_AHEAD_SLACK` in the rollback cores), so a friend cannot make one allocate.
 - **Tested hostile**: `web/tests/link-fuzz.test.mjs` (80,000 seeded messages before and
   during a link), `rust/crates/dingbat-tests/src/bin/link_hostile_test.rs` (input frames, state fields, state size).
+  The desktop's parser (`online_link.rs`) is fuzzed: `rust/tools/fuzz.sh link`
+  plays the friend, sending anything in any order with the player's answers and the
+  clock between, from seeds of two desktop links talking (same GBA game, same GB
+  game, two games swapping ROMs). 444,273 inputs in ten minutes found nothing.
 - **The signaling server cannot be swapped by a link.** `?signal=` is honoured only
   when the page itself runs on a local address (`NET_LOCAL_HOST`). The server limits
   rendezvous rate, sockets and rooms per address, an IPv6 /64 counting as one address
@@ -201,7 +205,6 @@ and the link transfer, 2026-12-16; not by fuzzing ROMs).
   hosts and the signaling server.
 - **The desktop's online link** does not bind to loopback only. Desktop builds are not
   published now.
-- **The desktop link's message parser** (`online_link.rs`) is not fuzzed.
 - **ROMs and battery saves are fuzzed on the Rust core only**
   (`rust/tools/fuzz.sh gbrom|gbarom|ndsrom|gbsave|gbasave`: each ROM or save
   booted and run a few frames, a panic the finding). `ndsrom`

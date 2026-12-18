@@ -5,7 +5,8 @@
 #   rust/tools/fuzz.sh <target> [seconds] [libFuzzer args...]
 #
 # Targets: gbstate, gbastate, ndsstate (save states); inflate, zip; gbrom,
-# gbarom, ndsrom (ROM files); gbsave, gbasave (battery files).
+# gbarom, ndsrom (ROM files); gbsave, gbasave (battery files); link (the
+# desktop's online link, a friend's messages).
 #
 # ndsstate needs the DS test ROMs (not in the repo; DINGBAT_NDS_ROMS, default
 # ~/.cache/dingbat-nds/roms), so it runs on a desk, not in CI.
@@ -26,7 +27,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-target=${1:?target: gbstate, gbastate, ndsstate, inflate, zip, gbrom, gbarom, ndsrom, gbsave or gbasave}
+target=${1:?target: gbstate, gbastate, ndsstate, inflate, zip, gbrom, gbarom, ndsrom, gbsave, gbasave or link}
 seconds=${2:-60}
 shift; shift || true
 dir=${FUZZ_DIR:-.fuzz}

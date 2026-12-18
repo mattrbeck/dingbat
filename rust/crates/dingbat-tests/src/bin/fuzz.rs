@@ -2,7 +2,7 @@
 //! file, or a link peer's), a packed stream, a zip, a ROM, a battery save.
 //! One binary; the target is the first argument:
 //!
-//!   fuzz <gbstate|gbastate|ndsstate|inflate|zip|gbrom|gbarom|gbsave|gbasave|ndsrom> <file-or-dir>...
+//!   fuzz <gbstate|gbastate|ndsstate|inflate|zip|gbrom|gbarom|gbsave|gbasave|ndsrom|link> <file-or-dir>...
 //!
 //! Every file given is replayed through `test_one_input` (directories are
 //! walked, sorted), as the CI step replays tests/fuzz/regress with
@@ -19,6 +19,9 @@
 //! index and the whole battery file. Either boots as a front end boots a game
 //! (no BIOS, the boot skipped) and runs a few frames, so code from the image,
 //! and the clock and chip the save restores, are used.
+//!
+//! The link target's input is what a friend sends the desktop's online link,
+//! with the player's answers and the clock between (see `link_one`).
 //!
 //! DINGBAT_FUZZ_SEEDS=<dir> writes the genuine images as a seed corpus and
 //! exits; DINGBAT_FUZZ_STATS=1 says on stderr how many states loaded.
@@ -39,13 +42,14 @@ use dingbat_core::nds::savestate as nds_savestate;
 use dingbat_core::nds::types::{Nds, NdsBoot};
 use dingbat_core::{gb, gba};
 use dingbat_desktop::game_load::{ZIP_ENTRY_MAX, zip_first_rom};
+use dingbat_desktop::online_link::{self as online, OnlineHost, OnlineLink};
 use std::path::{Path, PathBuf};
 
 #[path = "../../../dingbat-desktop/src/bin/support/zip_writer.rs"]
 mod zip_writer;
 
-pub const TARGETS: [&str; 10] =
-    ["gbstate", "gbastate", "ndsstate", "inflate", "zip", "gbrom", "gbarom", "gbsave", "gbasave", "ndsrom"];
+pub const TARGETS: [&str; 11] =
+    ["gbstate", "gbastate", "ndsstate", "inflate", "zip", "gbrom", "gbarom", "gbsave", "gbasave", "ndsrom", "link"];
 
 struct GbMachine {
     gb: Box<gb::Gb>,
@@ -74,6 +78,7 @@ pub struct Fuzz {
     gba_machines: Vec<GbaMachine>,
     nds_machines: Vec<NdsMachine>,
     save_roms: Vec<Vec<u8>>, // the save targets' cartridges
+    link_games: Vec<(String, Vec<u8>)>, // the link target's: a ROM file and a state of it
     ready: bool,
     stats: bool,
 }
@@ -90,6 +95,7 @@ impl Fuzz {
             gba_machines: Vec::new(),
             nds_machines: Vec::new(),
             save_roms: Vec::new(),
+            link_games: Vec::new(),
             ready: false,
             stats: false,
         }
@@ -699,6 +705,195 @@ fn nds_rom_one(f: &mut Fuzz, data: &[u8]) {
     }
 }
 
+// ---------------- link ----------------
+// The desktop's online link (dingbat-desktop online_link.rs) as a friend can
+// drive it: anything, in any order, over a channel that has just opened
+// (`online::fuzz_open`; the network is the stubs, so nothing leaves). The
+// input is a flags byte (bit 0: this side hosts; bit 1: its game is the GB
+// one, else the GBA one), then steps, each an opcode byte (mod 4):
+//   0  a message from the friend: a u16 length (big-endian), those bytes
+//   1  the player answers the different-game question: the next byte's bit 0
+//   2  time passes: the next byte times 250 ms, then the link's service runs
+//   3  a frame: the next two bytes are the player's buttons
+// What the link refuses is its business; a panic is the finding.
+
+struct LinkHost {
+    ol: OnlineLink,
+    now: i64,
+    rom: String,
+    state: Vec<u8>,
+}
+
+impl OnlineHost for LinkHost {
+    fn ol(&mut self) -> &mut OnlineLink {
+        &mut self.ol
+    }
+    fn now_ms(&mut self) -> i64 {
+        self.now
+    }
+    fn capture(&mut self) -> (String, Vec<u8>) {
+        (self.rom.clone(), self.state.clone())
+    }
+    fn make_gba(&mut self, p: &str) -> Result<Option<Box<gba::Gba>>, String> {
+        let mut g = gba::new_gba("", p, false, true, false).map_err(|e| e.to_string())?;
+        g.post_init().map_err(|e| e.to_string())?;
+        Ok(Some(g))
+    }
+    fn make_gb(&mut self, p: &str, rtc_epoch: i64) -> Result<Option<Box<gb::Gb>>, String> {
+        let mut g = gb::new_gb("", p, true, false, false, false).map_err(|e| e.to_string())?;
+        g.freeze_rtc(rtc_epoch).map_err(|e| e.to_string())?;
+        g.post_init();
+        Ok(Some(g))
+    }
+    fn started(&mut self) {}
+    fn ended(&mut self) {}
+    fn remote_pause(&mut self, _on: bool) {}
+    fn remote_speed(&mut self, _on: bool) {}
+    fn paused(&mut self) -> bool {
+        false
+    }
+    fn double(&mut self) -> bool {
+        false
+    }
+    fn away(&mut self) -> bool {
+        false
+    }
+}
+
+fn link_dir() -> PathBuf {
+    std::env::temp_dir().join("dingbat_fuzz_link")
+}
+
+fn link_host(game: &(String, Vec<u8>), tag: &str) -> LinkHost {
+    let d = link_dir();
+    let ol = online::new_online_link(
+        &d.join(format!("cache-{}", tag)).to_string_lossy(),
+        &d.join(format!("live-{}.json", tag)).to_string_lossy(),
+        "ws://127.0.0.1:9",
+    );
+    LinkHost { ol, now: 1_000_000, rom: game.0.clone(), state: game.1.clone() }
+}
+
+/// Two links that answer each other: what each receives, as the steps of
+/// the input that replays it to one side.
+fn link_seed(f: &mut Fuzz, a_game: usize, b_game: usize) {
+    let mut sides = [link_host(&f.link_games[a_game], "a"), link_host(&f.link_games[b_game], "b")];
+    let mut steps: [Vec<u8>; 2] = [vec![1 | if a_game == 1 { 2 } else { 0 }], vec![if b_game == 1 { 2 } else { 0 }]];
+    let mut inbox: [Vec<Vec<u8>>; 2] = [Vec::new(), Vec::new()];
+    for (i, host) in [true, false].into_iter().enumerate() {
+        online::fuzz_sent(true);
+        online::fuzz_open(&mut sides[i], host);
+        inbox[1 - i].extend(online::fuzz_sent(false));
+    }
+    let different = a_game != b_game;
+    for round in 0..40 {
+        for i in 0..2 {
+            let msgs = std::mem::take(&mut inbox[i]);
+            online::fuzz_sent(true);
+            for m in msgs {
+                if m.len() > 0xFFFF {
+                    continue;
+                }
+                steps[i].push(0);
+                steps[i].extend_from_slice(&(m.len() as u16).to_be_bytes());
+                steps[i].extend_from_slice(&m);
+                online::fuzz_message(&mut sides[i], &m);
+            }
+            if different && round == 1 {
+                steps[i].extend_from_slice(&[1, 1]);
+                online::answer_mismatch(&mut sides[i], true);
+            }
+            sides[i].now += 250;
+            steps[i].extend_from_slice(&[2, 1]);
+            online::service(&mut sides[i]);
+            if online::started(&sides[i].ol) {
+                steps[i].extend_from_slice(&[3, 0, (round & 0xFF) as u8]);
+                online::tick(&mut sides[i], round as u16);
+            }
+            inbox[1 - i].extend(online::fuzz_sent(false));
+        }
+    }
+    for (i, side) in sides.iter_mut().enumerate() {
+        online::shutdown(side, "fuzz");
+        f.seeds.push(std::mem::take(&mut steps[i]));
+    }
+}
+
+fn link_setup(f: &mut Fuzz) {
+    std::fs::create_dir_all(link_dir()).unwrap_or_else(|e| panic!("{}: {}", link_dir().display(), e));
+    for path in ["tests/roms/linktest.gba", "tests/roms/gblinktest.gb", "tests/roms/gbaedge.gba"] {
+        let state = if path.ends_with(".gb") {
+            let mut g = gb::new_gb("", path, true, false, false, false).unwrap_or_else(|e| panic!("{}: {}", path, e));
+            g.post_init();
+            for _ in 0..30 {
+                g.step_frame();
+            }
+            g.state_bytes(false)
+        } else {
+            let mut g = gba::new_gba("", path, false, true, false).unwrap_or_else(|e| panic!("{}: {}", path, e));
+            g.post_init().unwrap_or_else(|e| panic!("{}: {}", path, e));
+            for _ in 0..30 {
+                g.step_frame();
+            }
+            g.state_bytes(false)
+        };
+        f.link_games.push((path.to_string(), state));
+    }
+    // Seeds: the same GBA game, the same GB game, two GBA games.
+    link_seed(f, 0, 0);
+    link_seed(f, 1, 1);
+    link_seed(f, 0, 2);
+}
+
+fn link_one(f: &mut Fuzz, data: &[u8]) {
+    if data.is_empty() {
+        return;
+    }
+    let game = if data[0] & 2 != 0 { 1 } else { 0 };
+    let mut h = link_host(&f.link_games[game], "x");
+    online::fuzz_open(&mut h, data[0] & 1 != 0);
+    let mut i = 1;
+    while i < data.len() {
+        let op = data[i] % 4;
+        i += 1;
+        match op {
+            0 => {
+                if i + 2 > data.len() {
+                    break;
+                }
+                let n = ((data[i] as usize) << 8) | data[i + 1] as usize;
+                i += 2;
+                let e = (i + n).min(data.len());
+                online::fuzz_message(&mut h, &data[i..e]);
+                i = e;
+            }
+            1 => {
+                let yes = data.get(i).map_or(false, |b| b & 1 != 0);
+                i += 1;
+                online::answer_mismatch(&mut h, yes);
+            }
+            2 => {
+                h.now += 250 * *data.get(i).unwrap_or(&1) as i64;
+                i += 1;
+                online::service(&mut h);
+            }
+            _ => {
+                let bits = ((*data.get(i).unwrap_or(&0) as u16) << 8) | *data.get(i + 1).unwrap_or(&0) as u16;
+                i += 2;
+                online::tick(&mut h, bits);
+            }
+        }
+        if !online::active(&h.ol) {
+            break;
+        }
+    }
+    if f.stats {
+        eprintln!("link: {} the session, frame {}", if online::started(&h.ol) { "started" } else { "never started" },
+                  online::head(&h.ol));
+    }
+    online::shutdown(&mut h, "fuzz");
+}
+
 // ---------------- the runner ----------------
 
 fn setup(f: &mut Fuzz) {
@@ -713,6 +908,7 @@ fn setup(f: &mut Fuzz) {
         "gbsave" => gb_save_setup(f),
         "gbasave" => gba_save_setup(f),
         "ndsrom" => nds_rom_setup(f),
+        "link" => link_setup(f),
         _ => unreachable!(),
     }
 }
@@ -729,6 +925,7 @@ fn one(f: &mut Fuzz, data: &[u8]) {
         "gbsave" => gb_save_one(f, data),
         "gbasave" => gba_save_one(f, data),
         "ndsrom" => nds_rom_one(f, data),
+        "link" => link_one(f, data),
         _ => unreachable!(),
     }
 }

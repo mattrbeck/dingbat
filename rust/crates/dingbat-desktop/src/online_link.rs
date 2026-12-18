@@ -797,12 +797,22 @@ fn close_peer(p: &Option<PeerRef>) {
 }
 
 fn send_peer(p: &Option<PeerRef>, data: &[u8]) -> bool {
+    #[cfg(feature = "test_harness")]
+    FUZZ_SENT.with(|v| {
+        if let Some(v) = v.borrow_mut().as_mut() {
+            v.push(data.to_vec());
+        }
+    });
     match p {
         Some(p) => {
             let (closed, dc) = {
                 let pb = p.borrow();
                 (pb.closed, pb.dc)
             };
+            #[cfg(feature = "test_harness")]
+            if !closed && FUZZ_SENT.with(|v| v.borrow().is_some()) {
+                return true; // kept above: as if the channel took it
+            }
             !closed && dc_send(dc, data)
         }
         None => false,
@@ -3692,6 +3702,67 @@ pub fn service(h: &mut dyn OnlineHost) {
 
 pub fn active(ol: &OnlineLink) -> bool {
     ol.session.is_some()
+}
+
+/// Fuzzing (crates/dingbat-tests fuzz.rs, target `link`): a session whose
+/// channel has just opened, as the host or the guest, its HELLO sent. With
+/// the network's stubs nothing leaves; what the friend says comes in by
+/// `fuzz_message`.
+#[cfg(feature = "test_harness")]
+#[doc(hidden)]
+pub fn fuzz_open(h: &mut dyn OnlineHost, host: bool) {
+    let s: SessionRef = Rc::new(RefCell::new(Session {
+        is_host: if host { 1 } else { 0 },
+        rtc_connected: true,
+        ..Default::default()
+    }));
+    // A channel that takes nothing (dc -1): a send fails as on a full one.
+    let owner = h.ol().link_id;
+    s.borrow_mut().peer = Some(Rc::new(RefCell::new(Peer {
+        pc: -1,
+        dc: -1,
+        offerer: host,
+        closed: false,
+        owner,
+        on_desc: None,
+        on_cand: None,
+        on_state: None,
+        on_open: None,
+        on_closed: None,
+        on_message: None,
+        on_low: None,
+    })));
+    h.ol().session = Some(s.clone());
+    h.ol().linked = true;
+    rb_connect(h, &s);
+}
+
+#[cfg(feature = "test_harness")]
+thread_local! {
+    static FUZZ_SENT: RefCell<Option<Vec<Vec<u8>>>> = const { RefCell::new(None) };
+}
+
+/// Fuzzing: from `on`, every message this side tries to send is kept; the
+/// call returns (and clears) what was kept so far. The fuzz target's seeds
+/// are a friend's genuine messages: this side's own, played back.
+#[cfg(feature = "test_harness")]
+#[doc(hidden)]
+pub fn fuzz_sent(on: bool) -> Vec<Vec<u8>> {
+    FUZZ_SENT.with(|v| {
+        let kept = v.borrow_mut().take().unwrap_or_default();
+        *v.borrow_mut() = if on { Some(Vec::new()) } else { None };
+        kept
+    })
+}
+
+/// One message from the friend on the session's channel, as it arrives.
+#[cfg(feature = "test_harness")]
+#[doc(hidden)]
+pub fn fuzz_message(h: &mut dyn OnlineHost, data: &[u8]) {
+    let s = h.ol().session.clone();
+    if let Some(s) = s {
+        rb_message(h, data, &s);
+    }
 }
 
 /// Tests: the connection dies under a running session, as a network
