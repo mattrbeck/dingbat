@@ -1,0 +1,57 @@
+@title Lemony Snicket's A Series of Unfortunate Events (USA)
+@file Lemony Snicket's A Series of Unfortunate Events (U).gba
+@game BLYE
+@chip EEPROM
+@frozen dingbat-bios,mgba,nba
+# start a new game and play to the first point where the game can be saved, then save it.
+# Route found by drive.py (openrouter:typesafe/jev-1.16, openrouter:google/gemini-decision-2 below 70% confidence, 2026-12-19).
+# dingbat and mgba keep a 512-byte save, the second reference 8192 bytes with the same first 512; checkpoints: saved SLIP against the second reference, the references SLIP with each other.
+
+[new]
+wait 60
+wait 60
+wait 60
+wait 60
+wait 60
+wait 60
+wait 60
+wait 60
+wait 60
+wait 60
+wait 60
+wait 60
+wait 60
+wait 60
+wait 60
+wait 60
+checkpoint title window=30
+press START after=40
+press A after=40
+wait 60
+press A after=40
+wait 60
+wait 60
+wait 60
+checkpoint saved window=30
+
+[load]
+wait 60
+wait 60
+wait 60
+wait 60
+wait 60
+wait 60
+wait 60
+wait 60
+wait 60
+wait 60
+wait 60
+wait 60
+wait 60
+wait 60
+wait 60
+wait 60
+checkpoint title window=30
+press START after=40
+checkpoint in_play window=30
+press DOWN after=40
