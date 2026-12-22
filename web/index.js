@@ -1347,12 +1347,9 @@ const dbPut = (key, value) => new Promise((resolve, reject) => {
   forgetBootRead(key);
   let tx = db.transaction("blobs", "readwrite");
   let req = tx.objectStore("blobs").put(value, key);
-  req.onsuccess = () => resolve();
+  // Only the transaction can confirm that the write committed.
+  tx.oncomplete = () => resolve();
   req.onerror = () => reject(req.error);
-  // A full disk is not always reported on the request: Safari checks its
-  // quota when the transaction commits, and the only sign is the abort.
-  // Settling twice is a no-op, so this is a second chance at the error and
-  // not a second answer.
   tx.onabort = () => reject(tx.error || req.error);
 });
 
@@ -9583,6 +9580,9 @@ const installSave = (romName, originalName, data) => {
     if (data && data.length) writeToFS(savName, data);
     else try { FS.unlink(savName); } catch {}
   }
+  // Start watching before the first poll, even on a same-game restart.
+  // persistSave skips the installed bytes by signature.
+  savSeen = { name: originalName, mtime: null, settled: true };
   lastSaveSig = data && data.length ? saveSignature(data) : null;
   lastSaveSigKey = lastSaveSig === null ? null : originalName;
 };
@@ -10603,11 +10603,17 @@ const SAVE_SETTLE_MS = 500;
 // The core writes the file the frame the game writes its save, and a save
 // is written over many frames (a flash chip's sectors), so it is stored
 // once the file has stopped changing for one look. Every SAVE_SETTLE_MS.
-let savSeen = { name: null, mtime: 0, settled: true };
+let savSeen = { name: null, mtime: null, settled: true };
 const watchBattery = () => {
   if (linkMode || rollbackMode || netActive() || !currentRomName || !currentOriginalName) return;
   let mtime = 0;
-  try { mtime = +FS.stat(stripExt(currentRomName) + ".sav").mtime; } catch { return; }
+  try { mtime = +FS.stat(stripExt(currentRomName) + ".sav").mtime; } catch {
+    // A file appearing later is a change, even if it is written in one frame.
+    if (savSeen.name !== currentOriginalName || savSeen.mtime !== null) {
+      savSeen = { name: currentOriginalName, mtime: null, settled: true };
+    }
+    return;
+  }
   if (savSeen.name !== currentOriginalName) {
     savSeen = { name: currentOriginalName, mtime, settled: true };
   } else if (mtime !== savSeen.mtime) {
@@ -10751,9 +10757,15 @@ const takeCheckpoint = () => {
   sessionMoved = false;
   sessionSnapFor = name;
   sessionSnapTs.set(name, ts);
+  // A pause or close may come before the next tick marks the game dirty.
+  // Leave a newer session or a reset alone.
+  const markUnsaved = () => {
+    if (currentOriginalName === name && sessionSnapTs.get(name) === ts &&
+        sessionEpoch(name) === epoch) sessionMoved = true;
+  };
   const run = packCheckpoint(plain, fb, sav)
-    .then((snap) => snap && storeCheckpoint(name, { ...snap, ts, play, epoch }))
-    .catch((e) => log("checkpoint: " + (e?.message || e), "warn"))
+    .then((snap) => snap ? storeCheckpoint(name, { ...snap, ts, play, epoch }) : markUnsaved())
+    .catch((e) => { markUnsaved(); log("checkpoint: " + (e?.message || e), "warn"); })
     .finally(() => { if (ckptInFlight === run) ckptInFlight = null; });
   ckptInFlight = run;
   return run;

@@ -218,7 +218,13 @@ const makeFakeTx = (store, state) => {
       try { r.result = fn(); }
       catch (e) { r.error = e; r.onerror?.(); doAbort(e); return; }
       r.onsuccess?.(); // may issue further requests on this same transaction
-      if (!pending && !settled) { settled = true; tx.oncomplete?.(); }
+      if (!pending && !settled) {
+        // A commit can fail after every request has succeeded.
+        const error = state?.idbCommitError?.(op, key);
+        if (error) return doAbort(error);
+        settled = true;
+        tx.oncomplete?.();
+      }
     });
     return r;
   };
