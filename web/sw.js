@@ -15,6 +15,7 @@ const ASSETS = [
   "./clipmux.js",
   "./zipwrite.js",
   "./framegrid.js",
+  "./storage.js",
   "./settings.js",
   "./privacy.md",
   "./flap.png",

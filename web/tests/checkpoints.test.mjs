@@ -528,3 +528,12 @@ test("checkpoint keys are never Drive files", async () => {
     assert.equal(app.runIn(`parseDriveFileName(${JSON.stringify(k)})`), null, k);
   }
 });
+
+test("deleting a stored save reports a commit abort and leaves the bytes intact", async () => {
+  const app = await loadApp();
+  app.idb.set("save:A.gba", u8(4, 2));
+  app.state.idbCommitError = (op, key) =>
+    op === "delete" && key === "save:A.gba" ? new Error("delete aborted") : null;
+  await assert.rejects(app.runIn("dbDelete('save:A.gba')"), /delete aborted/);
+  assert.deepEqual(app.idb.get("save:A.gba"), u8(4, 2));
+});
