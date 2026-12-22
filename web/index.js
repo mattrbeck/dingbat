@@ -11515,7 +11515,7 @@ const renderMoments = async (name) => {
       const note = document.createElement("span");
       note.className = "moment-before-save";
       note.textContent = "Different save";
-      cell.append(note);
+      label.append(note);
     }
     cell.addEventListener("click", () => selectMoment(i));
     cell.addEventListener("dblclick", () => { selectMoment(i); momentsResumeBtn.click(); });

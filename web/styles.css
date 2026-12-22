@@ -12000,11 +12000,51 @@ body:not(.running) #nds-off {
 .moments-grid .state-slot.selected::after { background: var(--accent); }
 .moments-grid .slot-thumb { width: 66px; }
 .moments-grid .slot-thumb[hidden] { display: none; }
-.moments-grid .slot-label { gap: 3px; font-size: 12px; }
+.moments-grid .slot-label { gap: 3px; font-size: 12px; min-width: 0; }
+.moments-grid .slot-label > span { white-space: normal; overflow-wrap: anywhere; }
 .moments-grid .slot-num { font-size: 14px; }
-.moments-grid .moment-before-save { white-space: normal; margin-left: auto; max-width: 58px; }
+.moments-grid .moment-before-save { font-size: 11px; font-weight: 600; color: var(--text); }
 #moments-status, #moments-note { margin: 12px 0; }
 #moments-modal .states-actions { flex-wrap: wrap; }
+#moments-modal .button { min-height: 44px; white-space: normal; }
+#moments-title { overflow-wrap: anywhere; padding-right: 32px; }
+.save-summary > div { min-width: 0; overflow-wrap: anywhere; }
+.moments-grid { grid-auto-rows: max-content; }
+
+/* Keep the actions beside the timeline on short, wide screens. */
+@media (min-width: 600px) and (max-height: 650px) {
+  #moments-modal .modal {
+    max-width: 800px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 18px;
+    padding: 16px;
+    align-content: start;
+  }
+  #moments-modal .modal > :is(h2, p, .save-summary, .states-actions) { grid-column: 1; }
+  #moments-modal .save-section { grid-area: 1 / 2; margin: 2px 32px 8px 0; }
+  .moments-grid {
+    grid-area: 2 / 2 / 7;
+    align-self: start;
+    max-height: min(345px, calc(100dvh - 112px - var(--safe-t) - var(--safe-b)));
+  }
+  .save-summary > div { padding: 0 7px; }
+  #moments-note { margin-top: 0; }
+  #moments-modal .states-actions { align-items: center; }
+  .moments-grid .state-slot { padding-block: 5px; }
+}
+@media (max-width: 599px) and (max-height: 640px) {
+  #moments-modal .modal { padding-block: 12px; }
+  #moments-hint { margin-bottom: 9px; }
+  .save-summary { padding-block: 8px; }
+  .save-section { margin-block: 10px 6px; }
+  .moments-grid { max-height: 32dvh; }
+  #moments-status, #moments-note { margin-block: 8px; }
+}
+@media (max-width: 599px) and (max-height: 499px) {
+  /* When even the summary and actions need scrolling, use one scroll area. */
+  .moments-grid { max-height: none; }
+}
 @media (max-width: 420px) {
   #moments-modal .modal { padding: 18px 15px; }
   .save-summary > div { padding: 0 9px; }
