@@ -209,6 +209,67 @@ test("a reset while a checkpoint packs is not undone by it", async () => {
   assert.equal(app.idb.get("ckpts:A.gba"), undefined);
 });
 
+test("a battery write aborted at commit is retried even when the bytes are unchanged", async () => {
+  const app = await loadApp();
+  stubModule(app);
+  loaded(app);
+  app.sandbox.FS.files.set("rom.sav", u8(1, 2));
+  app.state.idbCommitError = (op, key) =>
+    op === "put" && key === "save:A.gba" ? new Error("commit aborted") : null;
+  await app.runIn("persistSave(currentRomName, currentOriginalName)");
+  assert.equal(app.idb.get("save:A.gba"), undefined);
+  app.state.idbCommitError = null;
+  await app.runIn("persistSave(currentRomName, currentOriginalName)");
+  assert.deepEqual(app.idb.get("save:A.gba"), u8(1, 2));
+});
+
+test("the first battery file after a missing save is stored once it settles", async () => {
+  const app = await loadApp();
+  stubModule(app);
+  loaded(app);
+  app.sandbox.FS.stat = () => { throw new Error("no save yet"); };
+  await app.runIn("watchBattery()");
+  app.sandbox.FS.files.set("rom.sav", u8(2, 3));
+  app.sandbox.FS.stat = () => ({ mtime: 1100, size: 2 });
+  await app.runIn("watchBattery()");
+  assert.equal(app.idb.get("save:A.gba"), undefined, "still settling");
+  await app.runIn("watchBattery()");
+  assert.deepEqual(app.idb.get("save:A.gba"), u8(2, 3));
+});
+
+test("a save created before the first poll after boot is also a change", async () => {
+  const app = await loadApp();
+  stubModule(app);
+  loaded(app);
+  app.runIn("installSave(currentRomName, currentOriginalName, null)");
+  app.sandbox.FS.files.set("rom.sav", u8(3, 4));
+  app.sandbox.FS.stat = () => ({ mtime: 0, size: 2 });
+  await app.runIn("watchBattery()");
+  await app.runIn("watchBattery()");
+  assert.deepEqual(app.idb.get("save:A.gba"), u8(3, 4));
+});
+
+for (const failure of ["compression", "storage"]) {
+  test("closing without another frame retries a checkpoint lost to " + failure, async () => {
+    const app = await loadApp();
+    stubModule(app);
+    loaded(app);
+    if (failure === "compression") {
+      app.runIn(`ckptWorker = { postMessage({ id }) {
+        ckptWorkerWaits.get(id)({ error: "packing failed" });
+        ckptWorkerWaits.delete(id);
+      } }`);
+    } else {
+      app.state.idbFail = (op, key) => op === "put" && key === "stateauto:A.gba";
+    }
+    await playAndCheckpoint(app, MIN);
+    assert.equal(app.idb.get("stateauto:A.gba"), undefined);
+    app.state.idbFail = null;
+    await app.runIn("persistAutoState()");
+    assert.ok(app.idb.get("stateauto:A.gba")?.bytes);
+  });
+}
+
 test("an in-game save is stored once its file stops changing, not at the 5 s autosave", async () => {
   const app = await loadApp();
   stubModule(app);
