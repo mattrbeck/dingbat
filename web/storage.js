@@ -163,3 +163,17 @@ const dbMoveKeys = (pairs, puts = [], { skipCollisions = false } = {}) =>
   tx.onabort = () => reject(failure || tx.error || new Error("The move was rolled back."));
   tx.onerror = () => reject(failure || tx.error || new Error("The move failed."));
 });
+
+// Read a game's recovery files at one consistent point, even during a sync.
+// An aborted transaction must never produce a partial download.
+const dbSnapshot = (keys) => new Promise((resolve, reject) => {
+  const tx = db.transaction("blobs", "readonly");
+  const store = tx.objectStore("blobs");
+  const values = new Map();
+  tx.oncomplete = () => resolve(values);
+  tx.onabort = () => reject(tx.error || new Error("Read aborted"));
+  for (const key of keys) {
+    const req = store.get(key);
+    req.onsuccess = () => values.set(key, req.result);
+  }
+});

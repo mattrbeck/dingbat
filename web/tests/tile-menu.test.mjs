@@ -94,6 +94,7 @@ test("never signed in: Rename, Reset, Delete — and nothing that needs explaini
   assert.equal(app.api.tileMenuFor, "Zelda.gbc");
   assert.ok(tile.classList.contains("menu-open"));
   eq(rows(app), [
+    ["Save Center", "", false],
     ["Rename", "", false],
     ["Export…", "", false],
     ["Reset Save Data", "No save data yet", true],
@@ -107,7 +108,7 @@ test("a local game with a save: Reset is live, and still says nothing", async ()
   seed(app, ["Zelda.gbc"], { saves: ["Zelda.gbc"] });
   await boot(app);
   await open(app, "Zelda.gbc");
-  eq(rows(app)[2], ["Reset Save Data", "", false]);
+  eq(rows(app)[3], ["Reset Save Data", "", false]);
 });
 
 test("signed in and backed up to Drive: Remove joins, no descriptions anywhere", async () => {
@@ -117,6 +118,7 @@ test("signed in and backed up to Drive: Remove joins, no descriptions anywhere",
   await boot(app);
   await open(app, "Zelda.gbc");
   eq(rows(app), [
+    ["Save Center", "", false],
     ["Rename", "", false],
     ["Export…", "", false],
     ["Reset Save Data", "", false],
@@ -132,7 +134,7 @@ test("signed in but the ROM is not on Drive yet: Remove is blocked, and says why
   signIn(app); // no sig for the ROM
   await boot(app);
   await open(app, "Zelda.gbc");
-  eq(rows(app)[3], ["Remove from This Device", "Not backed up to Drive yet — this is your only copy", true]);
+  eq(rows(app)[4], ["Remove from This Device", "Not backed up to Drive yet — this is your only copy", true]);
 });
 
 test("a ROM this device never uploaded, but a pull saw on Drive, can be removed", async () => {
@@ -142,7 +144,7 @@ test("a ROM this device never uploaded, but a pull saw on Drive, can be removed"
   app.api.syncState.rmt["rom:Zelda.gbc"] = "2026-01-01T00:00:00Z"; // what a pull records
   await boot(app);
   await open(app, "Zelda.gbc");
-  eq(rows(app)[3], ["Remove from This Device", "", false]);
+  eq(rows(app)[4], ["Remove from This Device", "", false]);
 });
 
 test("a delete queued for the ROM also counts as not on Drive", async () => {
@@ -162,7 +164,7 @@ test("the paused game: Remove and Delete close it themselves, and the armed line
   app.api.currentOriginalName = "Zelda.gbc";
   await boot(app);
   await open(app, "Zelda.gbc");
-  eq(rows(app)[3], ["Remove from This Device", "", false], "no longer blocked");
+  eq(rows(app)[4], ["Remove from This Device", "", false], "no longer blocked");
   const rm = item(app, "Remove from This Device");
   await rm.click(); // arm only
   assert.equal(labelOf(rm), "Remove from this device?");
@@ -186,6 +188,7 @@ test("an online session holds every item, naming the session", async () => {
   await boot(app);
   await open(app, "Zelda.gbc");
   eq(rows(app), [
+    ["Save Center", "Exit the online session first", true],
     ["Rename", "Exit the online session first", true],
     ["Export…", "", false],
     ["Reset Save Data", "Exit the online session first", true],
@@ -204,7 +207,7 @@ test("the same-browser 2P rig holds them too", async () => {
   app.api.linkRomEntry = { name: "Zelda.gbc" };
   await boot(app);
   await open(app, "Zelda.gbc");
-  eq(rows(app).map((r) => r[2]), [true, false, true, true, true]);
+  eq(rows(app).map((r) => r[2]), [true, true, false, true, true, true]);
   app.api.linkMode = false;
   app.api.linkRomEntry = null;
 });
@@ -478,7 +481,7 @@ test("Reset Save Data wipes the saves and keeps the ROM and the tile", async () 
   eq(app.toasts.slice(-1), ["Save data deleted"]);
   await boot(app);
   await open(app, "A.gba");
-  eq(rows(app)[2], ["Reset Save Data", "No save data yet", true]);
+  eq(rows(app)[3], ["Reset Save Data", "No save data yet", true]);
 });
 
 test("Rename opens the rename box for that game", async () => {
@@ -561,7 +564,7 @@ test("one menu per game: Play while its card is paused, then Game, then Delete",
   eq(groups(app), ["Play", "Game"]);
   eq(labels(app),
      ["Save States", "Manage Saves", "Link Cable", "Cheats", "Report a Bug",
-      "Rename", "Export…", "Reset Save Data", "Delete"],
+      "Save Center", "Rename", "Export…", "Reset Save Data", "Delete"],
      "the session's items, then the file's");
   // Screenshot and Clip that! are about the frame going past, and the
   // frame here is the card's own picture of a game that stopped.
@@ -576,7 +579,7 @@ test("one menu per game: Play while its card is paused, then Game, then Delete",
   // Another game, with this one's card up: no Play group, no group headings.
   await open(app, "Kirby.gbc");
   eq(groups(app), []);
-  eq(labels(app), ["Rename", "Export…", "Reset Save Data", "Delete"],
+  eq(labels(app), ["Save Center", "Rename", "Export…", "Reset Save Data", "Delete"],
      "what you do to its file, and nothing about another game's session");
   assert.ok(items(app).every((b) => kid(b, "tile-menu-icon")), "a glyph on every row");
   app.api.closeTileMenu();
@@ -585,7 +588,7 @@ test("one menu per game: Play while its card is paused, then Game, then Delete",
   app.api.setHeroShown(false);
   await open(app, "Zelda.gbc");
   eq(groups(app), []);
-  eq(labels(app), ["Rename", "Export…", "Reset Save Data", "Delete"]);
+  eq(labels(app), ["Save Center", "Rename", "Export…", "Reset Save Data", "Delete"]);
   app.api.closeTileMenu();
   app.api.currentOriginalName = null;
   app.api.currentRomName = null;

@@ -991,17 +991,25 @@
       </div>
     </div>
 
-    <!-- Resume from Earlier: the game's session and its checkpoints (index.js
-         "Checkpoints"), in the Save States grid. Opened from the game's menu,
+    <!-- Save Center: the game's session and its checkpoints (index.js
+         "Checkpoints"), in the recovery timeline. Opened from the game's menu,
          or in its crash form when the game has stopped unexpectedly twice. -->
     <div id="moments-modal" class="modal-overlay">
       <div class="modal modal-states" role="dialog" aria-modal="true" aria-labelledby="moments-title">
         <button type="button" class="modal-close" id="moments-close" aria-label="Close">&times;</button>
-        <h2 id="moments-title">Resume from Earlier</h2>
+        <h2 id="moments-title">Save Center</h2>
         <p id="moments-hint" class="modal-hint"></p>
-        <div id="moments-grid" class="states-grid moments-grid"></div>
+        <div class="save-summary">
+          <div>In-game save<strong id="moments-save">—</strong></div>
+          <div>Save slots<strong id="moments-slots">—</strong></div>
+          <div>Points<strong id="moments-count">—</strong></div>
+        </div>
+        <div class="save-section">Recovery timeline</div>
+        <div id="moments-grid" class="moments-grid"></div>
+        <p id="moments-status" class="modal-hint" role="status"></p>
         <p id="moments-note" class="modal-hint moments-note" hidden></p>
         <div class="states-actions states-actions-split">
+          <button type="button" class="button button-sm" id="moments-backup" disabled>Download ZIP</button>
           <button type="button" class="button button-sm" id="moments-from-save">Start from in-game save</button>
           <div class="states-actions-right">
             <button type="button" class="button button-sm button-primary" id="moments-resume" disabled>Resume</button>

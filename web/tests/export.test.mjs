@@ -352,3 +352,20 @@ test("a short list has no headings", async () => {
   eq(walk(modal).filter((e) => e.tagName === "INPUT").map((b) => [b.id, b.checked]),
      [["export-pick-rom", false], ["export-pick-states", true]]);
 });
+
+test("Save Center ZIP round-trips every stored save and distinct recovery point", async () => {
+  const app = await loadApp();
+  seedEverything(app);
+  const inv = await app.runIn("recoveryInventory('Crystal.gbc')");
+  assert.equal(inv.size, 2);
+  assert.equal(inv.manual, 2);
+  assert.equal(inv.moments.length, 3, "same timestamp but different bytes");
+  const zip = app.runIn("recoveryZip")(inv.files);
+  const z = await fns(app).unzip(await zip.arrayBuffer());
+  const bytes = [];
+  for (const entry of z.entries) bytes.push([...new Uint8Array(await z.extract(entry))]);
+  assert.deepEqual(bytes, [[10, 11], [20], [60], [30, 31, 32], [33], [40], [50], [52]]);
+  app.idb.get("ckpt0:Crystal.gbc").bytes = u8(40);
+  const same = await app.runIn("recoveryInventory('Crystal.gbc')");
+  assert.equal(same.files.length, 7, "identical session stored once");
+});

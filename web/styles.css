@@ -11936,3 +11936,78 @@ body:not(.running) #nds-off {
     opacity: 0;
   }
 }
+
+/* Save Center shares the crash recovery picker and the theme's surfaces. */
+#moments-modal h2 { margin-bottom: 5px; }
+#moments-hint { margin: 0 0 15px; overflow-wrap: anywhere; }
+.save-summary {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr 0.8fr;
+  background: var(--surface-2);
+  padding: 13px 0;
+  border-radius: var(--radius-sm);
+  color: var(--text-dim);
+  font-size: 12px;
+}
+.save-summary > div { padding: 0 14px; }
+.save-summary > div + div { border-left: 1px solid var(--border-2); }
+.save-summary strong {
+  display: block;
+  margin-top: 4px;
+  color: var(--text);
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.save-section { margin: 18px 0 10px; font-size: 14px; font-weight: 650; }
+.moments-grid {
+  display: grid;
+  gap: 8px;
+  padding: 3px 4px 3px 23px;
+  max-height: min(40dvh, 340px);
+  overflow-y: auto;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+.moments-grid .state-slot {
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  padding: 8px;
+  border-width: 1px;
+  min-height: 60px;
+}
+.moments-grid .state-slot::before, .moments-grid .state-slot::after {
+  content: "";
+  position: absolute;
+  background: var(--border-2);
+}
+.moments-grid .state-slot::before {
+  left: -15px;
+  top: -10px;
+  bottom: -10px;
+  width: 2px;
+}
+.moments-grid .state-slot:first-child::before { top: 50%; }
+.moments-grid .state-slot:last-child::before { bottom: 50%; }
+.moments-grid .state-slot::after {
+  left: -18px;
+  top: calc(50% - 4px);
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px var(--surface-1);
+}
+.moments-grid .state-slot.selected::after { background: var(--accent); }
+.moments-grid .slot-thumb { width: 66px; }
+.moments-grid .slot-thumb[hidden] { display: none; }
+.moments-grid .slot-label { gap: 3px; font-size: 12px; }
+.moments-grid .slot-num { font-size: 14px; }
+.moments-grid .moment-before-save { white-space: normal; margin-left: auto; max-width: 58px; }
+#moments-status, #moments-note { margin: 12px 0; }
+#moments-modal .states-actions { flex-wrap: wrap; }
+@media (max-width: 420px) {
+  #moments-modal .modal { padding: 18px 15px; }
+  .save-summary > div { padding: 0 9px; }
+  .moments-grid .state-slot { gap: 8px; }
+  .moments-grid .slot-thumb { width: 52px; }
+}

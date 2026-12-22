@@ -8527,9 +8527,9 @@ const tileMenuEntries = (name, f) => {
   }
   // Earlier moments of play (checkpoints), kept on this device: the way back
   // when where the game stopped is what keeps stopping it.
-  if (f.moments && !f.driveOnly && !f.missing) {
+  if (!f.driveOnly && !f.missing) {
     items.push(tileMenuItem({
-      label: "Resume from Earlier",
+      label: "Save Center",
       icon: MENU_ICONS.moments,
       disabled: busy,
       run: () => openMomentsModal(name),
@@ -8705,9 +8705,9 @@ const placeTileMenu = (anchor, at) => {
 // that apply, then Delete. Context hides rows; it never swaps the menu.
 const openTileMenu = async (name, anchor, tile, at = null) => {
   closeTileMenu();
-  let [localRoms, withSaves, kept, moments] = await Promise.all(
-    [localRomSet(), romsWithSaveData(), getKeptSave(name), hasEarlierMoments(name)]);
-  let f = { ...gameFlags(name, localRoms, new Set(withSaves)), kept, moments };
+  let [localRoms, withSaves, kept] = await Promise.all(
+    [localRomSet(), romsWithSaveData(), getKeptSave(name)]);
+  let f = { ...gameFlags(name, localRoms, new Set(withSaves)), kept };
   emptyTileMenu(); // the last menu's rows, if its exit is still running
   tileMenuFor = name;
   tileMenuAnchor = anchor;
@@ -11340,11 +11340,11 @@ statesDeleteBtn.addEventListener("click", async () => {
   await renderStatesGrid();
 });
 
-// --- Resume from Earlier ---------------------------------------------------
+// --- Save Center ---------------------------------------------------
 // The moments a game can go back into: its session (where it stopped) and
 // its checkpoints, newest first, each with its picture, how much play
 // earlier it is and when. Two ways in, and nothing anywhere else: the
-// game's menu (Resume from Earlier), and - after the game has stopped
+// game's menu (Save Center), and - after the game has stopped
 // unexpectedly CRASH_ASK_STREAK times in a row - a tap on the game itself,
 // which opens this instead of resuming the moment that may be the cause.
 //
@@ -11365,31 +11365,84 @@ let momentsPick = 0;
 let momentsSaveSig = null;
 let momentsUrls = [];
 
-// -> [{ kind: "session" | "checkpoint", slot?, ts, play, saveSig }], newest first.
-const listMoments = async (name) => {
-  const out = [];
-  const auto = await dbGet(autoStateKey(name)).catch(() => null);
-  const idx = await readCheckpointIndex(name);
-  const ckpts = [...idx.list].sort(newestFirst);
-  if (auto?.bytes) {
-    out.push({ kind: "session", ts: auto.ts, play: auto.play ?? ckpts[0]?.play ?? 0,
-               saveSig: auto.saveSig });
+// The summary, timeline and download all use the same inventory. A checkpoint
+// slot can be recycled, so a matching index entry alone is insufficient.
+const recoveryInventory = async (name) => {
+  const slots = Array.from({ length: NUM_STATE_SLOTS }, (_, i) => slotStateKey(name, i));
+  const data = await dbSnapshot([linkSaveKey(name, 0), linkSaveKey(name, 1), keptSaveKey(name),
+    ...slots, autoStateKey(name), sessionPicKey(name), ...ckptKeys(name)]);
+  const base = exportSafeName(stripExt(name) || name);
+  const files = [];
+  const add = (path, value) => {
+    const bytes = exportBytes(value);
+    if (bytes?.length) files.push({ path, data: bytes });
+    return bytes?.length || 0;
+  };
+  const save = data.get(linkSaveKey(name, 0));
+  const size = add(base + ".sav", save);
+  add(base + " (Player 2).sav", data.get(linkSaveKey(name, 1)));
+  add("Previous/" + base + ".sav", keptOffer(data.get(keptSaveKey(name)))?.data);
+  let manual = 0;
+  slots.forEach((key, i) => {
+    if (add("States/" + (i ? "Slot " + i : "Quick") + ".state", data.get(key))) manual++;
+  });
+  const moments = [];
+  const auto = data.get(autoStateKey(name));
+  const picture = data.get(sessionPicKey(name));
+  const idx = data.get(ckptIndexKey(name));
+  const entries = Array.isArray(idx?.list) ? [...idx.list].sort(newestFirst) : [];
+  const session = exportBytes(auto?.bytes);
+  if (add("Timeline/Session.state", session)) {
+    moments.push({ kind: "session", ts: auto.ts, play: auto.play ?? entries[0]?.play ?? 0,
+      saveSig: auto.saveSig, pic: picture?.ts === auto.ts ? picture?.blob : null });
   }
-  for (const e of ckpts) {
-    if (auto?.bytes && e.ts >= auto.ts) continue; // the session is that moment, or newer
-    out.push({ kind: "checkpoint", slot: e.slot, ts: e.ts, play: e.play, saveSig: e.saveSig });
+  for (const e of entries) {
+    const rec = data.get(ckptKey(name, e.slot));
+    const bytes = exportBytes(rec?.bytes);
+    if (!bytes?.length || rec.ts !== e.ts) continue;
+    // The session usually duplicates the latest checkpoint, but a timestamp
+    // alone does not prove two records contain the same state.
+    if (session?.length === bytes.length && rec.ts === auto.ts &&
+        bytes.every((b, i) => b === session[i])) continue;
+    add("Timeline/" + exportStamp(rec.ts) + " (" + e.slot + ").state", rec.bytes);
+    moments.push({ kind: "checkpoint", slot: e.slot, ts: rec.ts, play: rec.play,
+      saveSig: rec.saveSig, pic: rec.pic });
   }
-  return out;
+  moments.sort((a, b) => b.ts - a.ts);
+  return { moments, files, size, manual, sig: sigOfSave(save) };
 };
-const hasEarlierMoments = async (name) => (await readCheckpointIndex(name)).list.length > 0;
 
-const momentRecord = (name, m) =>
-  dbGet(m.kind === "session" ? autoStateKey(name) : ckptKey(name, m.slot)).catch(() => null);
-const momentPicture = async (name, m) => {
-  if (m.kind === "checkpoint") return (await momentRecord(name, m))?.pic || null;
-  const p = await dbGet(sessionPicKey(name)).catch(() => null);
-  return p?.blob && p.ts === m.ts ? p.blob : null;
+const momentRecord = async (name, m) => {
+  const key = m.kind === "session" ? autoStateKey(name) : ckptKey(name, m.slot);
+  const records = await dbSnapshot([key, ckptIndexKey(name)]);
+  if (m.kind === "checkpoint" && !records.get(ckptIndexKey(name))?.list?.some(
+    (e) => e.slot === m.slot && e.ts === m.ts)) return null;
+  const rec = records.get(key);
+  return rec?.ts === m.ts && exportBytes(rec?.bytes)?.length ? rec : null;
 };
+
+const recoveryZip = (files) =>
+  ZipWrite.blob(files.map((f) => ({ name: f.path, data: f.data })), new Date());
+
+const backupButton = /** @type {HTMLButtonElement} */ (document.getElementById("moments-backup"));
+const backupStatus = document.getElementById("moments-status");
+backupButton.addEventListener("click", async () => {
+  const name = momentsFor;
+  if (!name) return;
+  backupButton.disabled = true;
+  try {
+    const { files } = await recoveryInventory(name);
+    if (momentsFor !== name) return;
+    if (!files.length) throw new Error("No stored files");
+    const archive = recoveryZip(files);
+    exportDownload(exportSafeName(stripExt(name)) + " — saves " + exportDay(Date.now()) + ".zip", archive);
+    backupStatus.textContent = "Check your downloads for " + plural(files.length, "file") + " in a ZIP.";
+  } catch {
+    if (momentsFor === name) backupStatus.textContent = "Couldn’t prepare the backup. Reopen Save Center and try again.";
+  } finally {
+    if (momentsFor === name) backupButton.disabled = false;
+  }
+});
 
 // "4 min earlier", "2 h earlier": play time, the clock the moments are kept on.
 const fmtPlayGap = (ms) => {
@@ -11411,23 +11464,34 @@ const selectMoment = (i) => {
   momentsPick = i;
   for (const el of /** @type {HTMLCollectionOf<HTMLElement>} */ (momentsGrid.children)) {
     el.classList.toggle("selected", Number(el.dataset.i) === i);
+    el.setAttribute("aria-pressed", String(Number(el.dataset.i) === i));
   }
   const m = momentsList[i];
   momentsResumeBtn.disabled = !m;
   const before = !!m && m.saveSig !== momentsSaveSig && momentsSaveSig !== null;
   momentsNote.hidden = !before;
   momentsNote.textContent = before
-    ? "This is from before your last in-game save, which goes back with it. Your newer save " +
-      "is kept: Restore Old Save, on the game's menu, brings it back." : "";
+    ? "Resuming changes your save. Your current save will be kept under Restore Old Save, replacing any previous copy." : "";
 };
 
+let momentsGeneration = 0;
 const renderMoments = async (name) => {
+  const generation = ++momentsGeneration;
   for (const u of momentsUrls) URL.revokeObjectURL(u);
   momentsUrls = [];
-  momentsList = await listMoments(name);
-  momentsSaveSig = sigOfSave(await dbGet("save:" + name).catch(() => null));
-  if (momentsFor !== name) return;
+  const inventory = await recoveryInventory(name);
+  if (momentsFor !== name || generation !== momentsGeneration) return;
+  momentsList = inventory.moments;
+  momentsSaveSig = inventory.sig;
+  document.getElementById("moments-save").textContent = inventory.size ? formatBytes(inventory.size) : "None";
+  document.getElementById("moments-slots").textContent = String(inventory.manual);
+  document.getElementById("moments-count").textContent = String(momentsList.length);
+  backupButton.disabled = !inventory.files.length;
+  backupStatus.textContent = inventory.files.length
+    ? "Download " + plural(inventory.files.length, "local file") + " to keep a separate copy."
+    : "No local saves yet.";
   momentsGrid.replaceChildren();
+  if (!momentsList.length) momentsGrid.textContent = "Play for a minute to create a recovery point.";
   const top = momentsList[0];
   for (let i = 0; i < momentsList.length; i++) {
     const m = momentsList[i];
@@ -11444,24 +11508,24 @@ const renderMoments = async (name) => {
     what.className = "slot-num";
     what.textContent = i === 0 ? "Latest" : fmtPlayGap(top.play - m.play);
     const when = document.createElement("span");
-    when.textContent = fmtMomentTime(m.ts);
+    when.textContent = (m.kind === "session" ? "Session" : "Checkpoint") + " · " + fmtMomentTime(m.ts);
     label.append(what, when);
     cell.append(thumb, label);
     if (m.saveSig !== momentsSaveSig && momentsSaveSig !== null) {
       const note = document.createElement("span");
       note.className = "moment-before-save";
-      note.textContent = "Before your last save";
+      note.textContent = "Different save";
       cell.append(note);
     }
     cell.addEventListener("click", () => selectMoment(i));
     cell.addEventListener("dblclick", () => { selectMoment(i); momentsResumeBtn.click(); });
     momentsGrid.append(cell);
-    momentPicture(name, m).then((blob) => {
-      if (!blob || momentsFor !== name) return;
-      const url = URL.createObjectURL(blob);
-      momentsUrls.push(url);
-      thumb.src = url;
-    }).catch(() => {});
+    if (m.pic instanceof Blob) {
+      thumb.src = URL.createObjectURL(m.pic);
+      momentsUrls.push(thumb.src);
+    } else {
+      thumb.hidden = true;
+    }
   }
   selectMoment(0);
 };
@@ -11472,18 +11536,24 @@ const openMomentsModal = (name, { crash = false } = {}) => {
   momentsFor = name;
   const n = crashStreak(name);
   momentsTitle.textContent = crash
-    ? displayName(name) + " stopped unexpectedly" : "Resume from Earlier";
+    ? displayName(name) + " stopped unexpectedly" : "Save Center";
   momentsHint.textContent = crash
     ? "It closed without warning the last " + (n === 2 ? "two" : n) + " times. If the " +
       "moment it resumes from is what's stopping it, pick an earlier one."
-    : "Moments from your recent play, kept on this device.";
+    : displayName(name) + " · " + systemOf(name) + " · This browser";
   momentsFromSaveBtn.hidden = !crash;
+  momentsList = [];
+  backupStatus.textContent = "Reading local saves…";
+  backupButton.disabled = true;
+  for (const id of ["moments-save", "moments-slots", "moments-count"]) document.getElementById(id).textContent = "—";
   momentsGrid.replaceChildren();
   momentsNote.hidden = true;
   momentsResumeBtn.disabled = true;
   momentsModal.classList.add("open");
   trapFocus(momentsModal);
-  return renderMoments(name);
+  return renderMoments(name).catch(() => {
+    if (momentsFor === name) backupStatus.textContent = "Couldn’t read local saves. Reopen Save Center to retry.";
+  });
 };
 
 const closeMomentsModal = () => {
@@ -11491,6 +11561,7 @@ const closeMomentsModal = () => {
   momentsModal.classList.remove("open");
   releaseFocus(momentsModal);
   momentsFor = null;
+  momentsList = [];
   for (const u of momentsUrls) URL.revokeObjectURL(u);
   momentsUrls = [];
 };
@@ -11505,14 +11576,22 @@ const resumeMoment = async (name, m) => {
   }
   // The running game's save as it is now is the one that may be replaced.
   if (currentOriginalName === name && currentRomName) await persistSave(currentRomName, name);
-  const rec = await momentRecord(name, m);
-  if (!rec?.bytes) {
-    showToast("That moment is no longer stored");
+  const rec = await momentRecord(name, m).catch(() => null);
+  if (!rec) {
+    showToast("That recovery point is no longer available");
     return false;
   }
-  const cur = await dbGet("save:" + name).catch(() => null);
-  if (cur?.length && rec.saveSig !== sigOfSave(cur)) {
-    await keepReplacedSave(name, cur);
+  try {
+    const cur = await dbGet("save:" + name);
+    if (currentOriginalName === name && currentRomName && liveSaveSig() !== sigOfSave(cur)) {
+      throw new Error("Unstored battery");
+    }
+    if (cur?.length && rec.saveSig !== sigOfSave(cur)) {
+      if (!await keepReplacedSave(name, cur)) throw new Error("Save was not kept");
+    }
+  } catch {
+    showToast("Couldn’t keep your current save. Recovery stopped.");
+    return false;
   }
   launchRom(name, { session: { bytes: rec.bytes, saveSig: rec.saveSig, force: true } });
   return true;
