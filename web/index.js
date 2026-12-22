@@ -10424,7 +10424,7 @@ const persistAutoState = () => {
 // an hour back, or (saved in game since) none. So while a game runs, every
 // CHECKPOINT_PLAY_MS of play takes the session again, and keeps it as a
 // checkpoint: a few earlier moments, kept on this device only, for when the
-// newest one is the thing that crashes (Resume from Earlier).
+// newest one is the thing that crashes (Save Center).
 //
 // The frame's thread only copies: the plain state image, the screen and the
 // battery file (wasm_state_plain_size, ~1 ms; ~4 ms on a phone-speed CPU).
@@ -11367,24 +11367,28 @@ let momentsUrls = [];
 
 // The summary, timeline and download all use the same inventory. A checkpoint
 // slot can be recycled, so a matching index entry alone is insufficient.
-const recoveryInventory = async (name) => {
+const recoveryInventory = async (name, includeRom = false) => {
   const slots = Array.from({ length: NUM_STATE_SLOTS }, (_, i) => slotStateKey(name, i));
   const data = await dbSnapshot([linkSaveKey(name, 0), linkSaveKey(name, 1), keptSaveKey(name),
-    ...slots, autoStateKey(name), sessionPicKey(name), ...ckptKeys(name)]);
+    ...slots, ...slots.map((_, i) => slotMetaKey(name, i)), autoStateKey(name),
+    sessionPicKey(name), ...ckptKeys(name), ...(includeRom ? [romKey(name)] : [])]);
   const base = exportSafeName(stripExt(name) || name);
   const files = [];
-  const add = (path, value) => {
+  const add = (path, value, meta) => {
     const bytes = exportBytes(value);
-    if (bytes?.length) files.push({ path, data: bytes });
+    if (bytes?.length) files.push({ path, data: bytes, ...meta });
     return bytes?.length || 0;
   };
   const save = data.get(linkSaveKey(name, 0));
-  const size = add(base + ".sav", save);
-  add(base + " (Player 2).sav", data.get(linkSaveKey(name, 1)));
-  add("Previous/" + base + ".sav", keptOffer(data.get(keptSaveKey(name)))?.data);
+  const size = add(base + ".sav", save, { kind: "battery", player: 0 });
+  add(base + " (Player 2).sav", data.get(linkSaveKey(name, 1)), { kind: "battery", player: 1 });
+  const previous = keptOffer(data.get(keptSaveKey(name)));
+  if (previous) add("Previous/" + base + ".sav", previous.data, { kind: "previous",
+    why: previous.why || "deleted", at: previous.at, del: previous.del, kept: previous.kept });
   let manual = 0;
   slots.forEach((key, i) => {
-    if (add("States/" + (i ? "Slot " + i : "Quick") + ".state", data.get(key))) manual++;
+    if (add("States/" + (i ? "Slot " + i : "Quick") + ".state", data.get(key),
+      { kind: "slot", slot: i, ts: data.get(slotMetaKey(name, i))?.ts })) manual++;
   });
   const moments = [];
   const auto = data.get(autoStateKey(name));
@@ -11392,24 +11396,31 @@ const recoveryInventory = async (name) => {
   const idx = data.get(ckptIndexKey(name));
   const entries = Array.isArray(idx?.list) ? [...idx.list].sort(newestFirst) : [];
   const session = exportBytes(auto?.bytes);
-  if (add("Timeline/Session.state", session)) {
+  const sessionMeta = { kind: "session", ts: auto?.ts, play: auto?.play ?? entries[0]?.play ?? 0,
+    saveSig: auto?.saveSig };
+  if (add("Timeline/Session.state", session, sessionMeta)) {
     moments.push({ kind: "session", ts: auto.ts, play: auto.play ?? entries[0]?.play ?? 0,
       saveSig: auto.saveSig, pic: picture?.ts === auto.ts ? picture?.blob : null });
   }
+  const sessionFile = session?.length ? files.at(-1) : null;
   for (const e of entries) {
     const rec = data.get(ckptKey(name, e.slot));
     const bytes = exportBytes(rec?.bytes);
     if (!bytes?.length || rec.ts !== e.ts) continue;
     // The session usually duplicates the latest checkpoint, but a timestamp
     // alone does not prove two records contain the same state.
-    if (session?.length === bytes.length && rec.ts === auto.ts &&
-        bytes.every((b, i) => b === session[i])) continue;
-    add("Timeline/" + exportStamp(rec.ts) + " (" + e.slot + ").state", rec.bytes);
+    if (sessionFile && session.length === bytes.length && rec.ts === auto.ts &&
+        bytes.every((b, i) => b === session[i])) {
+      sessionFile.sharedSlot = e.slot;
+      continue;
+    }
+    add("Timeline/" + exportStamp(rec.ts) + " (" + e.slot + ").state", rec.bytes,
+      { kind: "checkpoint", slot: e.slot, ts: rec.ts, play: rec.play, saveSig: rec.saveSig });
     moments.push({ kind: "checkpoint", slot: e.slot, ts: rec.ts, play: rec.play,
       saveSig: rec.saveSig, pic: rec.pic });
   }
   moments.sort((a, b) => b.ts - a.ts);
-  return { moments, files, size, manual, sig: sigOfSave(save) };
+  return { moments, files, size, manual, sig: sigOfSave(save), rom: data.get(romKey(name))?.data };
 };
 
 const momentRecord = async (name, m) => {
@@ -11421,8 +11432,171 @@ const momentRecord = async (name, m) => {
   return rec?.ts === m.ts && exportBytes(rec?.bytes)?.length ? rec : null;
 };
 
-const recoveryZip = (files) =>
-  ZipWrite.blob(files.map((f) => ({ name: f.path, data: f.data })), new Date());
+// The ROM stays out of the archive. Its digest lets a fresh library match
+// a renamed game without trusting the name in a downloaded file.
+const SAVE_MANIFEST = "dingbat-saves.json";
+const recoveryZip = async (name, { files, rom }) => {
+  const digest = rom && await romSha256(rom);
+  if (!digest) throw new Error("Cannot identify the ROM");
+  const manifest = { version: 1, rom: digest, system: systemOf(name),
+    files: files.map(({ data, ...entry }) => entry) };
+  const data = new TextEncoder().encode(JSON.stringify(manifest));
+  if (data.length > 65536 || files.reduce((n, f) => n + f.data.length, data.length) > ZIP_ENTRY_MAX)
+    throw new Error("Backup too large");
+  recoveryPuts(name, files); // do not offer an archive the importer would reject
+  return ZipWrite.blob([
+    { name: SAVE_MANIFEST, data },
+    ...files.map((f) => ({ name: f.path, data: f.data })),
+  ]);
+};
+
+// Only the stored ZIP format we write. Check every entry before adding
+// anything, including the manifest. Paths never become database keys.
+const readRecoveryZip = async (zip) => {
+  const fail = () => { throw new Error("Invalid Save Center backup"); };
+  const limit = 3 + NUM_STATE_SLOTS + 1 + CKPT_SLOTS;
+  if (zip.entries.length < 2 || zip.entries.length > limit + 1) fail();
+  const entries = new Map();
+  let total = 0;
+  for (const e of zip.entries) {
+    total += e.uncompSize;
+    if (entries.has(e.name) || e.method !== 0 || !e.uncompSize ||
+        e.compSize !== e.uncompSize || total > ZIP_ENTRY_MAX ||
+        (e.name === SAVE_MANIFEST && e.uncompSize > 65536)) fail();
+    entries.set(e.name, e);
+  }
+  const take = async (path) => {
+    const e = entries.get(path);
+    if (!e) fail();
+    entries.delete(path);
+    const data = await zip.extract(e);
+    if (data.length !== e.uncompSize || ZipWrite.crc32(data) !== e.crc) fail();
+    return data;
+  };
+  const manifest = JSON.parse(new TextDecoder().decode(await take(SAVE_MANIFEST)));
+  if (manifest.version !== 1 || !/^[a-f0-9]{64}$/.test(manifest.rom) ||
+      !Array.isArray(manifest.files) || manifest.files.length !== entries.size) fail();
+  const files = [];
+  for (const item of manifest.files) files.push({ ...item, data: await take(item.path) });
+  return { rom: manifest.rom, system: manifest.system, files };
+};
+
+const recoveryPuts = (name, files) => {
+  const puts = new Map();
+  const list = [];
+  const fail = () => { throw new Error("Invalid recovery record"); };
+  const put = (key, value) => {
+    if (puts.has(key)) fail();
+    puts.set(key, value);
+  };
+  const number = (v = 0) => {
+    if (!Number.isFinite(v) || v < 0 || v > Number.MAX_SAFE_INTEGER) fail();
+    return v;
+  };
+  const slot = (i, count) => {
+    if (!Number.isInteger(i) || i < 0 || i >= count) fail();
+    return i;
+  };
+  const checkpoint = (i, bytes, meta) => {
+    const s = slot(i, CKPT_SLOTS);
+    list.push({ slot: s, ...meta });
+    put(ckptKey(name, s), { bytes, ...meta });
+  };
+  for (const f of files) {
+    const bytes = f.data;
+    switch (f.kind) {
+      case "battery": put(linkSaveKey(name, slot(f.player, 2)), bytes); break;
+      case "previous":
+        if (!["deleted", "replaced"].includes(f.why)) fail();
+        put(keptSaveKey(name), { data: bytes, why: f.why, at: number(f.at),
+          del: number(f.del), kept: number(f.kept) });
+        break;
+      case "slot": {
+        const i = slot(f.slot, NUM_STATE_SLOTS);
+        put(slotStateKey(name, i), bytes);
+        if (f.ts) put(slotMetaKey(name, i), { ts: number(f.ts) });
+        break;
+      }
+      case "session":
+      case "checkpoint": {
+        if (f.saveSig != null && (typeof f.saveSig !== "string" || !/^\d+:\d+$/.test(f.saveSig))) fail();
+        const meta = { ts: number(f.ts), play: number(f.play), saveSig: f.saveSig };
+        if (f.kind === "checkpoint") checkpoint(f.slot, bytes, meta);
+        else {
+          put(autoStateKey(name), { bytes, ...meta });
+          if (f.sharedSlot != null) checkpoint(f.sharedSlot, bytes, meta);
+        }
+        break;
+      }
+      default: fail();
+    }
+  }
+  if (list.length) put(ckptIndexKey(name), { list, play: Math.max(...list.map(e => e.play)) });
+  return puts;
+};
+
+const restoreProgress = async (name, rom, puts) => {
+  if (isRomLoaded(name)) return false;
+  const { saves, session, checkpoints, kept } = perGameKeys(name);
+  const restored = await dbRestoreProgress(romKey(name), rec => {
+    const bytes = exportBytes(rec?.data);
+    return bytes && sameRomBytes(bytes, rom) && !isRomLoaded(name);
+  }, [...saves, ...session, ...checkpoints, ...kept], puts);
+  if (restored) markGameUpload(name);
+  return restored;
+};
+
+const openRecoveryZip = async (zip) => {
+  let backup;
+  try {
+    backup = await readRecoveryZip(zip);
+  } catch {
+    showNotice("This Save Center backup is damaged or unsupported.");
+    return;
+  }
+  if (!await askConfirm({ title: "Restore Save Center backup?",
+    text: "Choose the original game file to restore " + plural(backup.files.length, "progress file") + ".",
+    note: "Existing progress won’t be overwritten. Only restore backups you trust.", ok: "Choose game" })) return;
+  const input = document.createElement("input");
+  input.type = "file";
+  input.addEventListener("change", async () => {
+    const file = input.files[0];
+    if (!file) return;
+    try {
+      const rom = new Uint8Array(await file.arrayBuffer());
+      const name = file.name;
+      if (!ROM_EXTS.includes(extOf(name)) || systemOf(name) !== backup.system ||
+          await romSha256(rom) !== backup.rom) {
+        showNotice("That game doesn’t match the backup. Choose the original ROM.");
+        return;
+      }
+      const puts = recoveryPuts(name, backup.files);
+      await storageReady;
+      const existing = await getRomBytes(name);
+      if (existing && !sameRomBytes(existing, rom)) {
+        showNotice("A different game has this name. Rename the ROM and try again.");
+        return;
+      }
+      if (!existing) {
+        const placed = await placeRom(name, rom, null, { quiet: true });
+        if (!placed?.added || placed.name !== name) {
+          showNotice("Couldn’t add this game. Check storage and the game name.");
+          return;
+        }
+      }
+      if (!await restoreProgress(name, rom, puts)) {
+        showNotice("Restore stopped. This game is in use or already has progress. No saves changed.");
+        return;
+      }
+      refreshHomeRecent();
+      await openMomentsModal(name);
+      showNotice("Restored " + plural(backup.files.length, "progress file") + ".");
+    } catch {
+      showNotice("Couldn’t restore the backup. Check the file and available storage.");
+    }
+  });
+  input.click();
+};
 
 const backupButton = /** @type {HTMLButtonElement} */ (document.getElementById("moments-backup"));
 const backupStatus = document.getElementById("moments-status");
@@ -11431,12 +11605,14 @@ backupButton.addEventListener("click", async () => {
   if (!name) return;
   backupButton.disabled = true;
   try {
-    const { files } = await recoveryInventory(name);
+    const inventory = await recoveryInventory(name, true);
+    const { files } = inventory;
     if (momentsFor !== name) return;
     if (!files.length) throw new Error("No stored files");
-    const archive = recoveryZip(files);
+    const archive = await recoveryZip(name, inventory);
+    if (momentsFor !== name) return;
     exportDownload(exportSafeName(stripExt(name)) + " — saves " + exportDay(Date.now()) + ".zip", archive);
-    backupStatus.textContent = "Check your downloads for " + plural(files.length, "file") + " in a ZIP.";
+    backupStatus.textContent = "To restore, open the ZIP with Add games and choose the original ROM.";
   } catch {
     if (momentsFor === name) backupStatus.textContent = "Couldn’t prepare the backup. Reopen Save Center and try again.";
   } finally {
@@ -11488,8 +11664,8 @@ const renderMoments = async (name) => {
   document.getElementById("moments-count").textContent = String(momentsList.length);
   backupButton.disabled = !inventory.files.length;
   backupStatus.textContent = inventory.files.length
-    ? "Download " + plural(inventory.files.length, "local file") + " to keep a separate copy."
-    : "No local saves yet.";
+    ? "Back up " + plural(inventory.files.length, "progress file") + ". Keep your ROM separately."
+    : "No local saves yet. To restore, open your backup ZIP with Add games.";
   momentsGrid.replaceChildren();
   if (!momentsList.length) momentsGrid.textContent = "Play for a minute to create a recovery point.";
   const top = momentsList[0];
@@ -14752,7 +14928,7 @@ const unzip = async (arrayBuffer) => {
     const commentLen = view.getUint16(p + 32, true);
     const localOffset = view.getUint32(p + 42, true);
     const name = new TextDecoder().decode(bytes.subarray(p + 46, p + 46 + nameLen));
-    entries.push({ name, method, compSize, uncompSize, localOffset });
+    entries.push({ name, method, compSize, uncompSize, localOffset, crc: view.getUint32(p + 16, true) });
     p += 46 + nameLen + extraLen + commentLen;
   }
 
@@ -14890,6 +15066,9 @@ const zipGame = async (file) => {
   } catch (e) {
     return { why: "Couldn't read the zip", say: "Couldn't read that zip: " + e.message };
   }
+  if (zip.entries.some(e => e.name === SAVE_MANIFEST)) {
+    return { recovery: zip, why: "Open this Save Center ZIP on its own to restore it" };
+  }
   // One of our own exports says what each file is (exportPackage's
   // info.json): its box art is the file it calls box art, or there is none.
   // Guessing would make the library thumbnail or a printed photo the cover.
@@ -14927,6 +15106,7 @@ const zipGame = async (file) => {
 const handleZipFile = async (file) => {
   const gen = nextLoadGen(); // a later tap or open supersedes this one (loadGen)
   const got = await zipGame(file);
+  if (got.recovery) return openRecoveryZip(got.recovery);
   if (got.why) {
     showNotice(got.say);
     return;

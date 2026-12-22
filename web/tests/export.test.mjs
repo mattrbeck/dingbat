@@ -3,6 +3,7 @@
 // album read out of its save.
 
 import test from "node:test";
+import { webcrypto } from "node:crypto";
 import assert from "node:assert/strict";
 import zlib from "node:zlib";
 import vm from "node:vm";
@@ -356,16 +357,58 @@ test("a short list has no headings", async () => {
 test("Save Center ZIP round-trips every stored save and distinct recovery point", async () => {
   const app = await loadApp();
   seedEverything(app);
-  const inv = await app.runIn("recoveryInventory('Crystal.gbc')");
+  const inv = await app.runIn("recoveryInventory('Crystal.gbc', true)");
   assert.equal(inv.size, 2);
   assert.equal(inv.manual, 2);
   assert.equal(inv.moments.length, 3, "same timestamp but different bytes");
-  const zip = app.runIn("recoveryZip")(inv.files);
+  app.sandbox.crypto = webcrypto;
+  const zip = await app.runIn("recoveryZip")("Crystal.gbc", inv);
   const z = await fns(app).unzip(await zip.arrayBuffer());
   const bytes = [];
-  for (const entry of z.entries) bytes.push([...new Uint8Array(await z.extract(entry))]);
+  const backup = await app.runIn("readRecoveryZip")(z);
+  for (const f of backup.files) bytes.push([...f.data]);
   assert.deepEqual(bytes, [[10, 11], [20], [60], [30, 31, 32], [33], [40], [50], [52]]);
+  const clean = await loadApp();
+  const rom = u8(1, 2, 3, 4);
+  const name = "Renamed.gbc";
+  clean.idb.set("rom:" + name, { data: rom });
+  const puts = clean.runIn("recoveryPuts")(name, backup.files);
+  const restore = clean.runIn("restoreProgress");
+  assert.equal(await restore(name, rom, puts), true);
+  const restored = await clean.runIn("recoveryInventory")(name);
+  eq(restored.files.map(f => [...f.data]), bytes);
+  assert.equal(clean.idb.get("statemeta:" + name).ts, T);
+  assert.equal(clean.idb.get("oldsave:" + name).why, "replaced");
+  assert.equal(await restore(name, rom, puts), false, "never overwrite existing saves");
+
   app.idb.get("ckpt0:Crystal.gbc").bytes = u8(40);
-  const same = await app.runIn("recoveryInventory('Crystal.gbc')");
+  const same = await app.runIn("recoveryInventory('Crystal.gbc', true)");
   assert.equal(same.files.length, 7, "identical session stored once");
+  const shared = app.runIn("recoveryPuts")("Crystal.gbc", same.files);
+  eq(shared.get("ckpt0:Crystal.gbc").bytes, u8(40));
+  assert.equal(shared.get("ckpts:Crystal.gbc").list.length, 2);
+  z.entries.at(-1).crc ^= 1;
+  await assert.rejects(app.runIn("readRecoveryZip")(z), /Invalid/);
+});
+
+test("restore refuses a changed game, a concurrent save and invalid slot keys, and rolls back on abort", async () => {
+  const app = await loadApp();
+  const name = "Test.gb", rom = u8(1, 2);
+  app.idb.set("rom:" + name, { data: rom });
+  const records = app.runIn("recoveryPuts");
+  const restore = app.runIn("restoreProgress");
+  const battery = { kind: "battery", player: 0, data: u8(4) };
+  const slot = { kind: "slot", slot: 1, data: u8(8) };
+  assert.throws(() => records(name, [battery, battery]), /Invalid/);
+  assert.throws(() => records(name, [{ ...slot, slot: "1" }]), /Invalid/);
+  assert.throws(() => records(name, [{ ...slot, kind: "rom" }]), /Invalid/);
+  const puts = records(name, [battery, slot]);
+  assert.equal(await restore(name, u8(3), puts), false);
+  app.idb.set("stateauto:" + name, { bytes: u8(42) });
+  assert.equal(await restore(name, rom, puts), false);
+  assert.equal(app.idb.has("save:" + name), false);
+  app.idb.delete("stateauto:" + name);
+  app.state.idbCommitError = () => new Error("disk full");
+  await assert.rejects(restore(name, rom, puts), /disk full/);
+  assert.deepEqual([...app.idb.keys()], ["rom:" + name]);
 });

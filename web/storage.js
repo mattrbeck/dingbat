@@ -177,3 +177,30 @@ const dbSnapshot = (keys) => new Promise((resolve, reject) => {
     req.onsuccess = () => values.set(key, req.result);
   }
 });
+
+// Check the ROM and every progress key under the same write lock as the
+// restore. A sync or another tab may have written while the picker was open.
+const dbRestoreProgress = (rom, matches, emptyKeys, puts) => new Promise((resolve, reject) => {
+  bootReads = null;
+  const tx = db.transaction("blobs", "readwrite");
+  const store = tx.objectStore("blobs");
+  let conflict = false;
+  tx.oncomplete = () => resolve(true);
+  tx.onabort = () => conflict ? resolve(false) : reject(tx.error || new Error("Restore aborted"));
+  for (const key of [rom, ...emptyKeys]) {
+    const req = store.get(key);
+    req.onsuccess = () => {
+      if (key === rom ? !matches(req.result) : req.result != null) {
+        conflict = true;
+        tx.abort();
+      }
+    };
+  }
+  // Requests run in order. Abort on a synchronous clone error too.
+  try {
+    for (const [key, value] of puts) store.put(value, key);
+  } catch (err) {
+    tx.abort();
+    reject(err);
+  }
+});

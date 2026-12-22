@@ -138,18 +138,28 @@ resumes the newest checkpoint, the case this is for. Two in a row
 (`CRASH_ASK_STREAK`) and a tap on the game (tile or hero) opens the sheet
 instead of resuming (`crashGate`): *“Game” stopped unexpectedly* - it
 closed without warning the last two times; if the moment it resumes from is
-the cause, pick an earlier one. The sheet is the Save States grid: *Latest*
-(the session) then each kept checkpoint, labelled by play time back (*4 min
-earlier*, *2 h earlier*) and the clock time, *Latest* chosen; **Resume**,
-and **Start from in-game save**. The same sheet, without the crash wording
-or the save button, is **Resume from Earlier** on the game's menu whenever
-it has checkpoints.
+the cause, pick an earlier one. The recovery timeline shows the session and distinct
+checkpoints by time, with the latest selected. The crash sheet also offers
+**Start from in-game save**. The tile menu opens **Save Center** for any
+game stored locally, even one without checkpoints.
 
-A moment from before the last in-game save carries that older battery: the
-cell says *Before your last save*, the note under the grid says what
-happens, and choosing it keeps the newer save aside first (`keepOldSave`,
-*The save you replaced*) so **Restore Old Save** switches back
-(`resumeMoment`; loadRom's `resume.force` applies it despite the save).
+**Different save** warns that resuming a moment would replace the current
+battery save. Recovery keeps the current save under **Restore Old Save**
+first, replacing any previous copy. If that write fails, recovery stops.
+
+**Download ZIP** takes one consistent snapshot. It includes available
+in-game saves for both players, the kept save, occupied manual slots, the
+session and indexed checkpoints. It omits the ROM, pictures and settings.
+The versioned `dingbat-saves.json` records the ROM digest and progress
+metadata. A checkpoint identical to the session shares its file.
+
+To restore into a clean browser, choose **Add games**, open the ZIP alone,
+then choose the original uncompressed ROM when prompted. The name may
+differ. The importer checks the digest, ZIP checksums and record types.
+It adds the game without launching it, then restores all progress in one
+transaction. If the game is running, has existing progress or changes
+during restore, no progress is written. A failed restore may leave a
+newly added game in the library. Only trust backups from a known source.
 
 The kicker over the name says where the game stands:
 
