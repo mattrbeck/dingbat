@@ -228,6 +228,40 @@ for (const engine of ENGINES) {
       if (got !== want) assert.fail(`crash count ${got}, wanted ${want}: ${JSON.stringify(p.diag)}`);
     };
 
+    scenario("a commit abort after request success leaves the checkpoint retryable", async (p) => {
+      await p.play(12);
+      const result = await p.page.evaluate(async () => {
+        paused = true; // no later frame to mark the session dirty again
+        const key = autoStateKey(currentOriginalName);
+        const before = await dbGet(key);
+        // Abort a real IndexedDB transaction from the successful put's event.
+        // Only intercept the session, leaving battery and other writes alone.
+        const put = IDBObjectStore.prototype.put;
+        let aborted = false;
+        IDBObjectStore.prototype.put = function (...args) {
+          const req = put.apply(this, args);
+          if (args[1] === key) {
+            req.addEventListener("success", () => {
+              this.transaction.abort();
+              aborted = true;
+            });
+          }
+          return req;
+        };
+        try {
+          await takeCheckpoint();
+        } finally {
+          IDBObjectStore.prototype.put = put;
+        }
+        const after = await dbGet(key);
+        await persistAutoState();
+        const retried = await dbGet(key);
+        return { aborted, unchanged: before?.ts === after?.ts,
+                 stored: !!retried?.bytes?.length && retried.ts !== before?.ts };
+      });
+      assert.deepEqual(result, { aborted: true, unchanged: true, stored: true });
+    });
+
     // The report that started it: a long session, no recent in-game save,
     // the browser crashed, and the relaunch went back to the last hide.
     scenario("a crash while playing resumes at the last checkpoint", async (p) => {
