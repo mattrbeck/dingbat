@@ -166,15 +166,25 @@ const dbMoveKeys = (pairs, puts = [], { skipCollisions = false } = {}) =>
 
 // Read a game's recovery files at one consistent point, even during a sync.
 // An aborted transaction must never produce a partial download.
-const dbSnapshot = (keys) => new Promise((resolve, reject) => {
-  const tx = db.transaction("blobs", "readonly");
+// With a callback, read and conditionally write under the same lock.
+// The callback must be synchronous so any writes join this transaction.
+const dbSnapshot = (keys, update = null) => new Promise((resolve, reject) => {
+  if (update) bootReads = null;
+  const tx = db.transaction("blobs", update ? "readwrite" : "readonly");
   const store = tx.objectStore("blobs");
   const values = new Map();
-  tx.oncomplete = () => resolve(values);
-  tx.onabort = () => reject(tx.error || new Error("Read aborted"));
+  let remaining = keys.length;
+  let result;
+  tx.oncomplete = () => resolve(update ? result : values);
+  tx.onabort = () => reject(tx.error || new Error("Storage transaction aborted"));
   for (const key of keys) {
     const req = store.get(key);
-    req.onsuccess = () => values.set(key, req.result);
+    req.onsuccess = () => {
+      values.set(key, req.result);
+      if (--remaining || !update) return;
+      try { result = update(values, store); }
+      catch (err) { tx.abort(); reject(err); }
+    };
   }
 });
 

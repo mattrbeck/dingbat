@@ -19,6 +19,7 @@ const perGameKeys = (n) => [
   "stateauto:" + n,
   "sessionpic:" + n,
   "cheats:" + n,
+  "restore:" + n,
   "oldsave:" + n,
   "ckpts:" + n,
   ...[0, 1, 2, 3, 4, 5, 6, 7, 8].map((s) => "ckpt" + s + ":" + n),
@@ -30,7 +31,7 @@ const perGameKeys = (n) => [
 // The subset Drive mirrors (what parseDriveFileName recognises).
 const syncableKeys = (n) =>
   perGameKeys(n).filter((k) =>
-    !k.startsWith("art:") && !k.startsWith("sessionpic:") &&
+    !k.startsWith("restore:") && !k.startsWith("art:") && !k.startsWith("sessionpic:") &&
     !k.startsWith("cheats:") && !/^ckpts?\d*:/.test(k));
 
 const seedValue = (key, name) => {

@@ -29,6 +29,7 @@ const perGameKeys = (n) => [
   "stateauto:" + n,           // auto-resume snapshot ("Resume" toast)
   "sessionpic:" + n,          // the snapshot's own picture, for its flight
   "cheats:" + n,              // this game's cheat list
+  "restore:" + n,
   "oldsave:" + n,             // a save kept from before the game was deleted
   // Earlier moments (checkpoints): their index and nine slots. This device only.
   "ckpts:" + n,
@@ -42,7 +43,7 @@ const perGameKeys = (n) => [
 // The keys Drive mirrors (what parseDriveFileName recognises).
 const syncableKeys = (n) =>
   perGameKeys(n).filter((k) =>
-    !k.startsWith("art:") && !k.startsWith("sessionpic:") &&
+    !k.startsWith("restore:") && !k.startsWith("art:") && !k.startsWith("sessionpic:") &&
     !k.startsWith("cheats:") && !/^ckpts?\d*:/.test(k));
 // ...of which the save data: everything mirrored but the ROM, its picture,
 // a kept save (a way back, which a save reset leaves) and the session (its
