@@ -228,38 +228,102 @@ for (const engine of ENGINES) {
       if (got !== want) assert.fail(`crash count ${got}, wanted ${want}: ${JSON.stringify(p.diag)}`);
     };
 
+    // Abort real IndexedDB transactions after the request succeeds.
+    // Keep the interception inside the page, so no timer can save the game
+    // between the simulated input and the checkpoint.
+    const abortWrite = async (p, mode) => p.page.evaluate(async mode => {
+      paused = true;
+      const game = currentOriginalName;
+      const key = autoStateKey(game);
+      const before = await dbGet(key);
+      const battery = mode.startsWith("battery");
+      const blocked = mode === "battery-blocked";
+      const target = battery ? "save:" + game : key;
+      const put = IDBObjectStore.prototype.put;
+      let aborted = false;
+      IDBObjectStore.prototype.put = function (...args) {
+        const req = put.apply(this, args);
+        if (args[1] === target && (blocked || !aborted)) {
+          req.addEventListener("success", () => {
+            this.transaction.abort();
+            aborted = true;
+          });
+        }
+        return req;
+      };
+      try {
+        if (mode === "menu") {
+          showMainMenu();
+          await dbGet(key); // wait for the aborted write
+        } else {
+          if (battery) {
+            for (const [button, frames] of [[4, 12], [5, 4]]) {
+              Module._setInput(button, 1);
+              for (let i = 0; i < frames; i++) Module._loop_tick();
+              Module._setInput(button, 0);
+            }
+          }
+          await takeCheckpoint();
+          if (blocked) {
+            showMainMenu();
+            await persistAutoState();
+          }
+        }
+      } finally {
+        // For a persistent failure keep blocking autosaves until the test
+        // kills this isolated profile, including the slowest CI runners.
+        if (!blocked) IDBObjectStore.prototype.put = put;
+      }
+      const after = await dbGet(key);
+      if (mode === "checkpoint") await persistAutoState();
+      const retried = await resumeSessionFor(game);
+      return { aborted, unchanged: before?.ts === after?.ts,
+               stored: !!retried?.bytes?.length && retried.ts !== before?.ts };
+    }, mode);
+
     scenario("a commit abort after request success leaves the checkpoint retryable", async (p) => {
       await p.play(12);
-      const result = await p.page.evaluate(async () => {
-        paused = true; // no later frame to mark the session dirty again
-        const key = autoStateKey(currentOriginalName);
-        const before = await dbGet(key);
-        // Abort a real IndexedDB transaction from the successful put's event.
-        // Only intercept the session, leaving battery and other writes alone.
-        const put = IDBObjectStore.prototype.put;
-        let aborted = false;
-        IDBObjectStore.prototype.put = function (...args) {
-          const req = put.apply(this, args);
-          if (args[1] === key) {
-            req.addEventListener("success", () => {
-              this.transaction.abort();
-              aborted = true;
-            });
-          }
-          return req;
-        };
-        try {
-          await takeCheckpoint();
-        } finally {
-          IDBObjectStore.prototype.put = put;
-        }
-        const after = await dbGet(key);
-        await persistAutoState();
-        const retried = await dbGet(key);
-        return { aborted, unchanged: before?.ts === after?.ts,
-                 stored: !!retried?.bytes?.length && retried.ts !== before?.ts };
+      assert.deepEqual(await abortWrite(p, "checkpoint"), { aborted: true, unchanged: true, stored: true });
+    });
+
+    scenario("switching games retries a failed Main Menu save without another frame", async (p) => {
+      await p.save(3);
+      await p.stored();
+      await p.checkpoint();
+      await p.play(12);
+      assert.deepEqual(await abortWrite(p, "menu"), { aborted: true, unchanged: true, stored: false });
+      const switched = await p.page.evaluate(async () => {
+        const original = currentOriginalName, other = "second.gb";
+        await addRecentRom(other, await getRomBytes(original));
+        await launchRom(other, { fresh: true });
+        if (currentOriginalName !== other) return false;
+        showMainMenu();
+        await launchRom(original, { resume: true });
+        return currentOriginalName === original;
       });
-      assert.deepEqual(result, { aborted: true, unchanged: true, stored: true });
+      assert.ok(switched);
+      assert.equal(await p.counter(), 15);
+    });
+
+    scenario("a battery commit abort during checkpointing survives immediate restart", async (p) => {
+      await p.save(3);
+      await p.stored();
+      await p.checkpoint();
+      // 15 in the battery, 19 in the session. The automatic resume must
+      // recover the four unsaved frames too, before the 5 s autosave.
+      assert.deepEqual(await abortWrite(p, "battery"), { aborted: true, unchanged: false, stored: true });
+      await p.kill();
+      assert.equal((await p.reopen()).c, 19);
+    });
+
+    scenario("repeated battery aborts preserve the last resumable session across a restart", async (p) => {
+      await p.save(3);
+      await p.stored();
+      await p.play(2);
+      await p.checkpoint(); // battery 3, last good session 5
+      assert.deepEqual(await abortWrite(p, "battery-blocked"), { aborted: true, unchanged: true, stored: false });
+      await p.kill();
+      assert.equal((await p.reopen()).c, 5);
     });
 
     // The report that started it: a long session, no recent in-game save,

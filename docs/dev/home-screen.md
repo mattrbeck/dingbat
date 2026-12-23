@@ -58,6 +58,11 @@ stored save is the one it was taken with (`saveSig`, `resumeSessionFor`): a
 game that has saved since boots from that save, so a snapshot can never
 roll a save back. The page reloaded, the hero is closed.
 
+A game switch or close waits for an in-flight session write. On failure,
+the latest snapshot becomes eligible for retry even without another frame.
+If the retry also fails, the game stays in memory and a message explains
+why. Only a committed session can publish its preview or queue an upload.
+
 While the game runs, the session is also taken every minute of play
 (`CHECKPOINT_PLAY_MS`, a **checkpoint**), so a browser that crashes or is
 killed with the game on screen - no hide, no close, nothing to take it on -
@@ -80,6 +85,12 @@ a newer snapshot (Menu › Library, a switch) or a delete of the session is
 dropped (`sessionSnapTs`, `sessionEpoch`). Drive gets a checkpoint's session
 at most every `SESSION_UPLOAD_MS` (5 min); leaving the game sends the newest
 at once (`sessionUnsent`).
+
+A checkpoint retries a transient battery write failure once. The transaction
+that publishes it for Resume checks the stored battery signature. If the
+two differ, the last session stays in place and the checkpoint is kept as a
+local recovery point. A later save never rolls back to the battery that
+was sent to the compression worker.
 
 Checkpoints are kept on this device only (`ckpts:<game>` index,
 `ckpt<slot>:<game>` records, nine slots), spread over *play* time, which the

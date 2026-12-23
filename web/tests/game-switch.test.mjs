@@ -1025,3 +1025,38 @@ test("Restart's flight goes dark on the way", async () => {
   await drain();
   assert.equal(app.runIn("paused"), false);
 });
+
+test("a switch waits for an in-flight menu write and retries its abort", async () => {
+  const app = await boot();
+  await play(app, "A.gba");
+  const gate = hold(app, "put", "stateauto:A.gba");
+  app.runIn("showMainMenu()");
+  await parked(gate);
+  let attempts = 0;
+  app.state.idbCommitError = (op, key) =>
+    op === "put" && key === "stateauto:A.gba" && ++attempts === 1 ? new Error("abort") : null;
+  const loading = app.runIn("launchRom('B.gba')");
+  await drain();
+  assert.equal(named(app), "A.gba");
+  gate.release();
+  await loading;
+  assert.equal(attempts, 2);
+  assert.ok(app.idb.get("stateauto:A.gba")?.bytes);
+  assert.equal(named(app), "B.gba");
+});
+
+test("persistent session failures keep the outgoing game open and report the problem", async () => {
+  const app = await boot();
+  await play(app, "A.gba");
+  app.state.idbCommitError = (op, key) =>
+    op === "put" && key === "stateauto:A.gba" ? new Error("abort") : null;
+  await goHome(app);
+  await app.runIn("launchRom('B.gba')");
+  assert.equal(named(app), "A.gba");
+  assert.ok(app.toasts.some(t => t.includes("save this session")));
+  assert.equal(await app.runIn("unloadGame()"), false);
+  assert.equal(named(app), "A.gba");
+  app.state.idbCommitError = null;
+  await play(app, "B.gba");
+  assert.ok(app.idb.get("stateauto:A.gba")?.bytes);
+});

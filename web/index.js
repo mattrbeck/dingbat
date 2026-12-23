@@ -4960,6 +4960,7 @@ const handoffNews = async (game, remote, lib, live) => {
 const heldGameIsSent = async (game) => {
   let stored = await dbGet("save:" + game).catch(() => null);
   if (sessionMoved || sessionSnapFor !== game) return false;
+  if (unstoredSnap?.name === game && currentSnapshot(game, unstoredSnap.ts, unstoredSnap.epoch)) return false;
   if (HANDOFF_KEYS(game).some((k) => syncState.queueUp.includes(k))) return false;
   return liveSaveSig() === sigOfSave(stored);
 };
@@ -9406,8 +9407,10 @@ const flushSoloSave = () => {
   }
 };
 
+// A checkpoint may retry a failed commit, but must never retry a write
+// superseded by another save, import or reset.
 const persistSave = async (romName, originalName) => {
-  if (faultStopped) return; // a faulted core's battery may be half written
+  if (faultStopped) return "skipped"; // a faulted core's battery may be half written
   let savName = romName.substring(0, romName.lastIndexOf(".")) + ".sav";
   let fwPut = null;
   try {
@@ -9416,9 +9419,9 @@ const persistSave = async (romName, originalName) => {
       // The DS core's cart backup, only while it holds this game; unchanged
       // since the last store (the chip's dirty flag) costs nothing. The
       // console's firmware rides the same triggers, read here at once too.
-      if (ndsCoreGame !== originalName) return;
+      if (ndsCoreGame !== originalName) return "skipped";
       fwPut = ndsStoreFirmware(ndsTakeFirmware());
-      if (!ndsSaveDirty() && lastSaveSigKey === originalName && lastSaveSig !== null) return;
+      if (!ndsSaveDirty() && lastSaveSigKey === originalName && lastSaveSig !== null) return "unchanged";
       data = ndsSaveBytes(true);
     } else {
       if (romName === currentRomName) flushSoloSave(); // the solo core's file
@@ -9426,27 +9429,30 @@ const persistSave = async (romName, originalName) => {
     }
     if (data && data.length > 0) {
       const sig = saveSignature(data);
-      if (lastSaveSigKey === originalName && sig === lastSaveSig) return;
+      if (lastSaveSigKey === originalName && sig === lastSaveSig) return "unchanged";
       const seq = (persistSeq.get(originalName) || 0) + 1;
       persistSeq.set(originalName, seq);
       const put = await dbPutRoomy("save:" + originalName, new Uint8Array(data),
                                    originalName, () => persistSeq.get(originalName) !== seq);
-      if (put === null) return; // the later persist records its own signature
+      if (put === null || persistSeq.get(originalName) !== seq) return "superseded";
       if (!put) {
         // Do not remember a signature that was never written, or the next
         // flush would take this save for already-stored and skip it.
         lastSaveSig = lastSaveSigKey = null;
         showToast("This device is out of room - your save could not be written");
-        return;
+        return "full";
       }
       lastSaveSig = sig;
       lastSaveSigKey = originalName;
       requestPersistentStorage();
       markUpload("save:" + originalName); // truly-dirty save -> Drive soon
       postSaveToHook(originalName, data);
-
+      return "stored";
     }
-  } catch {} finally {
+    return "unchanged";
+  } catch {
+    return "failed";
+  } finally {
     if (fwPut) await fwPut;
   }
 };
@@ -10415,7 +10421,37 @@ const sessionSnapTs = new Map();
 const sessionEpochs = new Map();
 const sessionEpoch = (name) => sessionEpochs.get(name) || 0;
 
-const persistAutoState = () => {
+// Two captures can happen in one millisecond (a checkpoint and a hide).
+// A late completion must only affect the capture that started it.
+const nextSessionTime = name => Math.max(Date.now(), (sessionSnapTs.get(name) || 0) + 1);
+const currentSnapshot = (name, ts, epoch) => sessionSnapTs.get(name) === ts &&
+  sessionEpoch(name) === epoch && sessionHeldFor !== name;
+const retrySnapshot = (name, ts, epoch) => {
+  if (currentOriginalName === name && currentSnapshot(name, ts, epoch)) sessionMoved = true;
+};
+
+// A switch can follow Main Menu while the transaction is still pending.
+// Reuse its result and retry once before letting go of the outgoing core.
+const flushOutgoingSession = async (gen) => {
+  if (await persistAutoState() !== false) return true;
+  if (gen !== loadGen) return false;
+  if (await persistAutoState() !== false) return true;
+  if (gen === loadGen) showToast("Couldn’t save this session. Free up storage and try again.");
+  return false;
+};
+
+// Only publish a session whose battery is durable. A concurrent writer
+// cannot change the battery between the comparison and the session put.
+const putMatchingSession = (name, rec, epoch) => {
+  const battery = "save:" + name;
+  return dbSnapshot([battery], (data, store) => {
+    if (!currentSnapshot(name, rec.ts, epoch) || sigOfSave(data.get(battery)) !== rec.saveSig) return false;
+    store.put(rec, autoStateKey(name));
+    return true;
+  });
+};
+
+const persistAutoState = (batteryWrite = null) => {
   if (!currentRomName || !currentOriginalName || faultStopped) return;
   if (linkMode || rollbackMode || netActive()) return; // frame-synced modes
   if (ndsOffFor()) return; // a DS switched off: its session is over (ndsSyncPower)
@@ -10424,6 +10460,8 @@ const persistAutoState = () => {
   // A checkpoint still packing is not yet stored: a closing page takes the
   // moment itself (and the checkpoint, now older, is dropped when it lands).
   if (!sessionMoved && sessionSnapFor === name && !ckptInFlight) {
+    if (unstoredSnap?.name === name && currentSnapshot(name, unstoredSnap.ts, unstoredSnap.epoch))
+      return unstoredSnap.pending;
     // Nothing new to take, but a checkpoint's session may be here unsent
     // (sendSessionNow): leaving the game sends it.
     if (sessionUnsent.has(name)) {
@@ -10435,32 +10473,52 @@ const persistAutoState = () => {
   }
   const bytes = captureStateBytes();
   if (!bytes) return;
-  const ts = Date.now();
+  const ts = nextSessionTime(name);
+  const epoch = sessionEpoch(name);
   const fb = copyFramebuffer();
   sessionMoved = false;
   sessionSnapFor = name;
   sessionSnapTs.set(name, ts);
   sessionUnsent.delete(name);
   // liveSaveSig flushes first: the signature is the battery this state carries.
-  // The snapshot is written at once and its picture after the encode: a
-  // closing page may cut the encode short, which leaves the older picture
-  // and its older ts, so it is not taken for this one. Each goes up when it
-  // lands (the picture rides in the session's Drive file).
+  // Capture synchronously for the close handler's localStorage fallback.
+  // A picture rides in the session's Drive file only if their times match.
   const key = autoStateKey(name);
   const rec = { bytes, ts, saveSig: liveSaveSig(), by: deviceId, dev: deviceLabel,
                 play: playClock() };
-  const snap = { name, ...rec };
+  const snap = { name, ...rec, epoch, pending: null };
   unstoredSnap = snap;
-  const put = dbPut(key, rec)
-    .then(() => {
-      if (unstoredSnap === snap) unstoredSnap = null;
-      markUpload(key);
-    }).catch(() => {});
+  const write = async () => {
+    try {
+      // A failed checkpoint may be followed immediately by Main Menu.
+      // Wait for the dirty battery before trying to publish that state again.
+      if (rec.saveSig != null && !(lastSaveSigKey === name && lastSaveSig === rec.saveSig)) {
+        await (batteryWrite || persistSave(currentRomName, name));
+        if (!currentSnapshot(name, ts, epoch)) return;
+        if (!await putMatchingSession(name, rec, epoch)) throw new Error("Battery not stored");
+      } else {
+        await dbPut(key, rec);
+      }
+    } catch {
+      if (unstoredSnap !== snap || !currentSnapshot(name, ts, epoch)) return;
+      retrySnapshot(name, ts, epoch);
+      return false;
+    }
+    if (unstoredSnap === snap) unstoredSnap = null;
+    if (!currentSnapshot(name, ts, epoch)) return;
+    markUpload(key);
+    return true;
+  };
+  const put = write();
+  snap.pending = put;
   if (fb) {
-    frameBlobFromFb(fb.heap, fb.w, fb.h)
-      .then((blob) => blob && dbPut(sessionPicKey(name), { ts, blob }).then(() => put)
-        .then(() => markUpload(key)))
-      .catch(() => {});
+    // Encode in parallel, but never attach a picture or queue an upload
+    // for a failed, superseded or cleared session.
+    Promise.all([put, frameBlobFromFb(fb.heap, fb.w, fb.h)]).then(async ([stored, blob]) => {
+      if (!stored || !blob || !currentSnapshot(name, ts, epoch)) return;
+      await dbPut(sessionPicKey(name), { ts, blob });
+      if (currentSnapshot(name, ts, epoch)) markUpload(key);
+    }).catch(() => {});
   }
   return put;
 };
@@ -10636,7 +10694,7 @@ const takeCheckpoint = () => {
   if (ndsGameLoaded()) sav = ndsSaveBytes(); // the battery liveSaveSig signs
   else try { sav = FS.readFile(stripExt(currentRomName) + ".sav"); } catch {}
   const fb = copyFramebuffer();
-  const ts = Date.now();
+  const ts = nextSessionTime(name);
   const play = playClock();
   const epoch = sessionEpoch(name);
   sessionMoved = false;
@@ -10644,10 +10702,7 @@ const takeCheckpoint = () => {
   sessionSnapTs.set(name, ts);
   // A pause or close may come before the next tick marks the game dirty.
   // Leave a newer session or a reset alone.
-  const markUnsaved = () => {
-    if (currentOriginalName === name && sessionSnapTs.get(name) === ts &&
-        sessionEpoch(name) === epoch) sessionMoved = true;
-  };
+  const markUnsaved = () => retrySnapshot(name, ts, epoch);
   const run = packCheckpoint(plain, fb, sav)
     .then((snap) => snap ? storeCheckpoint(name, { ...snap, ts, play, epoch }) : markUnsaved())
     .catch((e) => { markUnsaved(); log("checkpoint: " + (e?.message || e), "warn"); })
@@ -10659,27 +10714,39 @@ const takeCheckpoint = () => {
 const storeCheckpoint = async (name, snap) => {
   // A newer snapshot, or a delete or reset, since this one was taken: it is
   // history. Held since it was taken: not ours to write.
-  const stale = () => sessionSnapTs.get(name) !== snap.ts ||
-    sessionEpoch(name) !== snap.epoch || sessionHeldFor === name;
+  const stale = () => !currentSnapshot(name, snap.ts, snap.epoch);
   if (stale()) return;
-  // The battery it carries, stored now if the 5 s autosave has not yet: a
-  // crash before that would leave a session that matches no stored save.
-  if (currentOriginalName === name && currentRomName &&
-      !(lastSaveSigKey === name && lastSaveSig === snap.saveSig)) {
-    await persistSave(currentRomName, name);
-    // Again: a Main Menu, a hide or a reset can land in that await, and
-    // this older session would go over theirs (bug_ckpt_store_over_*).
-    if (stale()) return;
-  }
-  // A faulted core's battery is not stored (persistSave), nor a session that
-  // carries one the stored save is not.
-  if (faultStopped && !(lastSaveSigKey === name && lastSaveSig === snap.saveSig)) return;
   const key = autoStateKey(name);
-  await dbPut(key, { bytes: snap.bytes, ts: snap.ts, saveSig: snap.saveSig, by: deviceId,
-                     dev: deviceLabel, play: snap.play });
+  // Flush the live battery, never the worker's older copy. Retry
+  // a transient abort once, provided this is still the same save attempt.
+  if (currentOriginalName === name && currentRomName && snap.saveSig != null &&
+      !(lastSaveSigKey === name && lastSaveSig === snap.saveSig)) {
+    const writing = persistSave(currentRomName, name);
+    const seq = persistSeq.get(name);
+    const result = await writing;
+    if (stale()) return;
+    if (result === "failed" && currentOriginalName === name && currentRomName &&
+        persistSeq.get(name) === seq && !faultStopped && liveSaveSig() === snap.saveSig) {
+      await persistSave(currentRomName, name);
+      if (stale()) return;
+    }
+  }
+  // A failed battery write or a newer save during compression must not
+  // displace a usable Resume. Check actual storage under the session's
+  // write lock, including the case where no battery file existed.
+  const committed = await putMatchingSession(name, { bytes: snap.bytes, ts: snap.ts,
+    saveSig: snap.saveSig, by: deviceId, dev: deviceLabel, play: snap.play }, snap.epoch);
+  if (stale()) return;
+  if (!committed) {
+    retrySnapshot(name, snap.ts, snap.epoch);
+    // The player can still explicitly choose this point from history.
+    if (!faultStopped) await addCheckpoint(name, snap);
+    return;
+  }
   // A picture is a Blob, which Safari's private browsing will not store: the
   // session goes on without it (the hero falls back to the library's).
   if (snap.pic) await dbPut(sessionPicKey(name), { ts: snap.ts, blob: snap.pic }).catch(() => {});
+  if (stale()) return;
   if (Date.now() - (sessionMarkedAt.get(name) || 0) >= SESSION_UPLOAD_MS) {
     sessionMarkedAt.set(name, Date.now());
     sessionUnsent.delete(name);
@@ -11021,6 +11088,7 @@ const b64ToBytes = (b64) => {
 const leaveLastGasp = () => {
   const snap = unstoredSnap;
   if (!snap || snap.name !== currentOriginalName || !currentRomName || faultStopped) return;
+  if (!currentSnapshot(snap.name, snap.ts, snap.epoch)) return;
   let sav = null;
   try { sav = FS.readFile(stripExt(currentRomName) + ".sav"); } catch {}
   // The battery it was taken with, when the stored one is not that already.
@@ -14669,9 +14737,8 @@ const loadRom = async (romName, originalName, opts = {}) => {
   if (typeof netShutdown === "function" && sessionHoldsCore()) await netShutdown();
   if (abandoned()) return;
   if (currentRomName && currentOriginalName) {
+    if (!await flushOutgoingSession(gen) || abandoned()) return;
     clearPlaying();
-    await persistAutoState(); // where the outgoing game was left
-    if (abandoned()) return;
     await storeLastFrame({ force: true }); // the outgoing game's picture
     if (abandoned()) return;
     await persistSave(currentRomName, currentOriginalName);
@@ -17083,8 +17150,7 @@ const showMainMenu = () => {
   // was taken with, stored now (not at the next 5 s autosave) and queued for
   // Drive, so a Sync from this screen sends exactly this.
   if (currentRomName && currentOriginalName && !linkMode && !rollbackMode && !netActive()) {
-    persistAutoState();
-    persistSave(currentRomName, currentOriginalName);
+    persistAutoState(persistSave(currentRomName, currentOriginalName));
   }
   document.body.classList.add("paused");
   document.body.classList.remove("running");
@@ -17791,10 +17857,10 @@ const unloadGame = async ({ flushSave = true, picture = true } = {}) => {
   const gen = nextLoadGen();
   const romName = currentRomName;
   const originalName = currentOriginalName;
-  clearPlaying();
   // The closing picture and session, taken while the name is still attached.
-  if (flushSave) await persistAutoState();
+  if (flushSave && !await flushOutgoingSession(gen)) return false;
   if (gen !== loadGen) return false;
+  clearPlaying();
   // A hand-off writes nothing of the copy it lets go, not even its picture:
   // the newer one is on its way.
   if (picture) await storeLastFrame({ force: true });
@@ -20728,6 +20794,7 @@ const ndsSyncPower = () => {
   const romName = currentRomName, name = currentOriginalName;
   if (!romName || !name || !isNdsRomName(romName)) return;
   log("DS: the game turned the DS off");
+  sessionEpochs.set(name, sessionEpoch(name) + 1);
   sessionMoved = false; // nothing to snapshot: the session is over
   sessionSnapFor = name;
   persistSave(romName, name);
@@ -21783,8 +21850,7 @@ var Module = {
         // count toward asking. Chrome lands none of them, and the session
         // comes back from localStorage (see "Last gasp").
         clearPlaying();
-        persistSave(currentRomName, currentOriginalName);
-        persistAutoState();
+        persistAutoState(persistSave(currentRomName, currentOriginalName));
         leaveLastGasp();
         // Best-effort (the encode may not finish), and only a screen not yet
         // stored: a paused game's would re-queue a picture Drive may hold a
@@ -21799,10 +21865,9 @@ var Module = {
       ndsAudioQuiet(); // rAF stops: a DS game's ring would underrun
       // As at beforeunload: a quitting browser may run this and no more.
       clearPlaying(); // hidden is a normal end, whatever happens after
-      if (currentRomName && currentOriginalName && !linkMode) {
-        persistSave(currentRomName, currentOriginalName);
-      }
-      persistAutoState();
+      const battery = currentRomName && currentOriginalName && !linkMode
+        ? persistSave(currentRomName, currentOriginalName) : null;
+      persistAutoState(battery);
       leaveLastGasp();
       storeLastFrame(); // as at beforeunload
     });
@@ -21818,8 +21883,7 @@ var Module = {
       } else if (currentRomName && currentOriginalName) {
         // As at beforeunload, in its order.
         clearPlaying();
-        persistSave(currentRomName, currentOriginalName);
-        persistAutoState(); // one-tap resume next launch
+        persistAutoState(persistSave(currentRomName, currentOriginalName)); // one-tap resume next launch
         leaveLastGasp();
         storeLastFrame(); // as at beforeunload
       }

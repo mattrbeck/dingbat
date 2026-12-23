@@ -415,13 +415,16 @@ test("a quitting browser's session and unsaved battery are taken in at the next 
   loaded(app);
   app.sandbox.FS.files.set("rom.sav", u8(4, 4));
   app.idb.set("save:A.gba", u8(1, 1)); // the autosave had not run
-  await app.runIn("persistAutoState()"); // the close handlers' snapshot ...
-  // ... whose IndexedDB write never lands: put it back as unstored.
-  const rec = app.idb.get("stateauto:A.gba");
-  app.idb.delete("stateauto:A.gba");
-  app.runIn(`unstoredSnap = { name: "A.gba", bytes: new Uint8Array(${JSON.stringify([...rec.bytes])}),
-             ts: ${rec.ts}, saveSig: ${JSON.stringify(rec.saveSig)}, play: 0 }`);
+  // The close handler writes localStorage synchronously, while neither
+  // IndexedDB write has committed. The browser then loses those writes.
+  app.state.idbCommitError = (op, key) =>
+    op === "put" && key === "save:A.gba" ? new Error("browser quit") : null;
+  const pending = app.runIn("persistAutoState(persistSave(currentRomName, currentOriginalName))");
+  const rec = app.runIn("unstoredSnap");
   app.runIn("leaveLastGasp()");
+  await pending;
+  assert.equal(app.idb.has("stateauto:A.gba"), false);
+  assert.deepEqual(app.idb.get("save:A.gba"), u8(1, 1));
   assert.ok(app.lsMap.has("dingbat_lastgasp"));
 
   const next = await loadApp({ localStorageSeed: { dingbat_lastgasp: app.lsMap.get("dingbat_lastgasp") } });
