@@ -127,8 +127,11 @@ pub fn new_ppu_base(cgb: bool) -> GbPpu {
     result.sprite_table = zeroed::<u8>(0xA0);
     result.framebuffer = zeroed::<u16>(GB_WIDTH * GB_HEIGHT);
     result.bgp = [0u8, 0, 0, 0];
-    result.obp0 = [0u8, 0, 0, 0];
-    result.obp1 = [0u8, 0, 0, 0];
+    // No boot ROM writes OBP0/OBP1: $00 on CGB silicon, $FF on the DMG's (skip_boot
+    // hands off the same bytes).
+    let obp_power_on = if cgb { 0u8 } else { 3u8 };
+    result.obp0 = [obp_power_on; 4];
+    result.obp1 = [obp_power_on; 4];
     if !cgb {
         pram_store_u16(&mut result.pram, 0, DMG_COLORS[0]);
         pram_store_u16(&mut result.pram, 2, DMG_COLORS[1]);
@@ -221,7 +224,9 @@ impl Gb {
             // locks the ports, and the cart can never write a colour again. CGB
             // cart: every BG colour $7FFF (Pan Docs, "Power Up Sequence"; DocBoy
             // cgb/boot/boot_bg_palettes; BullyGB relies on BG palette 0). OBJ
-            // colours are unspecified on hardware; $FF keeps states reproducible.
+            // colours are random on hardware but for byte 0 (Pan Docs, "Palettes"), and
+            // some homebrew never sets them. A fixed ramp keeps states reproducible,
+            // objects visible on that white and their colours apart.
             if !self.cgb_native {
                 for i in 0..4usize {
                     pram_store_u16(&mut self.ppu.pram, i * 2, CGB_COMPAT_BG_COLORS[i]);
@@ -232,9 +237,10 @@ impl Gb {
                 for i in 0..self.ppu.pram.len() {
                     self.ppu.pram[i] = if (i & 1) == 0 { 0xFFu8 } else { 0x7Fu8 };
                 }
-                for i in 0..self.ppu.obj_pram.len() {
-                    self.ppu.obj_pram[i] = 0xFF;
+                for i in 0..32usize {
+                    pram_store_u16(&mut self.ppu.obj_pram, i * 2, DMG_COLORS[i & 3]);
                 }
+                self.ppu.obj_pram[0] = 0x00;
             }
         } else if self.boot_model == GbBootModel::DmgAbc || self.boot_model == GbBootModel::Mgb {
             self.ppu.ly = 0;

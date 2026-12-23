@@ -562,9 +562,10 @@ Verified link by link 2026-10-14:
   color #0 to $00". SameBoy's reimplemented boot ROM writes OBJ palettes
   only on its DMG-compat path, and its core randomises them at power-on.
 - *dingbat.* gambatte tests run skip-boot (`run_bios = false`); the CGB
-  hand-off fills all 64 OBJ bytes with `$FF` (`ppu.nim:148`, CGB-native branch of
-  the boot phase). Byte 0 should be `$00` per the boot ROM; it is colour 0,
-  never displayed, so no test can see it except through an OCPD read.
+  hand-off gives each OBJ palette the same white-to-black ramp (`gb/ppu.rs`,
+  CGB-native branch of `skip_boot_ppu`), byte 0 `$00` as on hardware. It was
+  `$FF` until 2026-12-22, which made sprites invisible in homebrew that never
+  sets an object colour. The ramp is a choice, not a reading.
 - *DMG half.* Its x = 0 pixel is the same object through OBP0, which no
   boot ROM writes either (Pan Docs lists OBP0/OBP1 as uninitialised, "most
   often $00 or $FF"). dingbat's DMG `$FF` (`memory.nim` skip-boot; see
@@ -1456,7 +1457,7 @@ hardware question. Families:
     any tile rule: 288 pixels each are object pixels in OBJ palette 0 colour
     3, whose high byte (OCP byte 7) the ROM never writes (its last palette
     store sets BCPS = 7 instead of OCPS, so the OCPD write lands on byte 6
-    again). The reference shows the word $2C00, dingbat its power-up $7F00;
+    again). The reference shows the word $2C00, dingbat its power-up $0000 (the ramp's black);
     Pan Docs leaves the CGB's object colours uninitialised, the reason
     gambatte's `scx_during_m3_spx2` CGB rows are not scored. A not-scored
     candidate on the same grounds.
