@@ -341,6 +341,7 @@ test("a save queued while a rename's transaction is in flight stays queued", asy
   const drive = makeDrive({ clock });
   const app = await device(drive, clock);
   app.idb.set("rom:G.gba", { name: "G.gba", data: u8(1) });
+  app.api.syncState.sigs["rom:G.gba"] = "s"; // it has synced
   await app.api.dbPut("save:Other.gba", u8(3));
   let fired = false;
   app.state.idbFail = (op, key) => {

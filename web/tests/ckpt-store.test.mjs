@@ -162,3 +162,25 @@ test("a checkpoint landing after a core fault with the battery already stored go
   eq(app.idb.get("stateauto:Kirby.gba").bytes, u8(9, 9), "the newer session");
   assert.ok(await app.runIn(`resumeSessionFor("Kirby.gba")`));
 });
+
+// Compressed while the game is renamed, here or by another device: the old
+// name is no longer this game's, and a game without a save has no battery to
+// tell the two apart by.
+for (const [how, rename] of [["here", "renameGame('A.gba', 'B.gba')"],
+                             ["by another device", "applyRemoteRename('A.gba', 'B.gba')"]]) {
+  test("a checkpoint in flight when its game is renamed " + how + " is not stored under the old name", async () => {
+    const app = await loadApp();
+    stubModule(app);
+    app.idb.set("rom:A.gba", { name: "A.gba", data: u8(1) });
+    app.idb.set("recent", [{ name: "A.gba", ts: 1 }]);
+    loaded(app);
+    app.runIn("sessionSnapTs.set('A.gba', 500); globalThis.__epoch = sessionEpoch('A.gba')");
+    assert.ok(await app.runIn(rename));
+    assert.equal(app.api.currentOriginalName, "B.gba");
+    app.api.syncState.connected = true;
+    await app.runIn("storeCheckpoint('A.gba', { bytes: new Uint8Array([9]), ts: 500, play: 1, saveSig: null, epoch: __epoch })");
+    for (let i = 0; i < 10; i++) await settle();
+    assert.deepEqual([...app.idb.keys()].filter((k) => k.includes("A.gba")), []);
+    assert.equal(app.runIn("sessionMoved"), true, "the moment is taken again under the new one");
+  });
+}

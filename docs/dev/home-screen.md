@@ -192,7 +192,22 @@ A session another device wrote since this one last saw Drive's copy is not
 written over unseen: the flush holds it back and the pull after it decides.
 Once the offer has been made the other session counts as seen, so a player
 who keeps the copy here sends theirs, the later moment, at the next flush.
-Saves keep the older rule: the last device to send one wins.
+Saves keep the older rule: the last device to send one wins, bar the first
+one from a device that has never had Drive's (below).
+
+### A game added here that the account has too
+
+Until this device has sent or fetched some of it, a game added here from its
+file is not taken for the one Drive holds under its name:
+
+- **Its save** does not go over the account's: it stays queued for the pull,
+  which lands Drive's and keeps this one to restore, or, with the game in
+  memory, offers *Switch* (`uploadOne`; the kicker says *Not synced yet*).
+- **Renamed**, it goes up under its new name, and Drive's keeps its own name
+  and files (`renameGame`'s `ours`).
+- **Another ROM** of the same name moves to the first free numbered name
+  (`settleRomClashes`), never one that was deleted or renamed away. Until it
+  can move, its queued deletes wait with its uploads.
 
 ## Opening a game from a tile
 

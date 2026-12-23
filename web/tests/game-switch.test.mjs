@@ -113,6 +113,32 @@ const hold = (app, op, key) => {
     release: () => { db.transaction = realTx; for (const f of held.splice(0)) f(); },
   };
 };
+// The same for one `get` of `key`, read when it was asked for but answered
+// only at release: a write meanwhile is not in the answer.
+const holdAnswer = (app, key) => {
+  const db = app.runIn("db");
+  const realTx = db.transaction;
+  const held = [];
+  db.transaction = (...a) => {
+    const tx = realTx(...a);
+    const os = tx.objectStore;
+    tx.objectStore = (...b) => {
+      const store = os(...b);
+      const real = store.get;
+      store.get = (k) => {
+        const inner = real(k);
+        if (k !== key) return inner;
+        db.transaction = realTx;
+        const r = {};
+        inner.onsuccess = () => held.push(() => { r.result = inner.result; r.onsuccess?.(); });
+        return r;
+      };
+      return store;
+    };
+    return tx;
+  };
+  return { get count() { return held.length; }, release: () => { for (const f of held.splice(0)) f(); } };
+};
 const parked = async (gate) => {
   for (let i = 0; i < 80 && !gate.count; i++) await settle();
   assert.equal(gate.count, 1, "parked");
@@ -1024,4 +1050,22 @@ test("Restart's flight goes dark on the way", async () => {
   flier.getAnimations().forEach((a) => a.finish());
   await drain();
   assert.equal(app.runIn("paused"), false);
+});
+
+test("a game started again boots on a save it stores while that is read", async () => {
+  const app = await boot();
+  await play(app, "A.gba");
+  gameSaves(app, 1);
+  await autosave(app);
+  // The Reset button: the same game, loaded over itself.
+  app.runIn("loadRom(currentRomName, currentOriginalName)");
+  const gate = holdAnswer(app, "save:A.gba");
+  await parked(gate);
+  const late = gameSaves(app, 2);
+  await autosave(app);
+  gate.release();
+  await drain();
+  eq(app.sandbox.FS.files.get("rom.sav"), late);
+  await autosave(app);
+  eq(app.idb.get("save:A.gba"), late);
 });

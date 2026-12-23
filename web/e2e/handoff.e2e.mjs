@@ -212,5 +212,31 @@ for (const [kindA, kindB] of PAIRS) {
       assert.ok(now.ts > theirs.ts && now.by !== theirs.by, "A's later moment is Drive's now");
       assert.equal((await hero(a)).kicker, "Paused · Synced");
     });
+
+    // The other way to come by a game that is on Drive: its file added here.
+    test("the game's own file added and saved in: the save on Drive stays, both are kept", async () => {
+      const drive = rig.drive();
+      const a = await startOn(drive, kindA, 90);
+      const theirs = (await saveByte(a)).live;
+      const b = await rig.device(drive, "B", kindB);
+      await addGame(b);
+      await play(b, 12);
+      const mine = (await saveByte(b)).live;
+      assert.notEqual(mine, theirs);
+      await mainMenu(b);
+      await b.page.evaluate(() => runFullSync({ label: "Syncing" }));
+      await sleep(3000);
+      assert.equal(drive.get("save:" + GAME)?.bytes[0], theirs, "Drive's save as it was");
+      assert.equal((await saveByte(b)).stored, mine, "and this one, until asked");
+      assert.equal((await hero(b)).kicker, "Paused · Not synced yet");
+      assert.equal((await toasts(b)).filter((t) => t.includes("since you opened it here")).length, 1);
+      await closeGame(b);
+      await b.page.evaluate(() => runFullSync({ label: "Syncing" }));
+      await idle(b);
+      assert.equal(drive.get("save:" + GAME)?.bytes[0], theirs);
+      assert.equal((await saveByte(b)).stored, theirs, "Drive's lands once it is closed");
+      assert.equal(await b.page.evaluate(async (g) => (await dbGet("oldsave:" + g))?.data?.[0], GAME), mine,
+                   "with this one to restore");
+    });
   });
 }

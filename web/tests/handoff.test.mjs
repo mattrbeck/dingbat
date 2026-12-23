@@ -310,6 +310,31 @@ test("Switch while this device's own session is on the wire: the chosen copy sti
   eq(drive.get("save:A.gba").bytes, u8(0x0a, 9));
 });
 
+// The offer marks the session seen and not the save, so the pull after finds
+// the save alone: the same news, not another offer.
+test("a copy already offered is not offered again by the next pull", async () => {
+  const clock = makeClock();
+  const drive = makeDrive({ clock });
+  const app = await device(drive, clock);
+  await playAndPause(app, 4);
+  await app.api.flushSync();
+  await drain();
+  await otherDevicePauses(app, drive, 9);
+  app.runIn("resumeGame()");
+  await drain();
+  await app.api.pullSync();
+  await drain();
+  await app.api.pullSync();
+  await drain();
+  const offers = app.toasts.filter((t) => t.includes("since you opened it here"));
+  assert.equal(offers.length, 1, offers.join(" | "));
+
+  await otherDevicePauses(app, drive, 11);
+  await app.api.pullSync();
+  await drain();
+  assert.equal(app.toasts.filter((t) => t.includes("since you opened it here")).length, 2, "a newer copy is");
+});
+
 // bug_close_during_handoff: the game closed while the pull downloads the other
 // device's session. The pull went on as if the game were still held: it put up
 // the offer and marked that session seen, so the files pass skipped it and this

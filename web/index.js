@@ -4638,7 +4638,8 @@ const refreshSyncStatus = () => {
     setSyncStatus("paused");
     return;
   }
-  if (syncBusy || pendingCount()) setSyncStatus("syncing");
+  // A save held back waits for the player, not for Drive.
+  if (syncBusy || pendingCount() > syncState.queueUp.filter(saveHeld).length) setSyncStatus("syncing");
   else if (syncStatus === "syncing") setSyncStatus("done");
   else renderSyncIndicator();
 };
@@ -4699,8 +4700,9 @@ const queueSaveDataDeletes = (name) => {
 // drops it (returning from the sign-in sheet fires visibilitychange, whose
 // flush+pull collides with gdriveConnect's own sync).
 let syncChain = Promise.resolve();
+let syncListing = null; // Drive's files as the sync under way found them
 const runExclusive = (fn) => {
-  const run = syncChain.then(() => fn());
+  const run = syncChain.then(() => fn()).finally(() => { syncListing = null; });
   syncChain = run.catch(() => {}); // a failed op must not poison the chain
   return run;
 };
@@ -4713,8 +4715,14 @@ const flushSync = (...a) => {
   // leave the debounce armed and re-queue.
   if (syncTimer) { clearTimeout(syncTimer); syncTimer = null; }
   if (syncCapTimer) { clearTimeout(syncCapTimer); syncCapTimer = null; }
-  return runExclusive(() => flushSyncInner());
+  return runExclusive(() => flushSyncInner()).then(() => {
+    if (pullAfterFlush) { pullAfterFlush = false; pullSync(); }
+  });
 };
+// A save held back until a pull settles it (uploadOne), asked for once each.
+let pullAfterFlush = false;
+const unseenAsked = new Set();
+const saveHeld = (key) => unseenAsked.has(key) && syncState.queueUp.includes(key) && !(key in syncState.sigs);
 const flushSyncInner = async () => {
   if (!syncActive()) return;
   // Tombstones and rename markers are kept for good (a device may come back
@@ -4733,11 +4741,12 @@ const flushSyncInner = async () => {
   syncBusy = true;
   setSyncStatus("syncing");
   try {
-    let remote = live(await driveListMap());
-    live(await settleRomClashes(remote, live));
+    let remote = syncListing = live(await driveListMap());
+    const library = live(await readDriveLibrary(remote));
+    live(await settleRomClashes(remote, live, library));
     // What the library says about existence and naming, settled before a
     // single file is touched, so the files cannot end up disagreeing with it.
-    let lib = mergeLibrary(live(await readDriveLibrary(remote)), live(await localLibrary()));
+    let lib = mergeLibrary(library, live(await localLibrary()));
     // A tombstone the merge dropped: a later play on another device says the
     // delete was not meant. Its queued file deletes are cancelled. Only a
     // game delete raises a tombstone, so a save reset's deletes - whose game
@@ -4791,6 +4800,8 @@ const flushSyncInner = async () => {
       syncState.queueRen = syncState.queueRen.filter((x) => x !== r);
     }
     for (let name of syncState.queueDel.slice()) {
+      // Waiting to move aside: Drive's file of that name is not its own.
+      if (romClashHeld.has(parseDriveFileName(name)?.game)) continue;
       let r = remote.get(name);
       // Another device wrote this file after the delete was asked for: the
       // newer write wins and the delete is dropped, leaving the file and
@@ -4880,6 +4891,14 @@ const flushSyncInner = async () => {
       if (bytes && parsed?.kind === "session" && r0 && fileGen(r0) >= gen &&
           syncState.rmt[name] !== r0.modifiedTime &&
           sigOfBytes(bytes) !== syncState.sigs[name] && !forced) {
+        return;
+      }
+      // Nor is a save of the account's this device has never had, by a game
+      // added here from its file: the pull brings it down and keeps this one
+      // aside, or offers the switch if the game is being played.
+      if (bytes && (parsed?.kind === "save" || parsed?.kind === "save2") && r0 && fileGen(r0) >= gen &&
+          !(name in syncState.sigs) && !(name in syncState.rmt) && !forced) {
+        if (!unseenAsked.has(name)) { unseenAsked.add(name); pullAfterFlush = true; }
         return;
       }
       if (bytes) {
@@ -4995,6 +5014,7 @@ const applyRemoteRename = async (from, to) => {
     await persistSave(currentRomName, from);
     currentOriginalName = null;
   }
+  retireSession(from, loaded);
   let puts = [];
   let prints = await dbGet(PRINTER_PHOTOS_KEY);
   if (Array.isArray(prints) && prints.some((p) => p?.game === from)) {
@@ -5074,7 +5094,7 @@ const applyRemoteRename = async (from, to) => {
 // gone up (the session is of this very moment, the save stored and sent).
 // Otherwise it is offered (Switch), once per newer copy.
 const HANDOFF_KEYS = (game) => ["save:" + game, autoStateKey(game)];
-let handoffOffered = "";
+const handoffOffered = new Set(); // "key@modifiedTime"
 
 // Another device's newer save or session for `game`, downloaded:
 // [{ key, f, bytes }], or [] when Drive holds nothing newer than here.
@@ -5148,7 +5168,7 @@ const switchToHandoff = async (game) => {
   if (romClashHeld.has(game)) return;
   const { news } = handoffStash;
   handoffStash = null;
-  handoffOffered = "";
+  handoffOffered.clear();
   syncState.queueUp = syncState.queueUp.filter((k) => !HANDOFF_KEYS(game).includes(k));
   await saveSyncState();
   if (!(await takeHandoff(game, news))) return;
@@ -5212,13 +5232,14 @@ const pullSyncInner = async ({ silent = true } = {}) => {
   /** @type {ReturnType<typeof downloadAhead> | null} */
   let ahead = null;
   try {
-    let remote = live(await driveListMap());
+    let remote = syncListing = live(await driveListMap());
     firstListingIn = true;
     firstListingSettled(remote);
     // Not the library's business: a setting riding the same pull.
     live(await syncSaveHook(remote, live));
-    live(await settleRomClashes(remote, live));
-    let lib = mergeLibrary(live(await readDriveLibrary(remote)), live(await localLibrary()));
+    const library = live(await readDriveLibrary(remote));
+    live(await settleRomClashes(remote, live, library));
+    let lib = mergeLibrary(library, live(await localLibrary()));
 
     // Remote renames before the tombstone pass, so anything still under an
     // old name is genuinely deleted data. Oldest-first so chains replay in order.
@@ -5232,7 +5253,7 @@ const pullSyncInner = async ({ silent = true } = {}) => {
       let theirs = !(rk in syncState.sigs) && remote.get(romKey(r.to));
       let mine = theirs && live(await readSyncBytes(rk));
       if (mine && live(await romDiffers(theirs, mine))) {
-        if (!live(await moveClashAside(r.from, mine, remote, live))) renPending.add(r.from);
+        if (!live(await moveClashAside(r.from, mine, remote, live, lib))) renPending.add(r.from);
         gridDirty = true;
         continue;
       }
@@ -5364,9 +5385,11 @@ const pullSyncInner = async ({ silent = true } = {}) => {
             if (n.key === autoStateKey(held)) syncState.rmt[n.key] = n.f.modifiedTime;
           }
           if (syncState.queueUp.includes(autoStateKey(held))) queuedMissing = true;
-          let seen = held + "|" + news.map((n) => n.f.modifiedTime).join("|");
-          if (handoffOffered !== seen) {
-            handoffOffered = seen;
+          // Per file: the next pull finds the save without the session,
+          // which was marked seen above.
+          let fresh = news.map((n) => n.key + "@" + n.f.modifiedTime).filter((k) => !handoffOffered.has(k));
+          if (fresh.length) {
+            for (let k of fresh) handoffOffered.add(k);
             showActionToast("“" + displayName(held) + "” was played on " + where +
                             " since you opened it here", "Switch",
                             () => switchToHandoff(held), 12000);
@@ -5861,6 +5884,10 @@ const renameGame = async (oldName, newName) => {
              error: "“" + displayName(newName) + "” already exists in your library. Nothing was changed." };
   }
 
+  const its = perGameKeys(oldName);
+  const progress = [...its.saves, ...its.session, ...its.kept];
+  let here = false;
+  for (const k of [romKey(oldName), ...progress]) here ||= (await dbGet(k)) != null;
   renamedAway.add(oldName);
   renamedAway.delete(newName);
 
@@ -5871,6 +5898,7 @@ const renameGame = async (oldName, newName) => {
     await persistSave(currentRomName, oldName);
     currentOriginalName = null;
   }
+  retireSession(oldName, loaded);
 
   // Records that name the game, written in the same transaction.
   let puts = [];
@@ -5897,6 +5925,11 @@ const renameGame = async (oldName, newName) => {
   // copy written in the transaction is taken as the transaction starts and
   // the one kept in memory as it ends, so a save queued while the move is
   // in flight is carried along instead of being dropped with a stale copy.
+  //
+  // Not when Drive's game of that name is not this one (`ours`, settled as
+  // the move starts): a game added here that has never synced. Drive's keeps
+  // its name and its files, and no marker carries off other devices' copies.
+  let ours = true;
   let renamed = null;
   if (driveEnrolled()) renamed = (s) => {
     // Every syncable key, held locally or not, except one already queued
@@ -5905,6 +5938,26 @@ const renameGame = async (oldName, newName) => {
                                          !s.queueDel.includes(f));
     let oldKeys = mirrored.map(([f]) => f);
     let newKeys = mirrored.map(([, t]) => t);
+    if (!ours) {
+      // A delete queued under the old name was a reset of this game, unless
+      // the account's was deleted before this one was added.
+      const deleted = s.tomb.some((t) => t?.name === oldName);
+      const drop = (n) => toKeys.includes(n) || (!deleted && fromKeys.includes(n));
+      return {
+        ...s,
+        queueUp: [...new Set(s.queueUp.map((n) => {
+          const i = fromKeys.indexOf(n);
+          return i >= 0 ? toKeys[i] : n;
+        }))],
+        queueDel: s.queueDel.filter((n) => !drop(n)),
+        delTs: Object.fromEntries(Object.entries(s.delTs || {}).filter(([k]) => !drop(k))),
+        // What has synced under the old name is Drive's game's, not here now.
+        sigs: Object.fromEntries(Object.entries(s.sigs).filter(([k]) => !fromKeys.includes(k))),
+        rmt: Object.fromEntries(Object.entries(s.rmt).filter(([k]) => !fromKeys.includes(k))),
+        tomb: s.tomb.filter((t) => t?.name !== newName),
+        ren: s.ren.filter((r) => r?.from !== newName),
+      };
+    }
     // Signatures and modified-times follow their files.
     let sigs = { ...s.sigs };
     let rmt = { ...s.rmt };
@@ -5957,9 +6010,17 @@ const renameGame = async (oldName, newName) => {
                              genOf(recents.find((r) => r?.name === oldName))));
         all.push(["recent", list]);
       }
+      // This device sent or fetched some of it, or holds none of it (`rmt`
+      // and pictures say nothing: a pull lists every ROM and brings pictures
+      // down whatever is held here). A sync under way has read this library
+      // already, and may be sending the game: what it found no trace of is
+      // ours.
+      ours = !here || [romKey(oldName), ...progress].some((k) => k in syncState.sigs) ||
+        (!!syncListing && !fromKeys.some((k) => syncListing.has(k)));
       if (renamed) all.push(["gdrive_sync", renamed(syncState)]);
       ({ moved } = await dbMoveKeys(pairs, all));
       if (renamed) syncState = renamed(syncState);
+      if (!ours) renamedAway.delete(oldName);
     });
   } catch (e) {
     // Rolled back whole: put the session back.
@@ -8161,20 +8222,30 @@ let romClashHeld = new Set();
 // by its name, so synced as they are each would take the other's save. The
 // one here moves to the first free numbered name, with all it has, and
 // goes up as a game of its own; Drive's keeps the name. `sigs` holds a ROM
-// once this device has synced it: those are left as they are.
-const settleRomClashes = async (remote, live) => {
+// once this device has synced it: those are left as they are. `library` is
+// Drive's.
+const settleRomClashes = async (remote, live, library) => {
   romClashHeld = new Set();
   driveRomSha = new Map();
   for (let [name, f] of remote) {
     if (name.startsWith("rom:") && f.sha256Checksum) driveRomSha.set(name.slice(4), f.sha256Checksum);
   }
-  for (let key of live(await dbKeys())) {
+  const keys = live(await dbKeys());
+  const merged = mergeLibrary(library, live(await localLibrary()));
+  // Drive as the renames queued here will leave it.
+  const files = new Map(remote);
+  for (const { from, to } of syncState.queueRen) {
+    if (remote.has(from) && !files.has(to)) files.set(to, remote.get(from));
+  }
+  for (let key of keys) {
     if (typeof key !== "string" || !key.startsWith("rom:")) continue;
     let f = remote.get(key);
     if (!f || key in syncState.sigs) continue;
     let bytes = live(await readSyncBytes(key));
     if (!bytes || !live(await romDiffers(f, bytes))) continue;
-    live(await moveClashAside(key.slice(4), bytes, remote, live));
+    const game = key.slice(4);
+    live(await moveClashAside(game, bytes, files, live, merged,
+                              library.recents.find((r) => r.name === game) || { name: game, ts: 1 }));
   }
 };
 
@@ -8188,12 +8259,18 @@ const romDiffers = async (f, bytes) => {
 
 // The game here goes to the first free numbered name, with all it has, and
 // up as a game of its own. False, and held, when it could not move.
-const moveClashAside = async (game, bytes, remote, live) => {
+// `theirs`: the library entry of the game whose name it was, a tile here at
+// once and not from the next pull on, so that no rename lands on the name.
+const moveClashAside = async (game, bytes, remote, live, lib, theirs = null) => {
   let recent = live(await getRecentMeta());
   let to = null;
   for (let n = 2; n < 1000 && !to; n++) {
     let cand = numberedRomName(game, n);
-    if (remote.has(romKey(cand)) || recent.some((r) => r?.name === cand) ||
+    // A deleted name's tombstone would take the game, a renamed one's marker
+    // would carry it on.
+    if (lib.tomb.some((t) => t.name === cand) || lib.ren.some((r) => r.from === cand || r.to === cand) ||
+        lib.recents.some((r) => r.name === cand)) continue;
+    if (allPerGameKeys(cand).some((k) => remote.has(k)) || recent.some((r) => r?.name === cand) ||
         live(await hasAnyLocalRecord(cand))) continue;
     to = cand;
   }
@@ -8208,7 +8285,8 @@ const moveClashAside = async (game, bytes, remote, live) => {
     delete syncState.sigs[k];
     delete syncState.rmt[k];
   }
-  live(await updateRecent((all) => all.map((r) => (r?.name === game ? { ...r, name: to } : r))));
+  live(await updateRecent((all) => [
+    ...all.map((r) => (r?.name === game ? { ...r, name: to } : r)), ...(theirs ? [theirs] : [])]));
   await noteRomSize(to, bytes.length);
   live(await saveSyncState());
   markGameUpload(to);
@@ -10538,6 +10616,12 @@ var sessionHeldFor = null;
 const sessionSnapTs = new Map();
 const sessionEpochs = new Map();
 const sessionEpoch = (name) => sessionEpochs.get(name) || 0;
+// The game is leaving this name: a snapshot of it still being compressed is
+// not stored under it, and is taken again if the game is in memory.
+const retireSession = (name, loaded) => {
+  sessionEpochs.set(name, sessionEpoch(name) + 1);
+  if (loaded) sessionMoved = true;
+};
 
 const persistAutoState = () => {
   if (!currentRomName || !currentOriginalName || faultStopped) return;
@@ -14670,7 +14754,13 @@ const loadRom = async (romName, originalName, opts = {}) => {
     }
   }
   loadingName = name;
-  const save = await dbGet("save:" + name);
+  // The same game started again plays on until the boot: a save it stores
+  // while this is read is the one to boot on.
+  let save, seq;
+  do {
+    seq = persistSeq.get(name);
+    save = await dbGet("save:" + name);
+  } while (persistSeq.get(name) !== seq && !abandoned());
   if (abandoned()) {
     if (gen === loadGen) loadingName = null; // a link session, not a later load
     return;
@@ -17333,6 +17423,8 @@ const heroSyncWord = (game) => {
   const pending = ["save:" + game, autoStateKey(game), frameKey(game)]
     .some((k) => syncState.queueUp.includes(k));
   if (!pending) return "Synced";
+  // Held until the player switches or closes the game (uploadOne).
+  if (saveHeld("save:" + game)) return "Not synced yet";
   return syncStatus === "offline" || syncStatus === "paused" ? "Not synced yet" : "Syncing…";
 };
 const heroStateText = (mode) => {

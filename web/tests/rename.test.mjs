@@ -262,7 +262,7 @@ test("signed in, a rename queues in-place remote renames — no delete, no re-up
 test("the queue survives the tab: it is written in the same transaction as the move", async () => {
   const app = await loadApp();
   seedTypicalGame(app, OLD);
-  signIn(app);
+  signIn(app, { sigs: { ["rom:" + OLD]: "s" } });
 
   await app.api.renameGame(OLD, NEW);
 
@@ -278,7 +278,7 @@ test("the queue survives the tab: it is written in the same transaction as the m
 test("files this device does not hold still get their remote rename", async () => {
   const app = await loadApp();
   seedTypicalGame(app, OLD); // no P2 save, no slot-7 state, …
-  signIn(app);
+  signIn(app, { sigs: { ["rom:" + OLD]: "s" } });
 
   await app.api.renameGame(OLD, NEW);
   const s = app.api.syncState;
@@ -312,7 +312,7 @@ test("a Drive-only game renames without its bytes ever being here", async () => 
 test("a key already queued for remote deletion is not renamed back to life", async () => {
   const app = await loadApp();
   seedTypicalGame(app, OLD);
-  signIn(app, { queueDel: ["state:" + OLD] });
+  signIn(app, { queueDel: ["state:" + OLD], sigs: { ["rom:" + OLD]: "s" } });
 
   await app.api.renameGame(OLD, NEW);
   const s = app.api.syncState;
