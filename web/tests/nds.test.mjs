@@ -397,6 +397,24 @@ test("a DS battery save is stored when the game writes it, and boots the next ti
   eq([...core2.booted[0].save], [1, 2, 3, 4, 5, 6, 7, 8]);
 });
 
+test("a DS battery write that fails is tried again, though reading it marked the chip clean", async () => {
+  const { app, core } = await appWithCore();
+  await app.api.handleRomFile(fakeFile("Saver.nds", ROM));
+  for (let i = 0; i < 20 && !core.booted.length; i++) await settle();
+  core.save = u8(1, 1);
+  core.dirty = 1;
+  await app.api.persistSave("rom.nds", "Saver.nds");
+  core.save = u8(2, 2);
+  core.dirty = 1;
+  app.state.idbCommitError = (op, key) =>
+    op === "put" && key === "save:Saver.nds" ? new Error("commit aborted") : null;
+  await app.api.persistSave("rom.nds", "Saver.nds");
+  eq([[...app.idb.get("save:Saver.nds")], core.dirty], [[1, 1], 0]);
+  app.state.idbCommitError = null;
+  await app.api.persistSave("rom.nds", "Saver.nds"); // the next autosave
+  eq([...app.idb.get("save:Saver.nds")], [2, 2]);
+});
+
 test("reset and an imported .sav reboot the DS core in place on the new save", async () => {
   const { app, core } = await appWithCore({ confirmResult: true });
   await app.api.handleRomFile(fakeFile("Imp.nds", ROM));

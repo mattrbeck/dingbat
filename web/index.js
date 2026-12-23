@@ -1347,7 +1347,8 @@ const dbPut = (key, value) => new Promise((resolve, reject) => {
   forgetBootRead(key);
   let tx = db.transaction("blobs", "readwrite");
   let req = tx.objectStore("blobs").put(value, key);
-  // Only the transaction can confirm that the write committed.
+  // A request's success is not the write's: Safari checks its quota when the
+  // transaction commits, and the only sign is the abort.
   tx.oncomplete = () => resolve();
   req.onerror = () => reject(req.error);
   tx.onabort = () => reject(tx.error || req.error);
@@ -9525,6 +9526,7 @@ const persistSave = async (romName, originalName) => {
   if (faultStopped) return; // a faulted core's battery may be half written
   let savName = romName.substring(0, romName.lastIndexOf(".")) + ".sav";
   let fwPut = null;
+  let seq = null;
   try {
     let data;
     if (isNdsRomName(romName)) {
@@ -9542,7 +9544,7 @@ const persistSave = async (romName, originalName) => {
     if (data && data.length > 0) {
       const sig = saveSignature(data);
       if (lastSaveSigKey === originalName && sig === lastSaveSig) return;
-      const seq = (persistSeq.get(originalName) || 0) + 1;
+      seq = (persistSeq.get(originalName) || 0) + 1;
       persistSeq.set(originalName, seq);
       const put = await dbPutRoomy("save:" + originalName, new Uint8Array(data),
                                    originalName, () => persistSeq.get(originalName) !== seq);
@@ -9561,7 +9563,14 @@ const persistSave = async (romName, originalName) => {
       postSaveToHook(originalName, data);
 
     }
-  } catch {} finally {
+  } catch {
+    // Reading a DS save marked the chip clean: with the last signature still
+    // here too, every later flush would take this one for stored. A later
+    // persist, a reset or another game's signature is left alone.
+    if (persistSeq.get(originalName) === seq && lastSaveSigKey === originalName) {
+      lastSaveSig = lastSaveSigKey = null;
+    }
+  } finally {
     if (fwPut) await fwPut;
   }
 };
