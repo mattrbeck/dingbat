@@ -17,6 +17,7 @@ const SOURCE =
   readFileSync(new URL("../zipwrite.js", import.meta.url), "utf8") + "\n" +
   readFileSync(new URL("../framegrid.js", import.meta.url), "utf8") + "\n" +
   readFileSync(new URL("../storage.js", import.meta.url), "utf8") + "\n" +
+  readFileSync(new URL("../recovery.js", import.meta.url), "utf8") + "\n" +
   readFileSync(new URL("../settings.js", import.meta.url), "utf8") + "\n" +
   readFileSync(new URL("../nds/ndsutil.js", import.meta.url), "utf8") + "\n" +
   readFileSync(new URL("../nds/ndsaudio.js", import.meta.url), "utf8") + "\n" +

@@ -2000,6 +2000,7 @@ const savesModal = document.getElementById("saves-modal");
 const openSavesModal = () => {
   menuDropdown.hidden = true;
   refreshKeptSaveRow().catch(() => {});
+  document.getElementById("saves-center").hidden = !currentOriginalName || linkMode || rollbackMode || netActive();
   savesModal.classList.add("open");
   trapFocus(savesModal);
 };
@@ -2009,6 +2010,12 @@ const closeSavesModal = () => {
   releaseFocus(savesModal);
 };
 
+document.getElementById("saves-center").addEventListener("click", () => {
+  if (!currentOriginalName || linkMode || rollbackMode || netActive()) return;
+  closeSavesModal();
+  if (document.body.classList.contains("running")) showMainMenu();
+  openMomentsModal(currentOriginalName);
+});
 document.getElementById("manage-saves").addEventListener("click", openSavesModal);
 document.getElementById("saves-close").addEventListener("click", closeSavesModal);
 
@@ -4573,10 +4580,11 @@ const flushSyncInner = async () => {
   setSyncStatus("syncing");
   try {
     let remote = live(await driveListMap());
-    const restored = live(await settleRomClashes(remote, live));
+    const library = live(await readDriveLibrary(remote));
+    const restored = live(await settleRomClashes(remote, live, library));
     // What the library says about existence and naming, settled before a
     // single file is touched, so the files cannot end up disagreeing with it.
-    let lib = mergeLibrary(live(await readDriveLibrary(remote)), live(await localLibrary()));
+    let lib = mergeLibrary(library, live(await localLibrary()));
     // A tombstone the merge dropped: a later play on another device says the
     // delete was not meant. Its queued file deletes are cancelled. Only a
     // game delete raises a tombstone, so a save reset's deletes - whose game
@@ -5064,8 +5072,9 @@ const pullSyncInner = async ({ silent = true } = {}) => {
     firstListingSettled(remote);
     // Not the library's business: a setting riding the same pull.
     live(await syncSaveHook(remote, live));
-    live(await settleRomClashes(remote, live));
-    let lib = mergeLibrary(live(await readDriveLibrary(remote)), live(await localLibrary()));
+    const library = live(await readDriveLibrary(remote));
+    live(await settleRomClashes(remote, live, library));
+    let lib = mergeLibrary(library, live(await localLibrary()));
 
     // Remote renames before the tombstone pass, so anything still under an
     // old name is genuinely deleted data. Oldest-first so chains replay in order.
@@ -5479,6 +5488,12 @@ const downloadGame = async (game, { onProgress = null } = {}) => {
   refreshHomeRecent();
   let ok = false;
   try {
+    // This on-demand path runs outside the sync queue. A restore may have
+    // claimed the name while sign-in was open.
+    if (await dbGet(restoreKey(game))) {
+      showToast("Sync the restored copy before downloading this game");
+      return false;
+    }
     let remote = await driveListMap();
     let files = [...remote.values()].filter(
       (f) => parseDriveFileName(f.name)?.game === game);
@@ -6067,7 +6082,7 @@ const confirmTombstones = (games) =>
   });
 
 // --- Export: one game's files, out to the person's own disk ---------------
-// The tile menu's Export… lists every kind of file this game has here, one
+// The tile menu's Export files… lists every kind of file this game has here, one
 // checkbox each, ticked as they were last time. The ROM always starts
 // unticked: the person most likely has it already, and it is the one big
 // file. A kind this game has nothing of is not offered at all. One file goes
@@ -6209,59 +6224,43 @@ const exportInventory = async (name) => {
     if (files.length) items.push({ kind, group, label, sub, files });
   };
 
-  const rom = await getRomBytes(name);
+  const { rom, files, previous: kept, moments } = await recoveryInventory(name, true);
   add("rom", "The game", "ROM", exportSafeName(name), [{ path: exportSafeName(name), data: rom }]);
 
-  const sav = exportBytes(await dbGet(linkSaveKey(name, 0)));
-  const sav2 = exportBytes(await dbGet(linkSaveKey(name, 1)));
+  const batteries = files.filter(f => f.kind === "battery");
+  const sav = batteries.find(f => f.player === 0)?.data;
   add("save", "Progress", "Save file",
-      "Your in-game progress · .sav" + (sav2 && sav2.length ? " · with Player 2's" : ""),
-      [{ path: base + ".sav", data: sav, solo: base + ".sav" },
-       { path: base + " (Player 2).sav", data: sav2 }]);
+      (batteries.length === 2 ? "Both players" : sav ? "Your in-game progress" : "Player 2") + " · .sav",
+      batteries.map(({ path, data }) => ({ path, data })));
 
   const states = [];
-  let slots = 0, quick = false;
-  for (let s = 0; s < NUM_STATE_SLOTS; s++) {
-    const bytes = exportBytes(await dbGet(slotStateKey(name, s)));
-    if (!bytes || !bytes.length) continue;
-    const label = s === 0 ? "Quick" : "Slot " + s;
-    if (s === 0) quick = true; else slots++;
-    states.push({ path: EXPORT_STATES_DIR + label + ".state", data: bytes,
-                  solo: base + (s === 0 ? "" : " (" + label + ")") + ".state" });
-    const pic = exportDataUrl((await dbGet(slotMetaKey(name, s)))?.thumb);
-    if (pic) states.push({ path: EXPORT_STATES_DIR + label + pic.ext, data: pic.bytes });
-  }
-  const auto = await dbGet(autoStateKey(name));
-  const autoBytes = exportBytes(auto?.bytes);
-  if (autoBytes && autoBytes.length) {
-    states.push({ path: EXPORT_STATES_DIR + "Where you left off.state", data: autoBytes,
-                  solo: base + " (where you left off).state" });
-    const pic = await dbGet(sessionPicKey(name));
-    const picBytes = await exportBlobBytes(pic?.blob);
-    if (picBytes) states.push({ path: EXPORT_STATES_DIR + "Where you left off" + exportImgExt(pic.blob),
-                                data: picBytes });
-  }
-  let moments = 0;
   const taken = new Set();
-  for (const e of (await readCheckpointIndex(name)).list) {
-    const rec = await dbGet(ckptKey(name, e.slot));
-    const bytes = exportBytes(rec?.bytes);
-    if (!bytes || !bytes.length) continue;
-    moments++;
-    let stem = EXPORT_STATES_DIR + "Moments/" + exportStamp(rec.ts || e.ts);
-    for (let i = 2; taken.has(stem); i++) stem = stem.replace(/( \(\d+\))?$/, ` (${i})`);
+  let slots = 0, quick = false;
+  for (const f of files) {
+    let label;
+    if (f.kind === "slot") {
+      label = f.slot ? "Slot " + f.slot : "Quick";
+      if (f.slot) slots++; else quick = true;
+    } else if (f.kind === "session") {
+      label = "Where you left off";
+    } else if (f.kind === "checkpoint") {
+      label = "Moments/" + exportStamp(f.ts);
+    } else continue;
+    let stem = EXPORT_STATES_DIR + label;
+    for (let i = 2; taken.has(stem); i++) stem = EXPORT_STATES_DIR + label + " (" + i + ")";
     taken.add(stem);
-    states.push({ path: stem + ".state", data: bytes,
-                  solo: base + " (" + stem.slice(stem.lastIndexOf("/") + 1) + ").state" });
-    const picBytes = await exportBlobBytes(rec.pic);
-    if (picBytes) states.push({ path: stem + exportImgExt(rec.pic), data: picBytes });
+    const suffix = f.kind === "checkpoint" ? stem.slice(stem.lastIndexOf("/") + 1)
+      : f.kind === "session" ? "where you left off" : f.slot ? label : "";
+    states.push({ path: stem + ".state", data: f.data,
+                  solo: base + (suffix ? " (" + suffix + ")" : "") + ".state" });
+    const thumb = exportDataUrl(f.thumb);
+    const picture = thumb?.bytes || await exportBlobBytes(f.pic);
+    if (picture) states.push({ path: stem + (thumb?.ext || exportImgExt(f.pic)), data: picture });
   }
   const what = [quick && "Quick", slots && plural(slots, "slot"),
-                autoBytes?.length && "where you left off", moments && plural(moments, "moment")]
-    .filter(Boolean).join(", ");
+                moments.length && plural(moments.length, "recovery point")].filter(Boolean).join(", ");
   add("states", "Progress", "Save states", what + " · dingbat only", states);
 
-  const kept = await getKeptSave(name);
   if (kept) {
     const when = kept.at ? exportDay(kept.at) : "";
     const stem = (kept.why === "replaced" ? "Replaced save" : "Save from before you deleted it") +
@@ -6356,6 +6355,54 @@ const exportTicked = (ticks, kind) => kind !== "rom" && ticks[kind] !== false;
 
 let exportModalOpen = false;
 
+const showDownloadReceipt = (m, pkg, close, title, note) => {
+  m.heading.textContent = title;
+  m.modal.setAttribute("aria-label", title);
+  m.hintEl?.remove();
+  m.body.replaceChildren();
+  const card = document.createElement("div");
+  card.className = "export-done-file";
+  const n = document.createElement("span");
+  n.className = "export-file";
+  n.textContent = pkg.fileName;
+  const s = document.createElement("span");
+  s.className = "export-sum";
+  s.textContent = (pkg.count > 1 ? plural(pkg.count, pkg.unit || "item") + " · " : "") +
+                  formatBytes(pkg.blob.size) + " · in your downloads";
+  card.append(n, s);
+  m.body.appendChild(card);
+  if (note) {
+    const p = document.createElement("p");
+    p.className = "modal-hint export-done-note";
+    p.textContent = note;
+    m.body.appendChild(p);
+  }
+  const actions = document.createElement("div");
+  actions.className = "modal-actions";
+  // Phones keep downloads out of sight; the share sheet puts the file in
+  // Files, AirDrop or a message, which is where it was going anyway.
+  const file = typeof File === "function"
+    ? new File([pkg.blob], pkg.fileName, { type: pkg.blob.type }) : null;
+  if (file && navigator.canShare?.({ files: [file] })) {
+    const share = document.createElement("button");
+    share.type = "button";
+    share.className = "button";
+    share.textContent = "Share…";
+    share.addEventListener("click", () => {
+      navigator.share({ files: [file] }).catch(() => {});
+    });
+    actions.appendChild(share);
+  }
+  const done = document.createElement("button");
+  done.type = "button";
+  done.className = "button button-primary";
+  done.textContent = "Done";
+  done.addEventListener("click", close);
+  actions.appendChild(done);
+  m.body.appendChild(actions);
+  done.focus();
+};
+
 const openExportModal = async (name) => {
   if (exportModalOpen) return;
   exportModalOpen = true;
@@ -6381,8 +6428,9 @@ const openExportModal = async (name) => {
     exportModalOpen = false;
     m.dismiss();
   };
-  m = buildSyncModal({ title: "What would you like to export?",
-                       hint: displayName(name) + " · " + systemOf(name), onDismiss: close });
+  m = buildSyncModal({ title: "Export files",
+                       hint: displayName(name) + " · " + systemOf(name) +
+                         " · Choose individual files. For a restorable backup, use Save Center.", onDismiss: close });
   m.modal.classList.add("export-modal");
 
   const on = new Map(items.map((it) => [it, exportTicked(ticks, it.kind)]));
@@ -6487,58 +6535,12 @@ const openExportModal = async (name) => {
       return;
     }
     exportDownload(pkg.fileName, pkg.blob);
-    showDone(pkg, c);
+    const kinds = new Set(c.map(it => it.kind));
+    const note = kinds.has("states") ? (kinds.has("save")
+      ? "The .sav opens in any emulator. The save states only open in dingbat."
+      : "The save states only open in dingbat.") : "";
+    showDownloadReceipt(m, pkg, close, "Files exported", note);
   });
-
-  const showDone = (pkg, c) => {
-    m.heading.textContent = "Exported";
-    m.hintEl?.remove();
-    m.body.replaceChildren();
-    const card = document.createElement("div");
-    card.className = "export-done-file";
-    const n = document.createElement("span");
-    n.className = "export-file";
-    n.textContent = pkg.fileName;
-    const s = document.createElement("span");
-    s.className = "export-sum";
-    s.textContent = (pkg.count > 1 ? plural(pkg.count, "item") + " · " : "") +
-                    formatBytes(pkg.blob.size) + " · in your downloads";
-    card.append(n, s);
-    m.body.appendChild(card);
-    const kinds = new Set(c.map((it) => it.kind));
-    if (kinds.has("states")) {
-      const p = document.createElement("p");
-      p.className = "modal-hint export-done-note";
-      p.textContent = kinds.has("save")
-        ? "The .sav opens in any emulator. The save states only open in dingbat."
-        : "The save states only open in dingbat.";
-      m.body.appendChild(p);
-    }
-    const actions = document.createElement("div");
-    actions.className = "modal-actions";
-    // Phones keep downloads out of sight; the share sheet puts the file in
-    // Files, AirDrop or a message, which is where it was going anyway.
-    const file = typeof File === "function"
-      ? new File([pkg.blob], pkg.fileName, { type: pkg.blob.type }) : null;
-    if (file && navigator.canShare?.({ files: [file] })) {
-      const share = document.createElement("button");
-      share.type = "button";
-      share.className = "button";
-      share.textContent = "Share…";
-      share.addEventListener("click", () => {
-        navigator.share({ files: [file] }).catch(() => {});
-      });
-      actions.appendChild(share);
-    }
-    const done = document.createElement("button");
-    done.type = "button";
-    done.className = "button button-primary";
-    done.textContent = "Done";
-    done.addEventListener("click", close);
-    actions.appendChild(done);
-    m.body.appendChild(actions);
-    done.focus();
-  };
 
   m.body.append(list, foot);
   refresh();
@@ -6562,6 +6564,9 @@ const buildSyncModal = ({ title, hint, onDismiss }) => {
   modal.appendChild(closeBtn);
   let h = document.createElement("h2");
   h.textContent = title;
+  modal.setAttribute("role", "dialog");
+  modal.setAttribute("aria-modal", "true");
+  modal.setAttribute("aria-label", title);
   modal.appendChild(h);
   let hintEl = null;
   if (hint) {
@@ -8009,7 +8014,7 @@ let romClashHeld = new Set();
 // one here moves to the first free numbered name, with all it has, and
 // goes up as a game of its own; Drive's keeps the name. `sigs` holds a ROM
 // once this device has synced it: those are left as they are.
-const settleRomClashes = async (remote, live) => {
+const settleRomClashes = async (remote, live, library) => {
   romClashHeld = new Set();
   driveRomSha = new Map();
   for (let [name, f] of remote) {
@@ -8024,8 +8029,12 @@ const settleRomClashes = async (remote, live) => {
     const game = key.slice(8);
     const bytes = live(await readSyncBytes(romKey(game)));
     const other = remote.get(romKey(game));
-    if (hasDriveProgress(game, remote) || (bytes && other && live(await romDiffers(other, bytes)))) {
-      const to = live(await moveClashAside(game, bytes, remote, live, true));
+    // A rename, deletion or newer generation can retire local saves during
+    // the library merge even if the remote files have already disappeared.
+    const stale = library.tomb.some(t => t?.name === game) || library.ren.some(r => r?.from === game) ||
+      libGen(library, game) > genOf(live(await getRecentMeta()).find(e => e?.name === game));
+    if (stale || hasDriveProgress(game, remote) || (bytes && other && live(await romDiffers(other, bytes)))) {
+      const to = live(await moveClashAside(game, bytes, remote, live, library));
       if (!to) throw new Error("Close the game to finish syncing its restored copy.");
       restored.add(to);
     } else {
@@ -8058,11 +8067,14 @@ const romDiffers = async (f, bytes) => {
 
 // The game here goes to the first free numbered name, with all it has, and
 // up as a game of its own. False, and held, when it could not move.
-const moveClashAside = async (game, bytes, remote, live, restored = false) => {
+const moveClashAside = async (game, bytes, remote, live, restoreLibrary = null) => {
   let recent = live(await getRecentMeta());
   let to = null;
   for (let n = 2; n < 1000 && !to; n++) {
     let cand = numberedRomName(game, n);
+    if (restoreLibrary && (restoreLibrary.tomb.some(t => t?.name === cand) ||
+        restoreLibrary.ren.some(r => r?.from === cand || r?.to === cand) ||
+        restoreLibrary.recents.some(r => r?.name === cand))) continue;
     if (remote.has(romKey(cand)) || hasDriveProgress(cand, remote) || recent.some((r) => r?.name === cand) ||
         live(await hasAnyLocalRecord(cand))) continue;
     to = cand;
@@ -8083,7 +8095,7 @@ const moveClashAside = async (game, bytes, remote, live, restored = false) => {
   live(await saveSyncState());
   markGameUpload(to);
   refreshHomeRecent();
-  pushToast(restored
+  pushToast(restoreLibrary
     ? "Drive already has “" + displayName(game) + "”. Your backup is now “" + displayName(to) + "”."
     : "“" + displayName(game) + "” on this device is now “" + displayName(to) +
       "” — your account already has a different game named “" + displayName(game) + "”",
@@ -8582,14 +8594,14 @@ const tileMenuEntries = (name, f) => {
   // comes down first, as Download does, and is exported from here.
   if (f.driveOnly && !f.missing) {
     items.push(tileMenuItem({
-      label: "Download and Export…",
+      label: "Download and export files…",
       icon: MENU_ICONS.export,
       disabled: f.downloading ? "Downloading…" : "",
       run: async () => { if (await downloadGameAction(name)) await openExportModal(name); },
     }));
   } else {
     items.push(tileMenuItem({
-      label: "Export…",
+      label: "Export files…",
       icon: MENU_ICONS.export,
       run: () => openExportModal(name),
     }));
@@ -11379,8 +11391,8 @@ statesDeleteBtn.addEventListener("click", async () => {
 // --- Save Center ---------------------------------------------------
 // The moments a game can go back into: its session (where it stopped) and
 // its checkpoints, newest first, each with its picture, how much play
-// earlier it is and when. Two ways in, and nothing anywhere else: the
-// game's menu (Save Center), and - after the game has stopped
+// earlier it is and when. Opened from the library, Manage Saves, a restored
+// ZIP or - after the game has stopped
 // unexpectedly CRASH_ASK_STREAK times in a row - a tap on the game itself,
 // which opens this instead of resuming the moment that may be the cause.
 //
@@ -11401,240 +11413,34 @@ let momentsPick = 0;
 let momentsSaveSig = null;
 let momentsUrls = [];
 
-// The summary, timeline and download all use the same inventory. A checkpoint
-// slot can be recycled, so a matching index entry alone is insufficient.
-const recoveryInventory = async (name, includeRom = false) => {
-  const slots = Array.from({ length: NUM_STATE_SLOTS }, (_, i) => slotStateKey(name, i));
-  const data = await dbSnapshot([linkSaveKey(name, 0), linkSaveKey(name, 1), keptSaveKey(name),
-    ...slots, ...slots.map((_, i) => slotMetaKey(name, i)), autoStateKey(name),
-    sessionPicKey(name), ...ckptKeys(name), ...(includeRom ? [romKey(name)] : [])]);
-  const base = exportSafeName(stripExt(name) || name);
-  const files = [];
-  const add = (path, value, meta) => {
-    const bytes = exportBytes(value);
-    if (bytes?.length) files.push({ path, data: bytes, ...meta });
-    return bytes?.length || 0;
-  };
-  const save = data.get(linkSaveKey(name, 0));
-  const size = add(base + ".sav", save, { kind: "battery", player: 0 });
-  add(base + " (Player 2).sav", data.get(linkSaveKey(name, 1)), { kind: "battery", player: 1 });
-  const previous = keptOffer(data.get(keptSaveKey(name)));
-  if (previous) add("Previous/" + base + ".sav", previous.data, { kind: "previous",
-    why: previous.why || "deleted", at: previous.at, del: previous.del, kept: previous.kept });
-  let manual = 0;
-  slots.forEach((key, i) => {
-    if (add("States/" + (i ? "Slot " + i : "Quick") + ".state", data.get(key),
-      { kind: "slot", slot: i, ts: data.get(slotMetaKey(name, i))?.ts })) manual++;
-  });
-  const moments = [];
-  const auto = data.get(autoStateKey(name));
-  const picture = data.get(sessionPicKey(name));
-  const idx = data.get(ckptIndexKey(name));
-  const entries = Array.isArray(idx?.list) ? [...idx.list].sort(newestFirst) : [];
-  const session = exportBytes(auto?.bytes);
-  const sessionMeta = { kind: "session", ts: auto?.ts, play: auto?.play ?? entries[0]?.play ?? 0,
-    saveSig: auto?.saveSig };
-  if (add("Timeline/Session.state", session, sessionMeta)) {
-    moments.push({ kind: "session", ts: auto.ts, play: auto.play ?? entries[0]?.play ?? 0,
-      saveSig: auto.saveSig, pic: picture?.ts === auto.ts ? picture?.blob : null });
-  }
-  const sessionFile = session?.length ? files.at(-1) : null;
-  for (const e of entries) {
-    const rec = data.get(ckptKey(name, e.slot));
-    const bytes = exportBytes(rec?.bytes);
-    if (!bytes?.length || rec.ts !== e.ts) continue;
-    // The session usually duplicates the latest checkpoint, but a timestamp
-    // alone does not prove two records contain the same state.
-    if (sessionFile && session.length === bytes.length && rec.ts === auto.ts &&
-        bytes.every((b, i) => b === session[i])) {
-      sessionFile.sharedSlot = e.slot;
-      continue;
-    }
-    add("Timeline/" + exportStamp(rec.ts) + " (" + e.slot + ").state", rec.bytes,
-      { kind: "checkpoint", slot: e.slot, ts: rec.ts, play: rec.play, saveSig: rec.saveSig });
-    moments.push({ kind: "checkpoint", slot: e.slot, ts: rec.ts, play: rec.play,
-      saveSig: rec.saveSig, pic: rec.pic });
-  }
-  moments.sort((a, b) => b.ts - a.ts);
-  const sig = sigOfSave(save);
-  const kept = keptVersion(data.get(keptSaveKey(name)));
-  const choices = moments.map(m => {
-    const state = saveSignature(exportBytes(data.get(momentKey(name, m)).bytes));
-    return { ...m, expected: { sig, kept, state } };
-  });
-  return { moments: choices, files, size, manual, sig, previous, rom: data.get(romKey(name))?.data };
-};
-
-const momentKey = (name, m) => m.kind === "session" ? autoStateKey(name) : ckptKey(name, m.slot);
-const keptVersion = rec => rec ? JSON.stringify([rec.kept, rec.del, rec.at, rec.why, sigOfSave(rec.data)]) : null;
-
-// The last read before boot. If another writer changed the selection or
-// either save since it was displayed, stop before replacing anything.
-const prepareMoment = (name, m) => {
-  const key = momentKey(name, m);
-  const battery = linkSaveKey(name, 0);
-  const old = keptSaveKey(name);
-  const index = ckptIndexKey(name);
-  return dbSnapshot([key, index, battery, old], (data, store) => {
-    const rec = data.get(key);
-    const bytes = exportBytes(rec?.bytes);
-    if (rec?.ts !== m.ts || !bytes?.length) return null;
-    if (m.kind === "checkpoint" && !data.get(index)?.list?.some(
-      e => e.slot === m.slot && e.ts === m.ts)) return null;
-    const save = data.get(battery);
-    const prev = data.get(old);
-    const sig = sigOfSave(save);
-    const seen = m.expected;
-    if (seen && (seen.sig !== sig || seen.kept !== keptVersion(prev) ||
-        seen.state !== saveSignature(bytes) || rec.saveSig !== m.saveSig)) return null;
-    if (currentOriginalName === name && currentRomName && liveSaveSig() !== sig)
-      throw new Error("Unstored battery");
-    let replacement;
-    if (save?.length && rec.saveSig !== sig) {
-      const now = Date.now();
-      replacement = { data: new Uint8Array(save), at: now, del: now,
-        kept: Math.max(now, (prev?.kept || 0) + 1), why: "replaced" };
-      store.put(replacement, old);
-    }
-    return { save, bytes, prev, replacement };
-  });
-};
-
-const finishMoment = async (name, prepared, applied) => {
-  if (!prepared?.replacement) return;
-  const key = keptSaveKey(name);
-  if (applied) { markUpload(key); return; }
-  // A cancelled launch, unavailable BIOS or rejected state must not cost
-  // the player their old copy. Never roll back a subsequent writer.
-  await dbSnapshot([key], (data, store) => {
-    if (keptVersion(data.get(key)) !== keptVersion(prepared.replacement)) return;
-    if (prepared.prev == null) store.delete(key);
-    else store.put(prepared.prev, key);
-  });
-};
-
-// The ROM stays out of the archive. Its digest lets a fresh library match
-// a renamed game without trusting the name in a downloaded file.
-const SAVE_MANIFEST = "dingbat-saves.json";
-const recoveryZip = async (name, { files, rom }) => {
-  const digest = rom && await romSha256(rom);
-  if (!digest) throw new Error("Cannot identify the ROM");
-  const manifest = { version: 1, rom: digest, system: systemOf(name),
-    files: files.map(({ data, ...entry }) => entry) };
-  const data = new TextEncoder().encode(JSON.stringify(manifest));
-  if (data.length > 65536 || files.reduce((n, f) => n + f.data.length, data.length) > ZIP_ENTRY_MAX)
-    throw new Error("Backup too large");
-  recoveryPuts(name, files); // do not offer an archive the importer would reject
-  return ZipWrite.blob([
-    { name: SAVE_MANIFEST, data },
-    ...files.map((f) => ({ name: f.path, data: f.data })),
-  ]);
-};
-
-// Only the stored ZIP format we write. Check every entry before adding
-// anything, including the manifest. Paths never become database keys.
-const readRecoveryZip = async (zip) => {
-  const fail = () => { throw new Error("Invalid Save Center backup"); };
-  const limit = 3 + NUM_STATE_SLOTS + 1 + CKPT_SLOTS;
-  if (zip.entries.length < 2 || zip.entries.length > limit + 1) fail();
-  const entries = new Map();
-  let total = 0;
-  for (const e of zip.entries) {
-    total += e.uncompSize;
-    if (entries.has(e.name) || e.method !== 0 || !e.uncompSize ||
-        e.compSize !== e.uncompSize || total > ZIP_ENTRY_MAX ||
-        (e.name === SAVE_MANIFEST && e.uncompSize > 65536)) fail();
-    entries.set(e.name, e);
-  }
-  const take = async (path) => {
-    const e = entries.get(path);
-    if (!e) fail();
-    entries.delete(path);
-    const data = await zip.extract(e);
-    if (data.length !== e.uncompSize || ZipWrite.crc32(data) !== e.crc) fail();
-    return data;
-  };
-  const manifest = JSON.parse(new TextDecoder().decode(await take(SAVE_MANIFEST)));
-  if (manifest.version !== 1 || !/^[a-f0-9]{64}$/.test(manifest.rom) ||
-      !Array.isArray(manifest.files) || manifest.files.length !== entries.size) fail();
-  const files = [];
-  for (const item of manifest.files) files.push({ ...item, data: await take(item.path) });
-  return { rom: manifest.rom, system: manifest.system, files };
-};
-
-const recoveryPuts = (name, files) => {
-  const puts = new Map();
-  const list = [];
-  const fail = () => { throw new Error("Invalid recovery record"); };
-  const put = (key, value) => {
-    if (puts.has(key)) fail();
-    puts.set(key, value);
-  };
-  const number = (v = 0) => {
-    if (!Number.isFinite(v) || v < 0 || v > Number.MAX_SAFE_INTEGER) fail();
-    return v;
-  };
-  const slot = (i, count) => {
-    if (!Number.isInteger(i) || i < 0 || i >= count) fail();
-    return i;
-  };
-  const checkpoint = (i, bytes, meta) => {
-    const s = slot(i, CKPT_SLOTS);
-    list.push({ slot: s, ...meta });
-    put(ckptKey(name, s), { bytes, ...meta });
-  };
-  for (const f of files) {
-    const bytes = f.data;
-    switch (f.kind) {
-      case "battery": put(linkSaveKey(name, slot(f.player, 2)), bytes); break;
-      case "previous":
-        if (!["deleted", "replaced"].includes(f.why)) fail();
-        put(keptSaveKey(name), { data: bytes, why: f.why, at: number(f.at),
-          del: number(f.del), kept: number(f.kept) });
-        break;
-      case "slot": {
-        const i = slot(f.slot, NUM_STATE_SLOTS);
-        put(slotStateKey(name, i), bytes);
-        if (f.ts) put(slotMetaKey(name, i), { ts: number(f.ts) });
-        break;
+// The dedicated picker accepts only backups. Add games also recognizes
+// these ZIPs, but ordinary game ZIPs must never launch from Restore.
+const pickBackup = () => {
+  const input = document.createElement("input");
+  input.type = "file";
+  if (!IS_IOS) input.accept = ".zip";
+  input.addEventListener("change", async () => {
+    const file = input.files[0];
+    if (!file) return;
+    try {
+      const zip = await unzip(await file.arrayBuffer());
+      if (!zip.entries.some(e => e.name === SAVE_MANIFEST)) {
+        showNotice("Choose a ZIP made with Back up saves in Save Center.");
+        return;
       }
-      case "session":
-      case "checkpoint": {
-        if (f.saveSig != null && (typeof f.saveSig !== "string" || !/^\d+:\d+$/.test(f.saveSig))) fail();
-        const meta = { ts: number(f.ts), play: number(f.play), saveSig: f.saveSig };
-        if (f.kind === "checkpoint") checkpoint(f.slot, bytes, meta);
-        else {
-          put(autoStateKey(name), { bytes, ...meta });
-          if (f.sharedSlot != null) checkpoint(f.sharedSlot, bytes, meta);
-        }
-        break;
-      }
-      default: fail();
+      await openRecoveryZip(zip);
+    } catch {
+      showNotice("Couldn’t read that backup ZIP.");
     }
-  }
-  if (list.length) put(ckptIndexKey(name), { list, play: Math.max(...list.map(e => e.play)) });
-  return puts;
+  });
+  input.click();
 };
-
-// Serialise the import with both halves of sync. The durable marker also
-// protects an offline restore from a later first pull or Sync now.
-const restoreProgress = (name, rom, puts) => runExclusive(async () => {
-  if (isRomLoaded(name) || loadingName === name) return false;
-  const records = new Map(puts);
-  records.set(restoreKey(name), true);
-  const old = records.get(keptSaveKey(name));
-  if (old) {
-    // Preserve the original save date, start a new 30-day retention window.
-    const now = Date.now();
-    records.set(keptSaveKey(name), { ...old, del: now, kept: now });
-  }
-  const { saves, session, checkpoints, kept } = perGameKeys(name);
-  const restored = await dbRestoreProgress(romKey(name), rec => {
-    const bytes = exportBytes(rec?.data);
-    return bytes && sameRomBytes(bytes, rom) && !isRomLoaded(name) && loadingName !== name;
-  }, [...saves, ...session, ...checkpoints, ...kept], records);
-  if (restored) markGameUpload(name);
-  return restored;
+document.getElementById("home-restore").addEventListener("click", pickBackup);
+document.getElementById("moments-restore").addEventListener("click", pickBackup);
+document.getElementById("moments-export").addEventListener("click", () => {
+  const name = momentsFor;
+  closeMomentsModal();
+  if (name) openExportModal(name);
 });
 
 const openRecoveryZip = async (zip) => {
@@ -11645,48 +11451,69 @@ const openRecoveryZip = async (zip) => {
     showNotice("This Save Center backup is damaged or unsupported.");
     return;
   }
-  if (!await askConfirm({ title: "Restore Save Center backup?",
-    text: "Choose the original game file to restore " + plural(backup.files.length, "progress file") + ".",
-    note: "Existing progress won’t be overwritten. Only restore backups you trust.", ok: "Choose game" })) return;
-  const input = document.createElement("input");
-  input.type = "file";
-  input.addEventListener("change", async () => {
-    const file = input.files[0];
-    if (!file) return;
-    try {
-      const rom = new Uint8Array(await file.arrayBuffer());
-      const name = file.name;
-      if (!ROM_EXTS.includes(extOf(name)) || systemOf(name) !== backup.system ||
-          await romSha256(rom) !== backup.rom) {
-        showNotice("That game doesn’t match the backup. Choose the original ROM.");
-        return;
-      }
-      const puts = recoveryPuts(name, backup.files);
-      await storageReady;
-      const existing = await getRomBytes(name);
-      if (existing && !sameRomBytes(existing, rom)) {
-        showNotice("A different game has this name. Rename the ROM and try again.");
-        return;
-      }
-      if (!existing) {
-        const placed = await placeRom(name, rom, null, { quiet: true });
-        if (!placed?.added || placed.name !== name) {
-          showNotice("Couldn’t add this game. Check storage and the game name.");
+  if (backup.system === "DS" && !dsBetaOn) {
+    showNotice("Enable DS beta in Settings before restoring this game.");
+    return;
+  }
+  const details = [backup.game && displayName(backup.game), backup.system,
+    backup.created && fmtStateTime(backup.created), plural(backup.files.length, "progress file")]
+    .filter(Boolean).join(" · ");
+  const chooseGame = async (retry = false) => {
+    const note = retry ? "Choose the original, uncompressed game file. Your backup is still open."
+      : "Choose the original game file. Existing progress stays separate. Only restore backups you trust.";
+    if (!await askConfirm({ title: retry ? "That game doesn’t match" : "Restore backup?",
+      text: details, note, ok: retry ? "Try again" : "Choose game" })) return;
+    const input = document.createElement("input");
+    input.type = "file";
+    if (!IS_IOS) input.accept = ROM_EXTS.filter(ext => systemOf(ext) === backup.system).join(",");
+    input.addEventListener("change", async () => {
+      const file = input.files[0];
+      if (!file) return;
+      try {
+        const rom = new Uint8Array(await file.arrayBuffer());
+        let name = file.name;
+        if (!ROM_EXTS.includes(extOf(name)) || systemOf(name) !== backup.system ||
+            await romSha256(rom) !== backup.rom) {
+          return chooseGame(true);
+        }
+        await storageReady;
+        let existing = await getRomBytes(name);
+        const keys = new Set(await dbKeys());
+        const { saves, session, checkpoints, kept } = perGameKeys(name);
+        if (isRomLoaded(name) || (existing && !sameRomBytes(existing, rom)) ||
+            [...saves, ...session, ...checkpoints, ...kept].some(k => keys.has(k))) {
+          const original = name;
+          let n = 2;
+          do { name = numberedRomName(original, n++); }
+          while (allPerGameKeys(name).some(k => keys.has(k)));
+          if (!await askConfirm({ title: "Restore as a separate game?",
+            text: "“" + displayName(original) + "” is already here. Restore this backup as “" +
+              displayName(name) + "” to keep both copies.", ok: "Restore copy" })) return;
+          existing = null;
+        }
+        const puts = recoveryPuts(name, backup.files);
+        if (!existing) {
+          const placed = await placeRom(name, rom, null, { quiet: true });
+          if (!placed?.added || placed.name !== name) {
+            showNotice("Couldn’t add this game. Check storage and the game name.");
+            return;
+          }
+        }
+        if (!await restoreProgress(name, rom, puts)) {
+          showNotice("Progress changed during restore. No saves were replaced.");
           return;
         }
+        closeMomentsModal();
+        refreshHomeRecent();
+        await openMomentsModal(name);
+        showNotice("Restored " + plural(backup.files.length, "progress file") + ".");
+      } catch {
+        showNotice("Couldn’t restore the backup. Check the file and available storage.");
       }
-      if (!await restoreProgress(name, rom, puts)) {
-        showNotice("Restore stopped. This game is in use or already has progress. No saves changed.");
-        return;
-      }
-      refreshHomeRecent();
-      await openMomentsModal(name);
-      showNotice("Restored " + plural(backup.files.length, "progress file") + ".");
-    } catch {
-      showNotice("Couldn’t restore the backup. Check the file and available storage.");
-    }
-  });
-  input.click();
+    });
+    input.click();
+  };
+  await chooseGame();
 };
 
 const backupButton = /** @type {HTMLButtonElement} */ (document.getElementById("moments-backup"));
@@ -11694,20 +11521,37 @@ const backupStatus = document.getElementById("moments-status");
 backupButton.addEventListener("click", async () => {
   const name = momentsFor;
   if (!name) return;
+  const generation = momentsGeneration;
+  const current = () => momentsFor === name && generation === momentsGeneration;
   backupButton.disabled = true;
+  backupStatus.textContent = "Preparing backup…";
   try {
+    if (currentOriginalName === name && currentRomName) await persistSave(currentRomName, name);
     const inventory = await recoveryInventory(name, true);
-    const { files } = inventory;
-    if (momentsFor !== name) return;
-    if (!files.length) throw new Error("No stored files");
-    const archive = await recoveryZip(name, inventory);
-    if (momentsFor !== name) return;
-    exportDownload(exportSafeName(stripExt(name)) + " — saves " + exportDay(Date.now()) + ".zip", archive);
-    backupStatus.textContent = "To restore, open the ZIP with Add games and choose the original ROM.";
+    if (!current()) return;
+    if (currentOriginalName === name && currentRomName && liveSaveSig() !== inventory.sig)
+      throw new Error("Unstored battery");
+    if (!inventory.files.length) throw new Error("No stored files");
+    const blob = await recoveryZip(name, inventory);
+    if (!current()) return;
+    const fileName = exportSafeName(stripExt(name)) + " — saves " + exportDay(Date.now()) + ".zip";
+    exportDownload(fileName, blob);
+    const crash = !momentsFromSaveBtn.hidden;
+    const selected = momentsList[momentsPick];
+    closeMomentsModal();
+    const close = async () => {
+      receipt.dismiss();
+      await openMomentsModal(name, { crash });
+      const i = momentsList.findIndex(m => m.kind === selected?.kind && m.ts === selected?.ts);
+      if (i >= 0 && momentsFor === name) selectMoment(i);
+    };
+    const receipt = buildSyncModal({ title: "Backup downloaded", hint: "", onDismiss: close });
+    showDownloadReceipt(receipt, { fileName, blob, count: inventory.files.length, unit: "progress file" },
+      close, "Backup downloaded", "Keep your original game file separately. Choose Restore backup in Save Center or open this ZIP with Add games.");
   } catch {
-    if (momentsFor === name) backupStatus.textContent = "Couldn’t prepare the backup. Reopen Save Center and try again.";
+    if (current()) backupStatus.textContent = "Couldn’t prepare the backup. Check storage and try again.";
   } finally {
-    if (momentsFor === name) backupButton.disabled = false;
+    if (current()) backupButton.disabled = false;
   }
 });
 
@@ -11737,8 +11581,9 @@ const selectMoment = (i) => {
   momentsResumeBtn.disabled = !m;
   const before = !!m && m.saveSig !== momentsSaveSig && momentsSaveSig !== null;
   momentsNote.hidden = !before;
-  momentsNote.textContent = before
-    ? "Resuming changes your save. Your current save will be kept under Restore Old Save, replacing any previous copy." : "";
+  document.getElementById("moments-match").hidden = before;
+  if (before) momentsResumeBtn.setAttribute("aria-describedby", "moments-note");
+  else momentsResumeBtn.removeAttribute("aria-describedby");
 };
 
 let momentsGeneration = 0;
@@ -11750,15 +11595,29 @@ const renderMoments = async (name) => {
   if (momentsFor !== name || generation !== momentsGeneration) return;
   momentsList = inventory.moments;
   momentsSaveSig = inventory.sig;
-  document.getElementById("moments-save").textContent = inventory.size ? formatBytes(inventory.size) : "None";
-  document.getElementById("moments-slots").textContent = String(inventory.manual);
+  document.getElementById("moments-save").textContent = inventory.secondSize
+    ? (inventory.size ? "Both players" : "Player 2") : inventory.size ? "Saved" : "None";
+  document.getElementById("moments-slots").textContent = inventory.manual + " of " + NUM_STATE_SLOTS;
   document.getElementById("moments-count").textContent = String(momentsList.length);
+  const previous = document.getElementById("moments-kept");
+  previous.hidden = !inventory.previous;
+  previous.textContent = inventory.previous ? "Previous save · " + keptSaveSub(inventory.previous) : "";
   backupButton.disabled = !inventory.files.length;
-  backupStatus.textContent = inventory.files.length
-    ? "Back up " + plural(inventory.files.length, "progress file") + ". Keep your ROM separately."
-    : "No local saves yet. To restore, open your backup ZIP with Add games.";
+  backupStatus.textContent = "";
+  momentsModal.classList.toggle("empty", !inventory.files.length);
+  const warning = document.getElementById("moments-warning");
+  warning.hidden = inventory.sig === null || !momentsList.some(m => m.saveSig !== inventory.sig);
+  const message = "Resume will replace your in-game save. " + (inventory.previous
+    ? "Restore Old Save will keep your current save instead of the previous copy."
+    : "Recover it from Restore Old Save in the game menu.");
+  warning.dataset.message = message;
+  momentsNote.textContent = message;
   momentsGrid.replaceChildren();
-  if (!momentsList.length) momentsGrid.textContent = "Play for a minute to create a recovery point.";
+  if (!momentsList.length) momentsGrid.textContent = inventory.files.length
+    ? "Play for a minute to create a recovery point."
+    : "Restore a backup or play for a minute to create your first recovery point.";
+  momentsResumeBtn.hidden = !momentsList.length;
+  momentsFromSaveBtn.textContent = inventory.size ? "Start from in-game save" : "Start fresh";
   const top = momentsList[0];
   for (let i = 0; i < momentsList.length; i++) {
     const m = momentsList[i];
@@ -11781,7 +11640,7 @@ const renderMoments = async (name) => {
     if (m.saveSig !== momentsSaveSig && momentsSaveSig !== null) {
       const note = document.createElement("span");
       note.className = "moment-before-save";
-      note.textContent = "Different save";
+      note.textContent = "Replaces current save";
       label.append(note);
     }
     cell.addEventListener("click", () => selectMoment(i));
@@ -11804,11 +11663,15 @@ const openMomentsModal = (name, { crash = false } = {}) => {
   closeTileMenu();
   momentsFor = name;
   const n = crashStreak(name);
-  momentsTitle.textContent = crash
-    ? displayName(name) + " stopped unexpectedly" : "Save Center";
+  momentsModal.classList.toggle("crash", crash);
+  momentsModal.classList.remove("empty");
+  document.getElementById("moments-warning").hidden = true;
+  document.getElementById("moments-kept").hidden = true;
+  momentsResumeBtn.hidden = false;
+  momentsTitle.textContent = crash ? "Game stopped unexpectedly" : "Save Center";
   momentsHint.textContent = crash
-    ? "It closed without warning the last " + (n === 2 ? "two" : n) + " times. If the " +
-      "moment it resumes from is what's stopping it, pick an earlier one."
+    ? displayName(name) + " closed " + (n === 2 ? "twice" : n + " times") +
+      " in a row. Try an earlier recovery point."
     : displayName(name) + " · " + systemOf(name) + " · This browser";
   momentsFromSaveBtn.hidden = !crash;
   momentsList = [];
@@ -11816,10 +11679,13 @@ const openMomentsModal = (name, { crash = false } = {}) => {
   backupButton.disabled = true;
   for (const id of ["moments-save", "moments-slots", "moments-count"]) document.getElementById(id).textContent = "—";
   momentsGrid.replaceChildren();
+  momentsGrid.scrollTop = 0;
   momentsNote.hidden = true;
   momentsResumeBtn.disabled = true;
   momentsModal.classList.add("open");
   trapFocus(momentsModal);
+  const content = document.getElementById("moments-content");
+  if (content) content.scrollTop = 0;
   return renderMoments(name).catch(() => {
     if (momentsFor === name) backupStatus.textContent = "Couldn’t read local saves. Reopen Save Center to retry.";
   });

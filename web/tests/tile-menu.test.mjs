@@ -96,7 +96,7 @@ test("never signed in: Rename, Reset, Delete — and nothing that needs explaini
   eq(rows(app), [
     ["Save Center", "", false],
     ["Rename", "", false],
-    ["Export…", "", false],
+    ["Export files…", "", false],
     ["Reset Save Data", "No save data yet", true],
     ["Delete", "", false],
   ]);
@@ -120,7 +120,7 @@ test("signed in and backed up to Drive: Remove joins, no descriptions anywhere",
   eq(rows(app), [
     ["Save Center", "", false],
     ["Rename", "", false],
-    ["Export…", "", false],
+    ["Export files…", "", false],
     ["Reset Save Data", "", false],
     ["Remove from This Device", "", false],
     ["Delete", "", false],
@@ -190,7 +190,7 @@ test("an online session holds every item, naming the session", async () => {
   eq(rows(app), [
     ["Save Center", "Exit the online session first", true],
     ["Rename", "Exit the online session first", true],
-    ["Export…", "", false],
+    ["Export files…", "", false],
     ["Reset Save Data", "Exit the online session first", true],
     ["Remove from This Device", "Exit the online session first", true],
     ["Delete", "Exit the online session first", true],
@@ -221,7 +221,7 @@ test("a Drive-only game, signed in: Download leads; Remove is absent", async () 
   eq(rows(app), [
     ["Download to This Device", "", false],
     ["Rename", "", false],
-    ["Download and Export…", "", false],
+    ["Download and export files…", "", false],
     ["Reset Save Data", "No save data yet", true],
     ["Delete", "", false],
   ]);
@@ -265,7 +265,7 @@ test("a Drive-only game, signed out: Download is offered and signs in when tappe
   signedOutEnrolled(app, { "rom:Cloud.gba": "sig" });
   await boot(app);
   await open(app, "Cloud.gba");
-  eq(labels(app), ["Download to This Device", "Rename", "Download and Export…", "Reset Save Data", "Delete"]);
+  eq(labels(app), ["Download to This Device", "Rename", "Download and export files…", "Reset Save Data", "Delete"]);
   eq(rows(app)[0], ["Download to This Device", "", false]);
 });
 
@@ -313,7 +313,7 @@ test("a game whose file is nowhere: Find the File leads, and the status says why
   seed(app, ["Lost.gba"], { local: [], saves: ["Lost.gba"] });
   await boot(app);
   await open(app, "Lost.gba");
-  eq(labels(app), ["Find the File…", "Rename", "Export…", "Reset Save Data", "Delete"]);
+  eq(labels(app), ["Find the File…", "Rename", "Export files…", "Reset Save Data", "Delete"]);
   assert.match(status(app), /the file is not here, but your save is/);
   // Neither location chip claims it, so neither filter shows it.
   assert.equal(tileOf(app, "Lost.gba").dataset.loc, "missing");
@@ -564,7 +564,7 @@ test("one menu per game: Play while its card is paused, then Game, then Delete",
   eq(groups(app), ["Play", "Game"]);
   eq(labels(app),
      ["Save States", "Manage Saves", "Link Cable", "Cheats", "Report a Bug",
-      "Save Center", "Rename", "Export…", "Reset Save Data", "Delete"],
+      "Save Center", "Rename", "Export files…", "Reset Save Data", "Delete"],
      "the session's items, then the file's");
   // Screenshot and Clip that! are about the frame going past, and the
   // frame here is the card's own picture of a game that stopped.
@@ -579,7 +579,7 @@ test("one menu per game: Play while its card is paused, then Game, then Delete",
   // Another game, with this one's card up: no Play group, no group headings.
   await open(app, "Kirby.gbc");
   eq(groups(app), []);
-  eq(labels(app), ["Save Center", "Rename", "Export…", "Reset Save Data", "Delete"],
+  eq(labels(app), ["Save Center", "Rename", "Export files…", "Reset Save Data", "Delete"],
      "what you do to its file, and nothing about another game's session");
   assert.ok(items(app).every((b) => kid(b, "tile-menu-icon")), "a glyph on every row");
   app.api.closeTileMenu();
@@ -588,7 +588,7 @@ test("one menu per game: Play while its card is paused, then Game, then Delete",
   app.api.setHeroShown(false);
   await open(app, "Zelda.gbc");
   eq(groups(app), []);
-  eq(labels(app), ["Save Center", "Rename", "Export…", "Reset Save Data", "Delete"]);
+  eq(labels(app), ["Save Center", "Rename", "Export files…", "Reset Save Data", "Delete"]);
   app.api.closeTileMenu();
   app.api.currentOriginalName = null;
   app.api.currentRomName = null;

@@ -124,3 +124,60 @@ test('a state the core rejects leaves the prior recovery copy intact', async () 
   assert.equal(await app.runIn('resumeMoment')(name, choice), false);
   assert.equal(app.idb.get(kept).data[0], 22);
 });
+
+test('a first pull in flight finishes before restore can write over another device', async () => {
+  const app = await device();
+  const backup = await archive([[save, u8(10)]]);
+  const drive = makeDrive({ seed: {
+    library: { recents: app.idb.get('recent'), tomb: [], ren: [] }, [romKey]: rom,
+  }});
+  app.setFetch(drive.fetch);
+  app.api.syncState.connected = true;
+  app.api.gdriveToken = 'test';
+  app.api.gdriveTokenExp = Date.now() + 3600e3;
+  const gate = drive.hold(e => e.url.includes('spaces=appDataFolder'));
+  const pull = app.api.pullSync();
+  await gate.reached;
+  const result = restore(app, backup);
+  drive.add(save, u8(99));
+  gate.release();
+  await pull;
+  assert.equal(await result, false);
+  assert.equal(app.idb.get(save)[0], 99);
+  assert.equal(app.idb.has('restore:' + name), false);
+});
+
+test('restored copies retain their original date and expire 30 days after import', async () => {
+  const app = await device();
+  const day = 86400e3, at = Date.now() - 80 * day, now = Date.now();
+  const backup = await archive([[kept, { data: u8(7), at, del: at, kept: at, why: 'deleted' }]]);
+  app.runIn('Date.now = () => ' + now);
+  await restore(app, backup);
+  assert.equal(app.idb.get(kept).at, at);
+  for (const age of [29, 30, 31]) {
+    app.runIn('Date.now = () => ' + (now + age * day));
+    await app.runIn('expireKeptSaves()');
+    assert.equal(app.idb.has(kept), age < 30);
+  }
+});
+
+test('a pending Drive download blocks a restore under its name', async () => {
+  const app = await device();
+  app.runIn('syncDownloading').add(name);
+  assert.equal(await restore(app, await archive([[save, u8(1)]])), false);
+  assert.equal(app.idb.has(save), false);
+});
+
+test('a newer remote game generation cannot clear an offline restore during the first pull', async () => {
+  const app = await device();
+  await restore(app, await archive([[quick, u8(44)]]));
+  const drive = makeDrive({ seed: {
+    library: { recents: [{ name, ts: Date.now(), gen: 2 }], tomb: [], ren: [] }, [romKey]: rom,
+  }});
+  app.setFetch(drive.fetch);
+  app.api.syncState.connected = true;
+  app.api.gdriveToken = 'test';
+  app.api.gdriveTokenExp = Date.now() + 3600e3;
+  await app.api.pullSync();
+  assert.equal(app.idb.get('state:Test (2).gb')?.[0], 44);
+});

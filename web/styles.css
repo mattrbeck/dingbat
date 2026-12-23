@@ -5730,32 +5730,6 @@ body.lib-has-games #home-notes {
   flex-shrink: 0;
 }
 
-/* ---- Resume from Earlier (the Save States grid, read-only) ---- */
-/* The note under the grid says what going back to the chosen moment does
-   to the in-game save; it is the only text that changes with the choice,
-   so it reads in the body colour, apart from the hint above. */
-.moments-note {
-  margin: -6px 0 16px;
-  color: var(--text);
-}
-
-#moments-from-save[hidden] {
-  display: none;
-}
-
-/* Alone, Resume still sits at the right, where Save States puts it. */
-#moments-modal .states-actions-right {
-  margin-left: auto;
-}
-
-.state-slot .moment-before-save {
-  font-size: 10px;
-  color: var(--text-dim);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .states-actions {
   display: flex;
   justify-content: flex-end;
@@ -8125,7 +8099,7 @@ body.nds-mode:not(.nds-rewind) .s-when-rewind {
   color: var(--text);
 }
 
-/* ---- Export (tile menu ▸ Export…) ----
+/* ---- Export (tile menu ▸ Export files…) ----
    A plain list of checkboxes: no cards, the headings (from five rows) are
    the only grouping. */
 .export-modal {
@@ -11937,60 +11911,115 @@ body:not(.running) #nds-off {
   }
 }
 
-/* Save Center shares the crash recovery picker and the theme's surfaces. */
-#moments-modal h2 { margin-bottom: 5px; }
-#moments-hint { margin: 0 0 15px; overflow-wrap: anywhere; }
+/* Save Center. One scroll area above a fixed recovery footer. */
+#saves-center { width: 100%; margin-bottom: 16px; }
+#saves-center[hidden], #moments-modal [hidden] { display: none; }
+#home-restore { color: var(--accent); border: 0; box-shadow: none; min-height: 44px; margin: -8px 0; }
+#moments-modal .modal {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+.save-content {
+  padding: 20px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+#moments-modal h2 { margin: 0 32px 4px 0; }
+#moments-hint, #confirm-text { overflow-wrap: anywhere; }
+#moments-hint { margin: 0; }
 .save-summary {
   display: grid;
-  grid-template-columns: 1.35fr 1fr 0.8fr;
+  grid-template-columns: 1fr .91fr 1.12fr;
   background: var(--surface-2);
-  padding: 13px 0;
+  margin-top: 16px;
+  padding: 12px 0;
   border-radius: var(--radius-sm);
   color: var(--text-dim);
   font-size: 12px;
 }
-.save-summary > div { padding: 0 14px; }
+.save-summary > div { padding: 0 12px; }
 .save-summary > div + div { border-left: 1px solid var(--border-2); }
 .save-summary strong {
   display: block;
   margin-top: 4px;
   color: var(--text);
-  font-size: 16px;
+  font-size: 15px;
   font-variant-numeric: tabular-nums;
 }
-.save-section { margin: 18px 0 10px; font-size: 14px; font-weight: 650; }
+#moments-kept, #moments-status { margin: 8px 0 0; }
+#moments-status:empty { display: none; }
+.save-tools {
+  display: flex;
+  justify-content: space-around;
+  margin: 6px 0 12px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+}
+.save-tools button {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 44px;
+  padding: 8px 1px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+}
+.save-tools button:hover, .save-tools button:focus-visible { background: rgba(var(--accent-rgb), .09); }
+.save-tools button:disabled { color: var(--text-faint); cursor: default; background: none; }
+.save-tools svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#moments-modal.crash :is(.save-overview, #moments-restore, #moments-export),
+#moments-modal.empty:not(.crash) #moments-backup,
+#moments-modal:not(.crash) .save-footer:has(#moments-resume[hidden]) { display: none; }
+#moments-modal.crash .save-tools { margin: 0 0 10px; padding: 0; }
+#moments-modal.crash .save-tools button { flex-direction: row; justify-content: flex-start; gap: 8px; }
+#moments-modal.crash.empty .save-tools { display: none; }
+#moments-section { margin: 0 0 10px; font-size: 14px; font-weight: 650; }
 .moments-grid {
   display: grid;
-  gap: 8px;
-  padding: 3px 4px 3px 23px;
-  max-height: min(40dvh, 340px);
-  overflow-y: auto;
+  gap: 7px;
+  padding: 2px 3px 2px 21px;
   font-size: 13px;
   color: var(--text-dim);
+  line-height: 1.45;
 }
+.moments-grid:not(:has(.state-slot)) { padding: 0; }
 .moments-grid .state-slot {
   flex-direction: row;
   align-items: center;
   gap: 12px;
   padding: 8px;
   border-width: 1px;
-  min-height: 60px;
+  min-height: 62px;
 }
 .moments-grid .state-slot::before, .moments-grid .state-slot::after {
   content: "";
   position: absolute;
   background: var(--border-2);
 }
-.moments-grid .state-slot::before {
-  left: -15px;
-  top: -10px;
-  bottom: -10px;
-  width: 2px;
-}
+.moments-grid .state-slot::before { left: -14px; top: -9px; bottom: -9px; width: 2px; }
 .moments-grid .state-slot:first-child::before { top: 50%; }
 .moments-grid .state-slot:last-child::before { bottom: 50%; }
 .moments-grid .state-slot::after {
-  left: -18px;
+  left: -17px;
   top: calc(50% - 4px);
   width: 8px;
   height: 8px;
@@ -11998,56 +12027,94 @@ body:not(.running) #nds-off {
   box-shadow: 0 0 0 3px var(--surface-1);
 }
 .moments-grid .state-slot.selected::after { background: var(--accent); }
-.moments-grid .slot-thumb { width: 66px; }
-.moments-grid .slot-thumb[hidden] { display: none; }
-.moments-grid .slot-label { gap: 3px; font-size: 12px; min-width: 0; }
+.moments-grid .slot-thumb { width: 78px; }
+.moments-grid .slot-label { gap: 2px; font-size: 12px; min-width: 0; }
 .moments-grid .slot-label > span { white-space: normal; overflow-wrap: anywhere; }
 .moments-grid .slot-num { font-size: 14px; }
 .moments-grid .moment-before-save { font-size: 11px; font-weight: 600; color: var(--text); }
-#moments-status, #moments-note { margin: 12px 0; }
-#moments-modal .states-actions { flex-wrap: wrap; }
-#moments-modal .button { min-height: 44px; white-space: normal; }
-#moments-title { overflow-wrap: anywhere; padding-right: 32px; }
-.save-summary > div { min-width: 0; overflow-wrap: anywhere; }
-.moments-grid { grid-auto-rows: max-content; }
-
-/* Keep the actions beside the timeline on short, wide screens. */
+.save-footer {
+  flex: none;
+  padding: 14px 20px 16px;
+  border-top: 1px solid var(--border-2);
+}
+/* Measure the real localized warning even when it is hidden. The selected
+   row and Resume button should not jump away from the pointer. */
+.save-warning {
+  display: grid;
+  align-items: center;
+  font-size: 12.5px;
+  line-height: 1.4;
+  margin-bottom: 12px;
+}
+.save-warning::before, .save-warning p {
+  grid-area: 1 / 1;
+  padding: 9px 11px;
+  border-radius: var(--radius-sm);
+  margin: 0;
+  font-size: inherit;
+  line-height: inherit;
+}
+.save-warning::before { content: attr(data-message); visibility: hidden; font-weight: 550; }
+#moments-note {
+  background: rgba(var(--accent-rgb), .12);
+  color: var(--text);
+  box-shadow: inset 3px 0 var(--accent);
+  font-weight: 550;
+}
+#moments-match { padding-left: 0; }
+.save-footer .button { min-height: 44px; white-space: normal; }
+.save-footer .button-primary { flex: 1; }
+#moments-from-save { flex: 1.8; }
+@media (max-width: 420px) {
+  #moments-modal { padding-inline: calc(12px + var(--safe-l)) calc(12px + var(--safe-r)); }
+  .save-content { padding: 16px 14px; }
+  .save-footer { padding: 12px 14px 14px; }
+  .save-summary > div { padding: 0 8px; }
+  .moments-grid .state-slot { gap: 9px; }
+  .moments-grid .slot-thumb { width: 66px; }
+}
+@media (max-width: 359px) {
+  .save-summary { font-size: 11px; }
+  .save-summary > div { padding: 0 5px; }
+  .save-summary strong { font-size: 13px; }
+  .save-tools button { font-size: 11px; }
+  .moments-grid .slot-thumb { width: 54px; }
+  .moments-grid .slot-label { font-size: 11px; }
+  .save-footer .button { padding-inline: 6px; }
+}
+@media (max-height: 640px) {
+  #moments-modal { padding-block: calc(8px + var(--safe-t)) calc(8px + var(--safe-b)); }
+  #moments-modal .modal { max-height: calc(100dvh - 16px - var(--safe-t) - var(--safe-b)); }
+  .save-content, .save-footer { padding-block: 12px; }
+  .save-tools, .save-warning { margin-block: 0 7px; }
+  .save-summary { margin-top: 8px; padding-block: 8px; }
+  .save-tools { padding: 0; }
+  .save-tools svg { display: none; }
+}
+/* In landscape the list scrolls beside the actions. */
 @media (min-width: 600px) and (max-height: 650px) {
   #moments-modal .modal {
-    max-width: 800px;
+    max-width: 840px;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: minmax(0, 1fr) auto;
     column-gap: 18px;
-    padding: 16px;
-    align-content: start;
+    padding: 14px;
   }
-  #moments-modal .modal > :is(h2, p, .save-summary, .states-actions) { grid-column: 1; }
-  #moments-modal .save-section { grid-area: 1 / 2; margin: 2px 32px 8px 0; }
-  .moments-grid {
-    grid-area: 2 / 2 / 7;
-    align-self: start;
-    max-height: min(345px, calc(100dvh - 112px - var(--safe-t) - var(--safe-b)));
+  .save-content { display: contents; }
+  .save-info { overflow-y: auto; overscroll-behavior: contain; }
+  .save-timeline {
+    grid-column: 2;
+    grid-row: 1 / 3;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    max-height: min(390px, calc(100dvh - 54px - var(--safe-t) - var(--safe-b)));
   }
-  .save-summary > div { padding: 0 7px; }
-  #moments-note { margin-top: 0; }
-  #moments-modal .states-actions { align-items: center; }
+  #moments-section { margin: 2px 34px 9px 0; }
+  .save-summary > div { padding: 0 6px; }
+  .save-footer { grid-column: 1; padding: 0; border: 0; align-self: end; }
+  .save-tools button { font-size: 11.5px; }
   .moments-grid .state-slot { padding-block: 5px; }
-}
-@media (max-width: 599px) and (max-height: 640px) {
-  #moments-modal .modal { padding-block: 12px; }
-  #moments-hint { margin-bottom: 9px; }
-  .save-summary { padding-block: 8px; }
-  .save-section { margin-block: 10px 6px; }
-  .moments-grid { max-height: 32dvh; }
-  #moments-status, #moments-note { margin-block: 8px; }
-}
-@media (max-width: 599px) and (max-height: 499px) {
-  /* When even the summary and actions need scrolling, use one scroll area. */
-  .moments-grid { max-height: none; }
-}
-@media (max-width: 420px) {
-  #moments-modal .modal { padding: 18px 15px; }
-  .save-summary > div { padding: 0 9px; }
-  .moments-grid .state-slot { gap: 8px; }
-  .moments-grid .slot-thumb { width: 52px; }
+  .moments-grid .slot-thumb { width: 62px; }
+  .save-warning { font-size: 12px; }
 }

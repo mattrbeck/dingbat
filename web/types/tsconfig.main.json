@@ -19,6 +19,7 @@
     "../glpresent.js",
     "../settings.js",
     "../storage.js",
+    "../recovery.js",
     "../nds/ndsutil.js",
     "../nds/ndsaudio.js",
     "../index.js",

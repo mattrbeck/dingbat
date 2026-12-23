@@ -133,33 +133,41 @@ clears: what later runs take shares two places (`CKPT_CRASH_ROOM`), so a
 checkpoint that crashes the game can be reopened any number of times and
 the moments before it are still there.
 
-**What the player sees.** Normally nothing: one crash and the next tap
-resumes the newest checkpoint, the case this is for. Two in a row
-(`CRASH_ASK_STREAK`) and a tap on the game (tile or hero) opens the sheet
-instead of resuming (`crashGate`): *“Game” stopped unexpectedly* - it
-closed without warning the last two times; if the moment it resumes from is
-the cause, pick an earlier one. The recovery timeline shows the session and distinct
-checkpoints by time, with the latest selected. The crash sheet also offers
-**Start from in-game save**. The tile menu opens **Save Center** for any
-game stored locally, even one without checkpoints.
+**What the player sees.** After one crash, the next tap resumes the newest
+checkpoint. After two in a row (`CRASH_ASK_STREAK`), `crashGate` opens the
+recovery timeline. **Start from in-game save** and **Resume** stay visible
+while the player scrolls. The game menu opens **Save Center** even without
+checkpoints. It shows both players’ saves, occupied slots, distinct recovery
+points and the expiry of any previous save.
 
-**Different save** warns that resuming a moment would replace the current
-battery save. Recovery keeps the current save under **Restore Old Save**
-first, replacing any previous copy. If that write fails, recovery stops.
+**Replaces current save** warns when a recovery point could replace the
+battery. Resume checks the selected point, battery and previous copy again
+in one transaction. A change requires a fresh selection. Recovery keeps the
+current battery for **Restore Old Save** before loading the state. If the
+write fails, recovery stops. If the launch fails, the previous copy returns
+unless another writer has changed it.
 
-**Download ZIP** takes one consistent snapshot. It includes available
-in-game saves for both players, the kept save, occupied manual slots, the
-session and indexed checkpoints. It omits the ROM, pictures and settings.
-The versioned `dingbat-saves.json` records the ROM digest and progress
-metadata. A checkpoint identical to the session shares its file.
+**Back up saves…** takes a single snapshot of the available in-game saves,
+the previous save, manual slots, session and indexed checkpoints. A session
+identical to a checkpoint shares its file. Version 2 of `dingbat-saves.json`
+records the game name, platform, date, ROM digest and any preview entries.
+Keep the ROM separately. **Export files…** uses the same inventory for
+individual files and can also include the ROM, pictures and other extras.
+Only Save Center backups support automatic progress restore.
 
-To restore into a clean browser, choose **Add games**, open the ZIP alone,
-then choose the original uncompressed ROM when prompted. The name may
-differ. The importer checks the digest, ZIP checksums and record types.
-It adds the game without launching it, then restores all progress in one
-transaction. If the game is running, has existing progress or changes
-during restore, no progress is written. A failed restore may leave a
-newly added game in the library. Only trust backups from a known source.
+Choose **Restore backup…** from the empty library or Save Center, or open
+the ZIP alone with **Add games**. Choose the original uncompressed ROM.
+The name may differ. If the digest differs, retry with the backup still
+open. Version 1 archives remain readable. The importer verifies checksums
+and record types, adds the game without launching it, then writes progress
+in one transaction. Existing progress can be kept alongside a numbered
+copy. A concurrent change stops the restore. A failed restore may leave
+a newly added game in the library. Only restore backups you trust.
+
+A restored previous save keeps its original date and gets another 30 days.
+The local `restore:<game>` marker survives restarts. Before a Drive pull or
+upload, conflicting progress moves the restored game to a numbered copy.
+The marker is removed after the upload queue for that game clears.
 
 The kicker over the name says where the game stands:
 

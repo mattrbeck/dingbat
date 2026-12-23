@@ -404,9 +404,9 @@ Android Chrome crash, Safari's own Cmd-Q, a phone's frame pacing.
       the third tap opens *“Game” stopped unexpectedly*. Pick an earlier
       moment: it resumes there. Kill it again and the earlier moments are
       still listed.
-- [ ] **Resume from Earlier, past a save.** Save in game, play a minute, then
-      the game's menu → Resume from Earlier → a moment marked *Before your
-      last save*: it resumes there, and the menu offers Restore Old Save
+- [ ] **Save Center, past a save.** Save in game, play a minute, then
+      open Save Center from the game menu. Select a point marked
+      *Replaces current save* and tap Resume. The menu offers Restore Old Save
       (*The save you replaced*), which brings the newer save back.
 
 ## State-machine fix round (tools/formal/FINDINGS.md)

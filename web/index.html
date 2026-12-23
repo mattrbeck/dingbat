@@ -588,6 +588,7 @@
               <p class="home-drop-title">Drop game files anywhere on the page</p>
               <button type="button" id="home-load" class="button button-primary">Add games</button>
               <p class="home-drop-hint"><span class="ds-beta-off">.gba, .gb, .gbc or a .zip</span><span class="ds-beta-only">.gba, .gb, .gbc, .nds or a .zip</span></p>
+              <button type="button" class="button button-ghost" id="home-restore">Restore backup…</button>
             </div>
             <!-- Signed out: Google's own button, per its branding rules.
                  Signed in with nothing here yet: a plain Sync. Drawn here
@@ -927,6 +928,7 @@
       <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title-1">
         <button type="button" class="modal-close" id="saves-close" aria-label="Close">&times;</button>
         <h2 id="modal-title-1">Manage Saves</h2>
+        <button type="button" class="button" id="saves-center">Save Center</button>
         <div class="modal-subhead no-rule">Save file</div>
         <div class="modal-toggle-row">
           <div>
@@ -997,24 +999,51 @@
     <div id="moments-modal" class="modal-overlay">
       <div class="modal modal-states" role="dialog" aria-modal="true" aria-labelledby="moments-title">
         <button type="button" class="modal-close" id="moments-close" aria-label="Close">&times;</button>
-        <h2 id="moments-title">Save Center</h2>
-        <p id="moments-hint" class="modal-hint"></p>
-        <div class="save-summary">
-          <div>In-game save<strong id="moments-save">—</strong></div>
-          <div>Save slots<strong id="moments-slots">—</strong></div>
-          <div>Points<strong id="moments-count">—</strong></div>
-        </div>
-        <div class="save-section">Recovery timeline</div>
-        <div id="moments-grid" class="moments-grid"></div>
-        <p id="moments-status" class="modal-hint" role="status"></p>
-        <p id="moments-note" class="modal-hint moments-note" hidden></p>
-        <div class="states-actions states-actions-split">
-          <button type="button" class="button button-sm" id="moments-backup" disabled>Download ZIP</button>
-          <button type="button" class="button button-sm" id="moments-from-save">Start from in-game save</button>
-          <div class="states-actions-right">
-            <button type="button" class="button button-sm button-primary" id="moments-resume" disabled>Resume</button>
+        <div id="moments-content" class="save-content">
+          <div class="save-info">
+            <header class="save-heading">
+              <h2 id="moments-title">Save Center</h2>
+              <p id="moments-hint" class="modal-hint"></p>
+            </header>
+            <div class="save-overview">
+              <div class="save-summary">
+                <div>In-game save<strong id="moments-save">—</strong></div>
+                <div>Save slots<strong id="moments-slots">—</strong></div>
+                <div>Recovery points<strong id="moments-count">—</strong></div>
+              </div>
+              <p class="modal-hint" id="moments-kept" hidden></p>
+            </div>
+            <div class="save-tools" role="group" aria-label="Save files">
+              <button type="button" id="moments-backup" disabled>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-4-4 4 4 4-4M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
+                Back up saves…
+              </button>
+              <button type="button" id="moments-restore">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4m-4 4 4-4 4 4M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
+                Restore backup…
+              </button>
+              <button type="button" id="moments-export">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-8.5 8.5M18 14v6H4V6h6"/></svg>
+                Export files…
+              </button>
+            </div>
+            <p id="moments-status" class="modal-hint" role="status"></p>
+          </div>
+          <div class="save-timeline">
+            <h3 id="moments-section">Recovery timeline</h3>
+            <div id="moments-grid" class="moments-grid" role="group" aria-labelledby="moments-section"></div>
           </div>
         </div>
+        <footer class="save-footer">
+          <div class="save-warning" id="moments-warning" hidden>
+            <p class="modal-hint" id="moments-match">This point matches your in-game save.</p>
+            <p id="moments-note" class="modal-hint" role="status" hidden></p>
+          </div>
+          <div class="states-actions">
+            <button type="button" class="button button-sm" id="moments-from-save">Start from in-game save</button>
+            <button type="button" class="button button-sm button-primary" id="moments-resume" disabled>Resume</button>
+          </div>
+        </footer>
       </div>
     </div>
 
@@ -1369,6 +1398,7 @@
     <script src="zipwrite.js"></script>
     <script src="framegrid.js"></script>
     <script src="storage.js"></script>
+    <script src="recovery.js"></script>
     <script src="settings.js"></script>
     <script src="nds/ndsutil.js"></script>
     <script src="nds/ndsaudio.js"></script>

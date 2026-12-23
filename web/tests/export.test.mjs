@@ -1,4 +1,4 @@
-// Export… on a game's tile menu (index.js "Export"): which rows a game is
+// Export files… on a game's tile menu (index.js "Export"): which rows a game is
 // offered, what is ticked, what lands in the file, and the Game Boy Camera's
 // album read out of its save.
 
@@ -57,8 +57,8 @@ test("every kind a game has is a row, grouped, in the design's order", async () 
     ["cheats", "Extras", "Cheats"],
   ]);
   const by = Object.fromEntries(Array.from(inv, (i) => [i.kind, i]));
-  assert.equal(by.states.sub, "Quick, 1 slot, where you left off, 2 moments · dingbat only");
-  assert.equal(by.save.sub, "Your in-game progress · .sav · with Player 2's");
+  assert.equal(by.states.sub, "Quick, 1 slot, 3 recovery points · dingbat only");
+  assert.equal(by.save.sub, "Both players · .sav");
   assert.equal(by.prints.sub, "1 Game Boy Printer photo · .png", "only this game's prints");
   assert.equal(by.cheats.sub, "1 code · .cht");
 });
@@ -295,7 +295,7 @@ const walk = (el, out = []) => {
 };
 const modalOf = (app) => app.document.body.children.find((c) => c.classList?.contains("sync-modal"));
 
-test("Export… opens the list ticked as it should be, and remembers what was unticked", async () => {
+test("Export files… opens the list ticked as it should be, and remembers what was unticked", async () => {
   const app = await loadApp();
   seedEverything(app);
   app.idb.set("thumbs_offered", 1);
@@ -305,7 +305,7 @@ test("Export… opens the list ticked as it should be, and remembers what was un
   await tile.children.find((c) => c.classList.contains("home-tile-more")).click();
   await settle();
   const exportItem = app.document.getElementById("tile-menu-items").children
-    .find((b) => b.children.some((c) => c.textContent === "Export…"));
+    .find((b) => b.children.some((c) => c.textContent === "Export files…"));
   await exportItem.click();
   await settle();
   const modal = modalOf(app);
@@ -366,6 +366,9 @@ test("Save Center ZIP round-trips every stored save and distinct recovery point"
   const z = await fns(app).unzip(await zip.arrayBuffer());
   const bytes = [];
   const backup = await app.runIn("readRecoveryZip")(z);
+  assert.equal(backup.game, "Crystal.gbc");
+  assert.equal(backup.system, "GBC");
+  assert.ok(backup.created > 0);
   for (const f of backup.files) bytes.push([...f.data]);
   assert.deepEqual(bytes, [[10, 11], [20], [60], [30, 31, 32], [33], [40], [50], [52]]);
   const clean = await loadApp();
@@ -378,12 +381,20 @@ test("Save Center ZIP round-trips every stored save and distinct recovery point"
   const restored = await clean.runIn("recoveryInventory")(name);
   eq(restored.files.map(f => [...f.data]), bytes);
   assert.equal(clean.idb.get("statemeta:" + name).ts, T);
+  assert.equal(clean.idb.get("statemeta:" + name).thumb, "data:image/webp;base64,AAEC");
+  for (const [key, marker] of [["sessionpic:", 41], ["ckpt0:", 51]]) {
+    const image = clean.idb.get(key + name);
+    assert.equal(new Uint8Array(await (image.blob || image.pic).arrayBuffer())[2], marker);
+  }
   assert.equal(clean.idb.get("oldsave:" + name).why, "replaced");
   assert.equal(await restore(name, rom, puts), false, "never overwrite existing saves");
 
   app.idb.get("ckpt0:Crystal.gbc").bytes = u8(40);
   const same = await app.runIn("recoveryInventory('Crystal.gbc', true)");
   assert.equal(same.files.length, 7, "identical session stored once");
+  const states = (await fns(app).exportInventory("Crystal.gbc")).find(i => i.kind === "states");
+  assert.equal(states.sub, "Quick, 1 slot, 2 recovery points · dingbat only");
+  assert.equal(states.files.filter(f => f.path.endsWith(".state")).length, 4);
   const shared = app.runIn("recoveryPuts")("Crystal.gbc", same.files);
   eq(shared.get("ckpt0:Crystal.gbc").bytes, u8(40));
   assert.equal(shared.get("ckpts:Crystal.gbc").list.length, 2);
@@ -411,4 +422,26 @@ test("restore refuses a changed game, a concurrent save and invalid slot keys, a
   app.state.idbCommitError = () => new Error("disk full");
   await assert.rejects(restore(name, rom, puts), /disk full/);
   assert.deepEqual([...app.idb.keys()], ["rom:" + name]);
+});
+
+test("restore still accepts version 1 backups and rejects extra or untrusted preview entries", async () => {
+  const app = await loadApp();
+  const read = app.runIn("readRecoveryZip");
+  const file = { path: "Game.sav", kind: "battery", player: 0 };
+  const pack = async (version, item, extra = []) => {
+    const manifest = { version, system: "GB", rom: "a".repeat(64), files: [item] };
+    const blob = app.runIn("ZipWrite.blob")([
+      { name: "dingbat-saves.json", data: new TextEncoder().encode(JSON.stringify(manifest)) },
+      { name: file.path, data: u8(42) }, ...extra,
+    ]);
+    return fns(app).unzip(await blob.arrayBuffer());
+  };
+  const legacy = await read(await pack(1, file));
+  assert.equal(legacy.files[0].data[0], 42);
+  assert.equal(legacy.created, null);
+  const extra = [{ name: "picture", data: u8(1) }];
+  await assert.rejects(read(await pack(2, file, extra)), /Invalid/);
+  await assert.rejects(read(await pack(2, { ...file, kind: "session",
+    preview: { path: "picture", type: "text/html" } }, extra)), /Invalid/);
+  await assert.rejects(read(await pack(3, file)), /Invalid/);
 });
