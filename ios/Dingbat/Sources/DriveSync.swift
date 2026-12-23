@@ -314,7 +314,7 @@ final class DriveSync: ObservableObject {
     private var connecting = 0
     private var remarked = Set<String>()
     private var handoffForce = Set<String>()
-    private var handoffOffered = ""
+    private var handoffOffered = Set<String>() // "key@modifiedTime"
     private var handoffStash: (game: String, news: [(key: String, f: DriveFile, bytes: Data)])?
     private var chain: Task<Void, Never>?
     /// Flushes and pulls queued or running.
@@ -481,11 +481,40 @@ final class DriveSync: ObservableObject {
     /// The Drive side of a rename (web renameGame's `renamed`): every synced
     /// key renames in place on Drive, sigs and rmt follow, and the marker
     /// tells the other devices.
+    ///
+    /// Not when Drive's game of that name is not this one: a game added here
+    /// that has never synced. Drive's keeps its name and its files. It is
+    /// this one if this device sent or fetched some of it, or holds none of
+    /// it (`rmt` and pictures say nothing: a pull lists every ROM and brings
+    /// pictures down whatever is held here). A sync under way has read the
+    /// library already, and may be sending the game: what it found no trace
+    /// of on Drive is this device's.
     func renameLocal(from old: String, to new: String, ts: Double) {
-        renamedAway.insert(old)
         renamedAway.remove(new)
-        guard enrolled else { return }
-        let pairs = zip(RomLibrary.perGameKeys(old).all, RomLibrary.perGameKeys(new).all)
+        guard enrolled else { renamedAway.insert(old); return }
+        let its = RomLibrary.perGameKeys(old)
+        let was = its.all, now = RomLibrary.perGameKeys(new).all
+        let telling = its.saves + its.session + its.kept + ["rom:" + old]
+        guard !telling.contains(where: RomLibrary.hasKey) || telling.contains(where: { state.sigs[$0] != nil })
+                || syncListing.map({ l in !was.contains(where: l.contains) }) ?? false else {
+            // A delete queued under the old name was a reset of this game,
+            // unless the account's was deleted before this one was added.
+            let deleted = state.tomb.contains { $0.name == old }
+            let drop = { (k: String) in now.contains(k) || (!deleted && was.contains(k)) }
+            var up: [String] = []
+            for n in state.queueUp.map({ k in was.firstIndex(of: k).map { now[$0] } ?? k }) where !up.contains(n) { up.append(n) }
+            state.queueUp = up
+            state.queueDel.removeAll(where: drop)
+            state.delTs = state.delTs.filter { !drop($0.key) }
+            // What has synced under the old name is Drive's game's, not here now.
+            for k in was { state.sigs[k] = nil; state.rmt[k] = nil }
+            state.tomb.removeAll { $0.name == new }
+            state.ren.removeAll { $0.from == new }
+            saveState()
+            return
+        }
+        renamedAway.insert(old)
+        let pairs = zip(was, now)
             .filter { parseDriveFileName($0.0) != nil && !state.queueDel.contains($0.0) }
         let oldKeys = pairs.map(\.0), newKeys = pairs.map(\.1)
         for (f, t) in pairs {
@@ -783,6 +812,9 @@ final class DriveSync: ObservableObject {
 
     // MARK: exclusive runs
 
+    /// Drive's files as the sync under way found them.
+    private var syncListing: Set<String>?
+
     /// Drive operations run one at a time; a busy engine defers work, never
     /// drops it.
     @MainActor
@@ -792,6 +824,7 @@ final class DriveSync: ObservableObject {
         let t = Task { @MainActor in
             await prev?.value
             await fn()
+            self.syncListing = nil
             self.runs -= 1
         }
         chain = t
@@ -809,6 +842,14 @@ final class DriveSync: ObservableObject {
         debounce?.invalidate(); debounce = nil
         cap?.invalidate(); cap = nil
         await runExclusive { await self.flushInner() }
+        if pullAfterFlush { pullAfterFlush = false; await pull() }
+    }
+    /// A save held back until a pull settles it (uploadOne), asked for once each.
+    private var pullAfterFlush = false
+    private var unseenAsked = Set<String>()
+    /// Held until the player switches or closes the game.
+    func saveHeld(_ key: String) -> Bool {
+        unseenAsked.contains(key) && state.queueUp.contains(key) && state.sigs[key] == nil
     }
 
     @MainActor
@@ -898,8 +939,10 @@ final class DriveSync: ObservableObject {
         setStatus(.syncing)
         do {
             var remote = try await listMap(); try live()
-            await settleRomClashes(remote)
-            var lib = mergeLibrary(try await readLibrary(&remote, live: live), localLibrary())
+            syncListing = Set(remote.map.keys)
+            let library = try await readLibrary(&remote, live: live); try live()
+            await settleRomClashes(remote, library)
+            var lib = mergeLibrary(library, localLibrary())
             try live()
             // A tombstone the merge dropped: a later play elsewhere says the
             // delete was not meant; its queued file deletes are cancelled.
@@ -933,6 +976,8 @@ final class DriveSync: ObservableObject {
                 state.queueRen.removeAll { $0 == r }
             }
             for name in state.queueDel {
+                // Waiting to move aside: Drive's file of that name is not its own.
+                if let g = parseDriveFileName(name)?.game, romClashHeld.contains(g) { continue }
                 let r = remote.map[name]
                 let asked = state.delTs[name] ?? 0
                 let outranked = r != nil && asked != 0 && (Self.parseTime(r!.modifiedTime) ?? 0) > asked
@@ -1028,6 +1073,14 @@ final class DriveSync: ObservableObject {
             return
         }
         let bytes = readSyncBytes(name)
+        // Nor does a save of a game added here from its file go over one of
+        // the account's this device has never had: the pull brings that down
+        // and keeps this one aside, or offers the switch in play.
+        if bytes != nil, parsed?.kind == "save" || parsed?.kind == "save2", let r0 = remote.map[name], r0.gen >= gen,
+           state.sigs[name] == nil, state.rmt[name] == nil, !handoffForce.contains(name) {
+            if unseenAsked.insert(name).inserted { pullAfterFlush = true }
+            return
+        }
         // A session another device wrote since this one last saw Drive's
         // copy is not written over unseen: the pull after decides.
         let forced = handoffForce.remove(name) != nil
@@ -1063,10 +1116,12 @@ final class DriveSync: ObservableObject {
         var queuedMissing = false
         do {
             var remote = try await listMap(); try live()
+            syncListing = Set(remote.map.keys)
             if firstListing == nil { firstListing = remote }
             try await syncSaveHook(remote, live: live)
-            await settleRomClashes(remote)
-            var lib = mergeLibrary(try await readLibrary(&remote, live: live), localLibrary())
+            let library = try await readLibrary(&remote, live: live); try live()
+            await settleRomClashes(remote, library)
+            var lib = mergeLibrary(library, localLibrary())
             try live()
 
             // Remote renames first, oldest first so chains replay in order.
@@ -1080,7 +1135,7 @@ final class DriveSync: ObservableObject {
                 let rk = "rom:" + r.from
                 if state.sigs[rk] == nil, let theirs = remote.map["rom:" + r.to], let mine = readSyncBytes(rk),
                    Self.romDiffers(theirs, mine) {
-                    if !(await moveClashAside(r.from, mine, remote)) { renPending.insert(r.from) }
+                    if !(await moveClashAside(r.from, mine, remote, lib)) { renPending.insert(r.from) }
                     continue
                 }
                 guard let moved = applyRemoteRename(r.from, r.to) else { renPending.insert(r.from); continue }
@@ -1288,17 +1343,26 @@ final class DriveSync: ObservableObject {
     /// other's save. The one here moves to the first free numbered name with
     /// all it has and goes up as a game of its own; Drive's keeps the name.
     /// `sigs` holds a ROM once this device has synced it: those are left.
+    /// `library` is Drive's.
     @MainActor
-    private func settleRomClashes(_ remote: Listing) async {
+    private func settleRomClashes(_ remote: Listing, _ library: DriveLibrary) async {
         romClashHeld = []
         driveRomSha = [:]
         for (name, f) in remote.map where name.hasPrefix("rom:") {
             if let s = f.sha256 { driveRomSha[String(name.dropFirst(4))] = s }
         }
+        let merged = mergeLibrary(library, localLibrary())
+        // Drive as the renames queued here will leave it.
+        var files = remote
+        for r in state.queueRen where files.map[r.to] == nil {
+            if let f = remote.map[r.from] { files.map[r.to] = f }
+        }
         for (key, p) in localSyncFiles() where p.kind == "rom" {
             guard let f = remote.map[key], state.sigs[key] == nil, let bytes = readSyncBytes(key),
                   Self.romDiffers(f, bytes) else { continue }
-            await moveClashAside(p.game, bytes, remote)
+            await moveClashAside(p.game, bytes, files, merged,
+                                 theirs: library.recents.first { $0.string("name") == p.game }
+                                     ?? Lib.entry(name: p.game, ts: 1, imp: nil, gen: 0))
         }
     }
 
@@ -1311,13 +1375,20 @@ final class DriveSync: ObservableObject {
 
     /// The game here goes to the first free numbered name, with all it has,
     /// and up as a game of its own. False, and held, when it could not move.
+    /// `theirs`: the library entry of the game whose name it was, a tile here
+    /// at once and not from the next pull on, so no rename lands on the name.
     @MainActor
     @discardableResult
-    private func moveClashAside(_ game: String, _ bytes: Data, _ remote: Listing) async -> Bool {
+    private func moveClashAside(_ game: String, _ bytes: Data, _ remote: Listing, _ l: DriveLibrary,
+                                theirs: JSObject? = nil) async -> Bool {
         let lib = RomLibrary.shared
         let to = (2..<1000).lazy.map { RomLibrary.numberedName(game, $0) }.first { cand in
-            remote.map["rom:" + cand] == nil && !lib.recents.contains { $0.string("name") == cand }
-                && !lib.hasAnyLocalRecord(cand)
+            // A deleted name's tombstone would take the game, a renamed
+            // one's marker would carry it on.
+            if l.tomb.contains(where: { $0.name == cand }) || l.ren.contains(where: { $0.from == cand || $0.to == cand })
+                || l.recents.contains(where: { $0.string("name") == cand }) { return false }
+            return !RomLibrary.perGameKeys(cand).all.contains { remote.map[$0] != nil }
+                && !lib.recents.contains { $0.string("name") == cand } && !lib.hasAnyLocalRecord(cand)
         }
         guard let to, let moved = applyRemoteRename(game, to), moved > 0,
               !RomLibrary.hasKey("rom:" + game) else {
@@ -1333,7 +1404,7 @@ final class DriveSync: ObservableObject {
                 var o = r
                 o["name"] = .string(to)
                 return o
-            }
+            } + (theirs.map { [$0] } ?? [])
         }
         lib.noteRomSize(to, bytes.count)
         saveState()
@@ -1435,9 +1506,11 @@ final class DriveSync: ObservableObject {
         handoffStash = (held, kept + news)
         for n in news where n.key == "stateauto:" + held { state.rmt[n.key] = n.f.modifiedTime }
         if state.queueUp.contains("stateauto:" + held) { queuedMissing = true }
-        let seen = held + "|" + news.map(\.f.modifiedTime).joined(separator: "|")
-        if handoffOffered != seen {
-            handoffOffered = seen
+        // Per file: the next pull finds the save without the session, which
+        // was marked seen above.
+        let fresh = news.map { $0.key + "@" + $0.f.modifiedTime }.filter { !handoffOffered.contains($0) }
+        if !fresh.isEmpty {
+            handoffOffered.formUnion(fresh)
             AppModel.shared.toast("“\(Self.display(held))” was played on \(where_) since you opened it here",
                                   action: ("Switch", { [weak self] in Task { @MainActor in await self?.switchToHandoff(held) } }),
                                   duration: 12)
@@ -1461,7 +1534,7 @@ final class DriveSync: ObservableObject {
         guard GameSession.shared.game?.fileName == game, let stash = handoffStash, stash.game == game,
               !romClashHeld.contains(game) else { return }
         handoffStash = nil
-        handoffOffered = ""
+        handoffOffered.removeAll()
         state.queueUp.removeAll { handoffKeys(game).contains($0) }
         saveState()
         let wasPlaying = AppModel.shared.screen == .play

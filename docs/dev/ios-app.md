@@ -74,8 +74,10 @@ pull to sync against the fake Drive.
 kept aside when Drive's replaces it.
 `ios/e2e/drive-clash.mjs`: another device's rename passes a different game
 of the old name by, Keep both takes a name still free, a game in memory
-held by a name clash is offered no hand-off, and the boot's ring comes down
-after quiet pulls. `ios/e2e/pause-hold.mjs`: an audio interruption's end
+held by a name clash is offered no hand-off, the boot's ring comes down
+after quiet pulls, and a game added here that the account has too leaves the
+account's save alone: saved in, renamed, reset or moved aside.
+`ios/e2e/pause-hold.mjs`: an audio interruption's end
 leaves the game to a sheet opened during it, and one during a clip export
 keeps the game paused after it.
 
@@ -289,7 +291,8 @@ holiday icons; `-sheet link-transfer[:crown]` shows the transfer scene
 `pad-connect`, then `nav-up|down|left|right|a|b` (DebugEvents.swift).
 `-add-files DIR` hands every file in Documents/DIR to Add games as if
 picked together; `-read-delay SECONDS` makes each picked file that slow to
-read, as one still in iCloud.
+read, as one still in iCloud. `-game-action rename:Game.gb:New` or
+`delete:Game.gb` does that to a library game at launch.
 
 ## Nintendo DS in the app
 

@@ -192,6 +192,12 @@ struct DingbatApp: App {
                                          atomically: true, encoding: .utf8)
             }
         }
+        // `-game-action rename:Game.gb:New` or `delete:Game.gb`.
+        if let act = value("-game-action")?.components(separatedBy: ":"), act.count > 1,
+           let e = entries.first(where: { $0.fileName == act[1] }) {
+            if act[0] == "delete" { HomeActions.delete(e) }
+            else if act.count > 2 { HomeActions.rename(e, to: act[2]) }
+        }
         // `-add-files DIR`: every file in Documents/DIR, as picked together
         // in Add games (one file: added and opened).
         if let dir = value("-add-files") {

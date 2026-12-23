@@ -1,7 +1,8 @@
 // Two games of one name, and the boot's ring, on the iOS app in a headless
 // simulator against a fake Drive (web/e2e/fakedrive.mjs); the web's fixes of
-// 2026-12-16 (tools/formal/FINDINGS.md, "Fixed (2026-12-16)"). Nothing leaves
-// the machine, and the app runs muted.
+// 2026-12-16 (tools/formal/FINDINGS.md, "Fixed (2026-12-16)"), and a game
+// added here that the account has too. Nothing leaves the machine, and the
+// app runs muted.
 //
 //   node ios/e2e/drive-clash.mjs <Dingbat.app (Debug)> [simulator udid]
 //
@@ -15,6 +16,15 @@
 //            hand-off of that game's save is offered.
 //   ring     Two quiet pulls queued while the boot's tokeninfo is out: the
 //            boot's ring comes down once they are done.
+//   added    The file of a game only on Drive, here and saved in while it is
+//            played: offered Drive's save once, not sent over it; closed,
+//            Drive's lands and this one is kept.
+//   first    Renamed before its first sync: Drive's game keeps its name and
+//            its save.
+//   away     Moving aside, a different "Game" passes over a "(2)" deleted
+//            here before Drive heard of it.
+//   reset    A reset of a different "Pocket", in memory and so not moved
+//            aside yet, leaves Drive's save.
 // CASES=rename,keep runs only those.
 
 import { createServer } from "node:http";
@@ -29,12 +39,14 @@ const APP = process.argv[2];
 const UDID = process.argv[3] || process.env.SIMDEV || "20B3E400-B140-4C0D-A981-A87BDBEDAEF9";
 const BUNDLE = "com.mattrb.dingbat";
 const ROMS = new URL("../../tests/roms/", import.meta.url).pathname;
-const CASES = (process.env.CASES || "rename,keep,handoff,ring").split(",");
+const CASES = (process.env.CASES || "rename,keep,handoff,ring,added,first,away,reset").split(",");
 if (!APP) { console.error("usage: node ios/e2e/drive-clash.mjs <Dingbat.app> [udid]"); process.exit(2); }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const simctl = (...a) => execFileSync("xcrun", ["simctl", ...a], { encoding: "utf8" });
-const trySimctl = (...a) => { try { return simctl(...a); } catch { return ""; } };
+const trySimctl = (...a) => {
+  try { return execFileSync("xcrun", ["simctl", ...a], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); } catch { return ""; }
+};
 const post = (name) => simctl("spawn", UDID, "notifyutil", "-p", "com.mattrb.dingbat.debug." + name);
 // DebugEvents' state: bit 0 paused, 2 a game, 3 the sync's ring.
 const state = () => Number(simctl("spawn", UDID, "notifyutil", "-g", "com.mattrb.dingbat.debug.state").trim().split(/\s+/).pop());
@@ -100,12 +112,22 @@ const install = (roms, args) => {
       writeFileSync(join(games(), name, "rom.sav"), save);
     }
   }
-  return () => {
-    appLog?.stop();
-    appLog = streamAppLog(UDID, log());
-    execFileSync("xcrun", ["simctl", "launch", UDID, BUNDLE, "-audio.muted", "YES",
-                           "-debug-events", ...args], { env: simEnv });
-  };
+  return () => launch(...args);
+};
+const launch = (...args) => {
+  trySimctl("terminate", UDID, BUNDLE);
+  appLog?.stop();
+  appLog = streamAppLog(UDID, log());
+  execFileSync("xcrun", ["simctl", "launch", UDID, BUNDLE, "-audio.muted", "YES",
+                         "-debug-events", ...args], { env: simEnv });
+};
+// The sync state as this account's, before a launch: every field, or the app
+// takes none of it.
+const syncState = (o) => {
+  mkdirSync(games(), { recursive: true });
+  writeFileSync(join(games(), "../gdrive_sync.json"), JSON.stringify({
+    acct: "acct1", queueUp: [], queueDel: [], queueRen: [], tomb: [], ren: [], sigs: {}, rmt: {}, delTs: {},
+    parked: {}, connected: false, tokenExp: 0, saveHook: { url: "", ts: 0, dirty: false }, ...o }));
 };
 // The app's log, streamed from each launch (applog.mjs).
 let appLog = null;
@@ -214,6 +236,77 @@ try {
     await until("the pulls", () => drive.log.filter((e) => e.method === "GET" && !e.name).length >= 2, 20000);
     await sleep(4000);
     assert.equal(state() & 8, 0, "the ring is down");
+  });
+
+  const theAccounts = (name, rom, bytes) => {
+    seed("rom:" + name, rom);
+    seed("save:" + name, bytes);
+    seedLibrary({ recents: [{ name, ts: Date.now() - 60000 }] });
+  };
+  const saved = (name) => { try { return readFileSync(join(games(), name, "rom.sav")); } catch { return null; } };
+  const is = (got, v, what) => assert.ok(got?.equals(save(v)), what + " (" + (got ? got[0] : "missing") + ")");
+
+  await run("added", async () => {
+    theAccounts("Game.gb", A, save(0x42));
+    const start = install({ "Game.gb": [A, save(5)] }, ["-drive-stub", base, "-autoplay", "Game.gb", "-home-after", "6"]);
+    syncState({ queueUp: ["save:Game.gb"] });
+    start();
+    await until("its session on Drive", () => drive.get("stateauto:Game.gb"));
+    await sleep(8000);
+    is(saved("Game.gb"), 5, "this one here, until asked");
+    is(drive.get("save:Game.gb")?.bytes, 0x42, "Drive's save as it was");
+    assert.equal(appToasts().filter((t) => t.includes("since you opened it here")).length, 1, "one offer");
+    launch("-drive-stub", base);
+    await until("Drive's save here", () => saved("Game.gb")?.equals(save(0x42)));
+    await sleep(3000);
+    is(drive.get("save:Game.gb")?.bytes, 0x42, "Drive's save after");
+    const kept = JSON.parse(readFileSync(join(games(), "Game.gb/oldsave.json"), "utf8"));
+    assert.equal(Buffer.from(kept.data ?? "", "base64")[0], 5, "this one kept");
+  });
+
+  await run("first", async () => {
+    theAccounts("Game.gb", A, save(0x42));
+    const start = install({ "Game.gb": [A, save(5)] }, ["-game-action", "rename:Game.gb:Mine"]);
+    syncState();
+    start();
+    await until("the rename", () => existsSync(join(romsDir(), "Mine.gb")));
+    await sleep(1000);
+    launch("-drive-stub", base);
+    await until("it on Drive under its name", () => drive.get("save:Mine.gb"));
+    await sleep(3000);
+    is(drive.get("save:Game.gb")?.bytes, 0x42, "Drive's save as it was");
+    is(drive.get("save:Mine.gb").bytes, 5, "and this one's");
+    is(saved("Mine.gb"), 5, "here too");
+  });
+
+  await run("away", async () => {
+    theAccounts("Game.gb", A, save(0x42));
+    const start = install({ "Game.gb": [B, save(5)], "Game (2).gb": [C] }, ["-game-action", "delete:Game (2).gb"]);
+    syncState();
+    start();
+    await until("the (2) gone", () => !existsSync(join(romsDir(), "Game (2).gb")));
+    await sleep(1000);
+    launch("-drive-stub", base);
+    await until("this device's game on Drive", () => drive.get("save:Game (3).gb") ?? drive.get("save:Game (2).gb"));
+    await sleep(3000);
+    is(drive.get("save:Game (3).gb")?.bytes, 5, "past the deleted name");
+    is(saved("Game (3).gb"), 5, "and here");
+    is(drive.get("save:Game.gb")?.bytes, 0x42, "Drive's save as it was");
+  });
+
+  await run("reset", async () => {
+    theAccounts("Pocket.gb", B, save(0x44));
+    let open;
+    gate = new Promise((r) => { open = r; });
+    const start = install({ "Pocket.gb": [A] }, ["-drive-stub", base, "-autoplay", "Pocket.gb", "-home-after", "3"]);
+    syncState({ queueDel: ["save:Pocket.gb"], delTs: { "save:Pocket.gb": Date.now() } });
+    start();
+    await until("the game paused at home", () => (state() & 5) === 5, 30000);
+    await sleep(1500);
+    open();
+    await until("a sync round", () => drive.log.filter((e) => e.method === "GET" && !e.name).length >= 2, 30000);
+    await sleep(8000);
+    is(drive.get("save:Pocket.gb")?.bytes, 0x44, "Drive's save is the other game's");
   });
 } finally {
   trySimctl("terminate", UDID, BUNDLE);
