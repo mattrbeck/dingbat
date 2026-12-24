@@ -213,7 +213,6 @@ struct HomeView: View {
         VStack(spacing: 0) {
             LibraryHead(countText: countText, underHero: underHero) { importing = true }
                 .frame(maxWidth: layout.width)
-                .homeRise(0.28)
             let columns = Array(repeating: GridItem(.fixed(layout.track), spacing: layout.gap, alignment: .top),
                                 count: layout.fit)
             // On phones the bar sticks under the top bar while the grid
@@ -221,9 +220,8 @@ struct HomeView: View {
             LazyVStack(spacing: 0, pinnedViews: wide ? [] : [.sectionHeaders]) {
                 Section {
                     LazyVGrid(columns: columns, alignment: .leading, spacing: layout.gap) {
-                        ForEach(Array(rows.enumerated()), id: \.element.id) { i, e in
+                        ForEach(rows) { e in
                             LibraryTile(entry: e, pictureGen: library.pictureGen)
-                                .homeRise(0.32 + 0.04 * Double(min(i, 4)))
                                 .transition(Self.tileChange)
                         }
                     }
@@ -253,7 +251,6 @@ struct HomeView: View {
                         }
                     }
                     }
-                    .homeRise(0.28)
                 }
             }
             if rows.isEmpty && filter.active {

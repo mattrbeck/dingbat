@@ -579,14 +579,21 @@ final class DriveSync: ObservableObject {
     func localSyncFiles() -> [String: (game: String, kind: String)] {
         var out: [String: (String, String)] = [:]
         let fm = FileManager.default
-        var games = Set((try? fm.contentsOfDirectory(atPath: RomLibrary.gamesDir.path)) ?? [])
-        for f in (try? fm.contentsOfDirectory(atPath: RomLibrary.romsDir.path)) ?? []
-        where RomLibrary.romExtensions.contains((f as NSString).pathExtension.lowercased()) {
-            games.insert(f)
-        }
+        // Each folder listed once: a pull does this three times on the main
+        // thread, and asking after every key a game could have took 70 ms a
+        // time for 63 games (now under 4), a freeze at every launch.
+        let folders = Set((try? fm.contentsOfDirectory(atPath: RomLibrary.gamesDir.path)) ?? [])
+        let roms = Set((try? fm.contentsOfDirectory(atPath: RomLibrary.romsDir.path)) ?? [])
+        let games = folders.union(roms.filter { RomLibrary.romExtensions.contains(($0 as NSString).pathExtension.lowercased()) })
         for g in games {
-            for k in RomLibrary.perGameKeys(g).all {
-                guard let p = parseDriveFileName(k), RomLibrary.hasKey(k) else { continue }
+            var keys = roms.contains(g) ? ["rom:" + g] : []
+            if folders.contains(g) {
+                let dir = RomLibrary.gamesDir.path + "/" + g
+                keys += ((try? fm.contentsOfDirectory(atPath: dir)) ?? []).compactMap { RomLibrary.folderKeys[$0]?(g) }
+            }
+            for k in keys {
+                // (a name that reads as another game's key is asked after)
+                guard let p = parseDriveFileName(k), p.game == g || RomLibrary.hasKey(k) else { continue }
                 out[k] = p
             }
         }
@@ -1167,6 +1174,7 @@ final class DriveSync: ObservableObject {
         let live = guardSession()
         client.live = live
         if !silent { setStatus(.syncing) }
+        if drawn == nil { drawn = (state.rmt, state.sigs, state.queueDel) }
         var queuedMissing = false
         do {
             var remote = try await listMap(); try live()
@@ -1174,6 +1182,8 @@ final class DriveSync: ObservableObject {
             if firstListing == nil { firstListing = remote }
             try await syncSaveHook(remote, live: live)
             let library = try await readLibrary(&remote, live: live); try live()
+            // Drive has answered; what it changes here waits for the opening.
+            await LaunchIntro.shared.landed(); try live()
             await settleRomClashes(remote, library)
             var lib = mergeLibrary(library, localLibrary())
             try live()
@@ -1366,7 +1376,7 @@ final class DriveSync: ObservableObject {
                                          ("ts", .number(min(e.number("ts") ?? 0, (m.ts != 0 ? m.ts : 1) - 1)))])
                     }
                 }
-                return recents
+                return recents == here ? nil : recents  // nothing new: no write, no redraw
             }
             if !libraryUnchanged(lib, remote) { try await writeLibrary(lib, remote, readFrom: remote) }
             try live()
@@ -1381,8 +1391,15 @@ final class DriveSync: ObservableObject {
         refreshStatus()
         if !silent && status == .syncing { setStatus(.done) }
         if queuedMissing { scheduleFlush() }
-        RomLibrary.shared.pictureGen += 1
+        // A pull that found nothing new, as most do, must not have every tile
+        // read its picture again.
+        let now = (state.rmt, state.sigs, state.queueDel)
+        if drawn! != now { drawn = now; RomLibrary.shared.pictureGen += 1 }
     }
+    /// What Drive held (driveHasRom, and the saves a session answers to) when
+    /// a pull last had the home screen drawn again. Kept over a pull that
+    /// failed part-way: the next one still owes it.
+    private var drawn: (rmt: [String: String], sigs: [String: String], queueDel: [String])?
 
     /// Another device's rename, applied here: every record moves; a
     /// collision keeps both unless the bytes match. Nil when the game is

@@ -629,6 +629,23 @@ final class RomLibrary: ObservableObject {
         return []
     }
 
+    /// Which key each file of a game's folder is stored under, for those that
+    /// sync (files(forKey:) the other way round).
+    static let folderKeys: [String: (String) -> String] = {
+        var out: [String: (String) -> String] = [
+            "frame.jpg": { "frame:" + $0 },
+            "rom.sav": { "save:" + $0 },
+            "rom-p2.sav": { "save:" + $0 + "-p2" },
+            "session.state": { "stateauto:" + $0 },
+            "oldsave.json": { "oldsave:" + $0 },
+        ]
+        for s in 0..<numStateSlots {
+            out["state\(s).state"] = { slotStateKey($0, s) }
+            out["state\(s).meta.json"] = { slotMetaKey($0, s) }
+        }
+        return out
+    }()
+
     static func hasKey(_ k: String) -> Bool {
         guard let f = files(forKey: k).first else { return false }
         return FileManager.default.fileExists(atPath: f.path)

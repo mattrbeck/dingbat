@@ -41,7 +41,7 @@ import notify
 /// menu has been drawn part-way in, bit 41 part-way out, bit 42 either with
 /// its growth or slide (never under Reduce Motion), bit 43 the picture is dimmed
 /// (PictureVeil), bit 44 Reduce Motion is on, bit 45 the home screen is
-/// still arriving (Flights: a tile laid out now starts hidden).
+/// still arriving (Flights.arriving).
 enum DebugEvents {
     static let prefix = "com.mattrb.dingbat.debug."
     private static var stateToken: Int32 = 0

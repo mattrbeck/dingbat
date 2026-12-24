@@ -70,6 +70,15 @@ final class LaunchIntro: ObservableObject {
     }
     private var started = false
 
+    /// The opening is over (at once where there is none): for work on the
+    /// main thread that can wait, since the bat stands still for it.
+    @MainActor
+    func landed() async {
+        while active {
+            guard (try? await Task.sleep(nanoseconds: 50_000_000)) != nil else { return }
+        }
+    }
+
     /// The brand's logo stands down while its copy is in the air.
     var hidesBrand: Bool { active }
 }
