@@ -51,6 +51,11 @@ differing audio. Exit status is 0 when every dingbat variant passes. A suite
 writes `out/suites/<tag>/index.json` (one row per game, logs beside it); a
 second suite with the same `--tag` extends it.
 
+The nightly runs under launchd, which macOS keeps out of `~/Documents`: with
+the library there every game is an ERROR (`Operation not permitted`) until
+the train's Python and `/bin/bash` get Full Disk Access, or
+`PLAYTEST_LIBRARY` names a copy of the ROMs somewhere else.
+
 ## Testing a change against the corpus: the train
 
 When several changes (or several agents) want the whole corpus, don't run a
