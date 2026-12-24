@@ -101,8 +101,17 @@ final class NativeTouchesUITests: XCTestCase {
     /// row still on its way in lands where the row was.
     private func openMenu(_ app: XCUIApplication) {
         let menu = app.buttons["Menu"].firstMatch
-        // A bar folded off the top: a tap on the picture brings it down.
-        if !menu.isHittable { app.otherElements["Game screen"].firstMatch.tap() }
+        // A bar folded off the top: a tap on the picture brings it down, and
+        // a tap on the button still sliding in with it lands beside it.
+        if !menu.isHittable {
+            app.otherElements["Game screen"].firstMatch.tap()
+            var was = CGRect.null
+            until("the bar comes down") {
+                let f = menu.frame
+                defer { was = f }
+                return f == was && menu.isHittable
+            }
+        }
         menu.tap()
         until("the menu opens") { menuOpen }
         let row = app.buttons["Library"].firstMatch
@@ -166,8 +175,7 @@ final class NativeTouchesUITests: XCTestCase {
         XCTAssertFalse(dimmed)
         pause.tap()
         until("paused again dims again") { paused && dimmed }
-        app.buttons["Menu"].firstMatch.tap()
-        until("the menu opens") { menuOpen }
+        openMenu(app)
         app.buttons["Save States"].firstMatch.tap()
         XCTAssertTrue(app.buttons["Close"].firstMatch.waitForExistence(timeout: 5))
         until("under a sheet the picture is not dimmed") { !dimmed }
@@ -176,9 +184,8 @@ final class NativeTouchesUITests: XCTestCase {
         XCTAssertTrue(paused, "the player's pause outlives the sheet")
     }
 
-    /// Back home from a game, the page's rise ends: while it lasts a tile
-    /// scrolled in starts hidden, and it once never ended, so every scroll
-    /// showed an empty library.
+    /// Back home from a game, the page's rise ends: while it lasts, what is
+    /// laid out starts hidden, and it once never ended.
     func testHomeArrivalEnds() {
         let app = launch()
         post("home")
@@ -423,15 +430,17 @@ final class NativeTouchesUITests: XCTestCase {
     /// A toast raised while a sheet is up shows once, on the sheet: the root
     /// stack underneath stays hidden while the sheet draws its own.
     func testToastOverASheetShowsOnce() {
-        let app = launch(["-sheet", "states"])
+        // Raised with the sheet up and held a minute: Save's own toast is gone
+        // in 2.2 s, about when XCTest gets to counting it.
+        let app = launch(["-sheet", "states", "-toast", "Held"])
         let save = app.buttons["Save"].firstMatch
         XCTAssertTrue(save.waitForExistence(timeout: 10), "Save States' Save")
-        save.tap()
-        let toast = app.staticTexts.matching(NSPredicate(format: "label == %@", "Saved to slot 1"))
-        XCTAssertTrue(toast.firstMatch.waitForExistence(timeout: 3), "the toast shows over the sheet")
+        let toast = app.staticTexts.matching(NSPredicate(format: "label == %@", "Held"))
+        XCTAssertTrue(toast.firstMatch.waitForExistence(timeout: 10), "the toast shows over the sheet")
+        XCTAssertTrue(save.exists, "the sheet is still up")
         snap(app, "toast-over-sheet")
         let n = toast.count
-        print("NATIVE: \"Saved to slot 1\" drawn \(n) time(s)")
+        print("NATIVE: a toast over a sheet drawn \(n) time(s)")
         XCTAssertEqual(n, 1, "one toast, not one on the sheet and one behind it")
         app.buttons["Close"].firstMatch.tap()
         XCTAssertTrue(save.waitForNonExistence(timeout: 3), "the sheet closes")

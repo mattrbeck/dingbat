@@ -121,6 +121,8 @@ const freshLaunch = (game, extra = []) => {
   };
 };
 const post = (name) => simctl("spawn", UDID, "notifyutil", "-p", "com.mattrb.dingbat.debug." + name);
+// DebugEvents.swift: bit 0 paused, bit 2 a game running.
+const state = () => Number(simctl("spawn", UDID, "notifyutil", "-g", "com.mattrb.dingbat.debug.state").trim().split(/\s+/).pop());
 const uploads = (game, from = 0) => drive.log.slice(from)
   .filter((e) => e.who === "ios" && e.name === "frame:" + game && e.method !== "GET");
 const calls = (from = 0) => [...new Set(drive.log.slice(from).filter((e) => e.who === "ios")
@@ -194,7 +196,8 @@ try {
   down = true;
   const from3 = drive.log.length;
   const three = freshLaunch(GAME2, ["-autoplay", GAME2]);
-  await sleep(8000);  // the game runs; going away pauses it and stores its picture
+  await until("the game to run", () => (state() & 5) === 4, 60000);
+  await sleep(5000);  // to its first screen; going away pauses it and stores its picture
   simctl("launch", UDID, "com.apple.Preferences");
   await until("the game's own picture", () => existsSync(three.frame), 15000);
   assert.ok(!readFileSync(three.frame).equals(picture), "the game's own screen, not Drive's picture");
