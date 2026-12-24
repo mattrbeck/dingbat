@@ -58,6 +58,11 @@ stored save is the one it was taken with (`saveSig`, `resumeSessionFor`): a
 game that has saved since boots from that save, so a snapshot can never
 roll a save back. The page reloaded, the hero is closed.
 
+A game switch or close waits for an in-flight session write. On failure,
+the latest snapshot becomes eligible for retry even without another frame.
+If the retry also fails, the game stays in memory and a message explains
+why. Only a committed session can publish its preview or queue an upload.
+
 While the game runs, the session is also taken every minute of play
 (`CHECKPOINT_PLAY_MS`, a **checkpoint**), so a browser that crashes or is
 killed with the game on screen - no hide, no close, nothing to take it on -
@@ -80,6 +85,12 @@ a newer snapshot (Menu › Library, a switch) or a delete of the session is
 dropped (`sessionSnapTs`, `sessionEpoch`). Drive gets a checkpoint's session
 at most every `SESSION_UPLOAD_MS` (5 min); leaving the game sends the newest
 at once (`sessionUnsent`).
+
+A checkpoint retries a transient battery write failure once. The transaction
+that publishes it for Resume checks the stored battery signature. If the
+two differ, the last session stays in place and the checkpoint is kept as an
+earlier moment only. A later save never rolls back to the battery that
+was sent to the compression worker.
 
 Checkpoints are kept on this device only (`ckpts:<game>` index,
 `ckpt<slot>:<game>` records, nine slots), spread over *play* time, which the
@@ -133,23 +144,45 @@ clears: what later runs take shares two places (`CKPT_CRASH_ROOM`), so a
 checkpoint that crashes the game can be reopened any number of times and
 the moments before it are still there.
 
-**What the player sees.** Normally nothing: one crash and the next tap
-resumes the newest checkpoint, the case this is for. Two in a row
-(`CRASH_ASK_STREAK`) and a tap on the game (tile or hero) opens the sheet
-instead of resuming (`crashGate`): *“Game” stopped unexpectedly* - it
-closed without warning the last two times; if the moment it resumes from is
-the cause, pick an earlier one. The sheet is the Save States grid: *Latest*
-(the session) then each kept checkpoint, labelled by play time back (*4 min
-earlier*, *2 h earlier*) and the clock time, *Latest* chosen; **Resume**,
-and **Start from in-game save**. The same sheet, without the crash wording
-or the save button, is **Resume from Earlier** on the game's menu whenever
-it has checkpoints.
+**What the player sees.** After one crash, the next tap resumes the newest
+checkpoint. After two in a row (`CRASH_ASK_STREAK`), `crashGate` opens
+*“Game” stopped unexpectedly* instead: its moments, **Start from in-game
+save** and **Resume**. The game's menu opens the same sheet as **Save
+Center**, with the old save (`oldsave:`), **Export…** and **Restore from
+ZIP…** below the moments.
 
-A moment from before the last in-game save carries that older battery: the
-cell says *Before your last save*, the note under the grid says what
-happens, and choosing it keeps the newer save aside first (`keepOldSave`,
-*The save you replaced*) so **Restore Old Save** switches back
-(`resumeMoment`; loadRom's `resume.force` applies it despite the save).
+A moment from before the last in-game save says so, and takes that save back
+with it. Resume reads the moment, the battery and the old save again in one
+transaction (`prepareMoment`): changed since the sheet was drawn, nothing
+happens and the sheet opens afresh. The battery it replaces is kept for
+**Restore Old Save** first; a launch that then fails puts the previous old
+save back (`finishMoment`).
+
+**Leaving a game that will not store.** Closing or switching stores the
+session first, freeing other games' checkpoints for it but never a ROM
+(`putSession`). If it still fails, *Leave without saving your place?* asks
+(`flushOutgoingSession`): the player can always leave.
+
+**Export and restore.** An export of more than one file is a ZIP whose
+`info.json` gives, for each file of the game's progress, what kind of record
+it is, its times and its battery's signature, and the ROM's size and SHA-256
+(`exportPackage`). Adding that ZIP, or **Restore from ZIP…**, puts the
+progress back (`restoreExport`): into the library's game with those ROM
+bytes, whatever it is called; else with the ROM in the ZIP; else with the
+file the player picks, zipped or not. A game with progress of its own asks
+first: replace it, or keep both. Replacing takes over the kinds the export
+has, in one transaction, and keeps the battery it replaces. Exports from
+before the digest was added only bring their ROM and box art. The iOS app
+writes and reads the same file (`ExportCore.swift`, `Restore.swift`).
+
+A restore leaves a `restore:<game>` marker until a sync has uploaded it, so
+progress Drive already has under that name, and this device has not seen, is
+not replaced: the restored game moves to the next free name
+(`settleRomClashes`), never one that was deleted or renamed away. Files Drive
+holds as this device last wrote them are the restored game's own, left by an
+upload that failed half-way. If it cannot move yet, only that game waits. The
+rules for any game added here that the account has too
+([below](#a-game-added-here-that-the-account-has-too)) hold for it as well.
 
 The kicker over the name says where the game stands:
 

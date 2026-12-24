@@ -5729,32 +5729,6 @@ body.lib-has-games #home-notes {
   flex-shrink: 0;
 }
 
-/* ---- Resume from Earlier (the Save States grid, read-only) ---- */
-/* The note under the grid says what going back to the chosen moment does
-   to the in-game save; it is the only text that changes with the choice,
-   so it reads in the body colour, apart from the hint above. */
-.moments-note {
-  margin: -6px 0 16px;
-  color: var(--text);
-}
-
-#moments-from-save[hidden] {
-  display: none;
-}
-
-/* Alone, Resume still sits at the right, where Save States puts it. */
-#moments-modal .states-actions-right {
-  margin-left: auto;
-}
-
-.state-slot .moment-before-save {
-  font-size: 10px;
-  color: var(--text-dim);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .states-actions {
   display: flex;
   justify-content: flex-end;
@@ -8124,7 +8098,7 @@ body.nds-mode:not(.nds-rewind) .s-when-rewind {
   color: var(--text);
 }
 
-/* ---- Export (tile menu ▸ Export…) ----
+/* ---- Export (tile menu ▸ Export files…) ----
    A plain list of checkboxes: no cards, the headings (from five rows) are
    the only grouping. */
 .export-modal {
@@ -11935,3 +11909,98 @@ body:not(.running) #nds-off {
     opacity: 0;
   }
 }
+
+/* Save Center: the head and the footer stay, the moments scroll between. */
+#saves-center { width: 100%; margin-bottom: 16px; }
+#saves-center[hidden], #moments-modal [hidden] { display: none; }
+#home-restore { color: var(--accent); border: 0; box-shadow: none; min-height: 44px; margin: -8px 0; }
+#moments-modal .modal {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  padding: 0;
+  overflow: hidden;
+}
+.moments-head { padding: 20px 52px 12px 20px; }
+.moments-head h2, .moments-head p { margin: 0; overflow-wrap: anywhere; }
+.moments-head p { margin-top: 4px; }
+.moments-body { display: contents; }
+.moments-grid {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  padding: 2px 20px 14px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+.moments-grid .state-slot {
+  flex-direction: row;
+  align-items: center;
+  gap: 14px;
+}
+.moments-grid .slot-thumb { width: 112px; flex: none; }
+.moments-grid .slot-label { gap: 3px; min-width: 0; font-size: 12.5px; }
+.moments-grid .slot-label > span { white-space: normal; overflow-wrap: anywhere; }
+.moments-grid .slot-num { font-size: 15px; }
+.moment-before-save { color: var(--text); }
+.moments-more { padding: 12px 20px 0; border-top: 1px solid var(--border); }
+.moments-more .modal-toggle-row { margin-bottom: 12px; }
+.moments-files { display: flex; gap: 8px; }
+.moments-files .button { flex: 1; min-height: 36px; }
+/* Tall enough for the note, so Resume holds still as one comes and goes. */
+.moments-foot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px 16px;
+  min-height: 82px;
+  padding: 14px 20px 16px;
+}
+.moments-foot .button { min-height: 44px; min-width: 104px; }
+.moments-foot p { margin: 0; font-size: 12.5px; line-height: 1.4; color: var(--text); }
+#moments-modal.empty .moments-foot { display: none; }
+#moments-modal.empty .moments-more { padding-bottom: 20px; }
+#moments-modal.crash .moments-more { display: none; }
+#moments-modal.crash .moments-foot { border-top: 1px solid var(--border); }
+#moments-modal.crash.warns .moments-foot { grid-template-rows: minmax(35px, auto) auto; }
+#moments-modal.crash .moments-foot p { grid-column: 1 / 3; }
+#moments-modal.crash:not(.warns) .moments-foot p { display: none; }
+@media (max-width: 420px) {
+  #moments-modal { padding-inline: calc(12px + var(--safe-l)) calc(12px + var(--safe-r)); }
+  .moments-head { padding: 16px 50px 10px 14px; }
+  .moments-grid { padding-inline: 14px; }
+  .moments-more { padding-inline: 14px; }
+  .moments-foot { padding: 12px 14px 14px; }
+}
+@media (max-width: 359px) {
+  .moments-grid .slot-thumb { width: 84px; }
+  .moments-foot { gap: 10px 12px; min-height: 98px; }
+  .moments-foot .button { min-width: 88px; padding-inline: 10px; }
+  .moments-files .button { padding-inline: 6px; }
+}
+@media (max-height: 640px) {
+  #moments-modal { padding-block: calc(8px + var(--safe-t)) calc(8px + var(--safe-b)); }
+  #moments-modal .modal { max-height: calc(100dvh - 16px - var(--safe-t) - var(--safe-b)); }
+}
+/* A small phone: what is below the moments scrolls with them. */
+@media (max-width: 599px) and (max-height: 640px) {
+  #moments-modal .modal { grid-template-rows: auto minmax(0, 1fr) auto; }
+  .moments-body { display: block; overflow-y: auto; overscroll-behavior: contain; }
+  .moments-grid { overflow: visible; }
+  .moments-more { padding-bottom: 14px; }
+  .moments-foot { border-top: 1px solid var(--border); }
+}
+/* In landscape the moments scroll beside the rest. */
+@media (min-width: 600px) and (max-height: 640px) {
+  #moments-modal .modal {
+    max-width: 840px;
+    grid-template: auto minmax(0, 1fr) auto / minmax(0, 5fr) minmax(0, 6fr);
+  }
+  .moments-head { padding-right: 16px; }
+  .moments-grid { grid-area: 1 / 2 / 4 / 3; padding: 14px 52px 14px 4px; }
+  .moments-more { grid-area: 2 / 1; align-self: end; border: 0; }
+  .moments-foot { grid-area: 3 / 1; }
+  #moments-modal.crash .moments-foot { border: 0; }
+}
+#confirm-text { overflow-wrap: anywhere; }

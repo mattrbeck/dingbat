@@ -3,10 +3,11 @@
 // album read out of its save.
 
 import test from "node:test";
+import { webcrypto } from "node:crypto";
 import assert from "node:assert/strict";
 import zlib from "node:zlib";
 import vm from "node:vm";
-import { loadApp, u8, eq, settle, gameTiles } from "./helpers.mjs";
+import { loadApp, u8, eq, settle, gameTiles, fakeFile } from "./helpers.mjs";
 
 const fns = (app) => vm.runInContext(`({
   exportInventory, exportPackage, exportTicked, cameraPhotos, greyPng2, unzip,
@@ -140,7 +141,7 @@ test("more than one goes out as a zip, every file where the design puts it", asy
   assert.equal(info.game, "Crystal.gbc");
   assert.equal(info.system, "GBC");
   assert.equal(info.files.length, names.length - 1, "every other file, with its kind");
-  eq(info.files.find((f) => f.path === "Crystal.sav"), { path: "Crystal.sav", kind: "save" });
+  eq(info.files.find((f) => f.path === "Crystal.sav"), { path: "Crystal.sav", kind: "save", record: "battery", player: 0 });
 });
 
 // ── An export added back as a game ──────────────────────────────────────────
@@ -351,4 +352,196 @@ test("a short list has no headings", async () => {
   assert.equal(walk(modal).filter((e) => e.classList?.contains("export-subhead")).length, 0);
   eq(walk(modal).filter((e) => e.tagName === "INPUT").map((b) => [b.id, b.checked]),
      [["export-pick-rom", false], ["export-pick-states", true]]);
+});
+
+// The export of everything but the ROM, as the reader sees it.
+const exported = async (app, name, { kinds = null } = {}) => {
+  app.sandbox.crypto = webcrypto;
+  const items = (await fns(app).exportInventory(name)).filter((i) => kinds ? kinds.includes(i.kind) : i.kind !== "rom");
+  const id = await app.runIn("romIdentity")(app.idb.get("rom:" + name).data);
+  return fns(app).exportPackage(name, items, T, id);
+};
+const reread = async (app, pkg) => {
+  const zip = await fns(app).unzip(await pkg.blob.arrayBuffer());
+  return { zip, saved: await app.runIn("readProgress")(zip, await app.runIn("exportInfo")(zip)) };
+};
+
+test("an export puts back every save, state and moment, under whatever the game is called now", async () => {
+  const app = await loadApp();
+  seedEverything(app);
+  const pkg = await exported(app, "Crystal.gbc");
+  assert.equal(pkg.restores, true);
+  const { zip, saved } = await reread(app, pkg);
+  assert.equal(saved.game, "Crystal.gbc");
+  assert.equal(saved.exported, T);
+  const bytes = [[10, 11], [20], [30, 31, 32], [33], [40], [50], [52], [60]];
+  eq(saved.files.map((f) => [...f.data]), bytes);
+
+  const clean = await loadApp();
+  const rom = u8(1, 2, 3, 4), name = "Renamed.gbc";
+  clean.idb.set("rom:" + name, { data: rom });
+  const restore = clean.runIn("restoreProgress");
+  assert.equal(await restore(name, rom, saved.files), true);
+  const back = await clean.runIn("recoveryInventory")(name);
+  eq(back.files.map((f) => [...f.data]).sort((a, b) => a[0] - b[0]), bytes);
+  assert.equal(clean.idb.get("statemeta:" + name).ts, T);
+  assert.equal(clean.idb.get("statemeta:" + name).thumb, "data:image/webp;base64,AAEC");
+  for (const [key, marker] of [["sessionpic:", 41], ["ckpt0:", 51]]) {
+    const image = clean.idb.get(key + name);
+    assert.equal(new Uint8Array(await (image.blob || image.pic).arrayBuffer())[2], marker);
+  }
+  assert.equal(clean.idb.get("oldsave:" + name).why, "replaced");
+  assert.equal(await restore(name, rom, saved.files), false, "never over saves nobody was asked about");
+
+  app.idb.get("ckpt0:Crystal.gbc").bytes = u8(40);
+  const same = await reread(app, await exported(app, "Crystal.gbc"));
+  assert.equal(same.saved.files.length, 7, "a session that is also a checkpoint goes once");
+  const shared = app.runIn("recoveryPuts")("Crystal.gbc", same.saved.files);
+  eq(shared.get("ckpt0:Crystal.gbc").bytes, u8(40));
+  assert.equal(shared.get("ckpts:Crystal.gbc").list.length, 2);
+
+  zip.entries.find((e) => e.name === "Crystal.sav").crc ^= 1;
+  const info = await app.runIn("exportInfo")(zip);
+  await assert.rejects(app.runIn("readProgress")(zip, info), /Invalid/);
+});
+
+test("replacing keeps the save it replaces and what the export leaves out", async () => {
+  const from = await loadApp();
+  seedEverything(from);
+  const name = "Crystal.gbc", rom = u8(1, 2, 3, 4);
+  const only = async (...kinds) => (await reread(from, await exported(from, name, { kinds }))).saved.files;
+  const app = await loadApp();
+  app.idb.set("rom:" + name, { data: rom });
+  app.idb.set("save:" + name, u8(99));
+  app.idb.set("state:" + name + ":slot5", u8(55));
+  const restore = (files) => app.runIn("restoreProgress")(name, rom, files, { replace: true });
+
+  assert.equal(await restore(await only("save")), true);
+  eq([...app.idb.get("save:" + name)], [10, 11]);
+  eq([...app.idb.get("state:" + name + ":slot5")], [55], "no states in the export: these stay");
+  eq([...app.idb.get("oldsave:" + name).data], [99]);
+
+  assert.equal(await restore(await only("save", "states", "kept")), true);
+  assert.equal(app.idb.has("state:" + name + ":slot5"), false, "its states are the game's now");
+  eq([...app.idb.get("oldsave:" + name).data], [99], "the same battery displaces nothing");
+});
+
+test("restore refuses a changed game, a concurrent save and invalid slot keys, and rolls back on abort", async () => {
+  const app = await loadApp();
+  const name = "Test.gb", rom = u8(1, 2);
+  app.idb.set("rom:" + name, { data: rom });
+  const records = app.runIn("recoveryPuts");
+  const restore = app.runIn("restoreProgress");
+  app.idb.set("ckpts:Other.gb", { list: [], play: 0 });
+  const battery = { kind: "battery", player: 0, data: u8(4) };
+  const slot = { kind: "slot", slot: 1, data: u8(8) };
+  assert.throws(() => records(name, [battery, battery]), /Invalid/);
+  assert.throws(() => records(name, [{ ...slot, slot: "1" }]), /Invalid/);
+  assert.throws(() => records(name, [{ ...slot, kind: "rom" }]), /Invalid/);
+  const files = [battery, slot];
+  assert.equal(await restore(name, u8(3), files), false);
+  app.idb.set("stateauto:" + name, { bytes: u8(42) });
+  assert.equal(await restore(name, rom, files), false);
+  assert.equal(app.idb.has("save:" + name), false);
+  app.idb.delete("stateauto:" + name);
+  app.state.idbCommitError = () => new Error("disk full");
+  await assert.rejects(restore(name, rom, files), /disk full/);
+  assert.deepEqual([...app.idb.keys()].filter((k) => k.endsWith(name)), ["rom:" + name]);
+});
+
+test("an export is read only as what it says it is", async () => {
+  const app = await loadApp();
+  const pack = async (item, extra = [], over = {}) => {
+    const info = { app: "dingbat", game: "Game.gb", rom: { size: 2, sha256: "a".repeat(64) },
+      files: [{ path: "Game.sav", kind: "save", record: "battery", player: 0, ...item }], ...over };
+    const blob = app.runIn("ZipWrite.blob")([
+      { name: "info.json", data: new TextEncoder().encode(JSON.stringify(info)) },
+      { name: "Game.sav", data: u8(42) }, ...extra,
+    ]);
+    return reread(app, { blob });
+  };
+  assert.equal((await pack({})).saved.files[0].data[0], 42);
+  await pack({}, [{ name: "prints/a.png", data: u8(1) }]);
+  await assert.rejects(pack({ record: "rom" }), /Invalid/);
+  await assert.rejects(pack({ player: 7 }), /Invalid/);
+  await assert.rejects(pack({ path: "gone.sav" }), /Invalid/);
+  await assert.rejects(pack({ record: "session", picture: "a.svg" }, [{ name: "a.svg", data: u8(1) }]), /Invalid/);
+  await assert.rejects(pack({}, [], { game: "Game.exe" }), /Invalid/);
+});
+
+// ── Adding an export: where its saves go ───────────────────────────────────
+const fileOf = (name, bytes) => ({ name, arrayBuffer: async () => bytes.slice().buffer });
+const adder = async (kinds) => {
+  const from = await loadApp();
+  seedEverything(from);
+  const zip = new Uint8Array(await (await exported(from, "Crystal.gbc", { kinds })).blob.arrayBuffer());
+  const app = await loadApp();
+  app.sandbox.crypto = webcrypto;
+  app.api.printerPhotos = [];
+  app.runIn("storageReadyResolve()");
+  return { app, zip, add: async () => { app.runIn("handleZipFile")(fileOf("export.zip", zip)); await drain(); },
+           pick: async (name, bytes) => {
+             const [input] = picks(app);
+             input.files = [fakeFile(name, bytes)];
+             await input.dispatch("change");
+             await drain();
+           } };
+};
+// The pickers open now: pickFile keeps its input in the page until it is answered.
+const picks = (app) => app.document.body.children.filter((c) => c.tagName === "INPUT" && c.type === "file");
+const drain = async () => { for (let i = 0; i < 12; i++) await settle(); };
+const open = (app, id) => app.document.getElementById(id).classList.contains("open");
+const games = (app) => [...app.idb.keys()].filter((k) => k.startsWith("rom:")).sort();
+
+test("an export goes back into the library's own copy, renamed or not, asking for nothing", async () => {
+  const { app, add } = await adder(["save", "states"]);
+  app.idb.set("rom:My Crystal.gbc", { name: "My Crystal.gbc", data: u8(1, 2, 3, 4) });
+  app.idb.set("rom:Other.gbc", { name: "Other.gbc", data: u8(9, 9, 9, 9) });
+  await add();
+  eq([...app.idb.get("save:My Crystal.gbc")], [10, 11]);
+  eq(games(app), ["rom:My Crystal.gbc", "rom:Other.gbc"], "no second copy");
+  assert.ok(open(app, "moments-modal"));
+  assert.equal(picks(app).length, 0);
+});
+
+test("a game with saves of its own: replaced in place, or both kept, or left alone", async () => {
+  for (const answer of ["replace", "both", "cancel"]) {
+    const { app, add } = await adder(["save", "states"]);
+    app.idb.set("rom:Crystal.gbc", { name: "Crystal.gbc", data: u8(1, 2, 3, 4) });
+    app.idb.set("save:Crystal.gbc", u8(99));
+    await add();
+    assert.ok(open(app, "rom-clash-modal"));
+    assert.match(app.document.getElementById("rom-clash-replace-sub").textContent, /kept for 30 days/);
+    await app.document.getElementById("rom-clash-" + answer).dispatch("click");
+    await drain();
+    const at = (n) => app.idb.get("save:" + n) && [...app.idb.get("save:" + n)];
+    eq([at("Crystal.gbc"), at("Crystal (2).gbc")],
+       { replace: [[10, 11], undefined], both: [[99], [10, 11]], cancel: [[99], undefined] }[answer], answer);
+    assert.equal(games(app).length, answer === "both" ? 2 : 1);
+  }
+});
+
+test("a game not here: its file is asked for, judged by its bytes and not its name", async () => {
+  const { app, add, pick } = await adder(["save"]);
+  await add();
+  assert.match(app.document.getElementById("confirm-title").textContent, /Restore “Crystal”/);
+  await pick("Something.gbc", u8(7, 7, 7, 7));
+  assert.match(app.document.getElementById("confirm-title").textContent, /different game/);
+  eq(games(app), [], "a wrong file is not added");
+  await pick("crystal-dump.gb", u8(1, 2, 3, 4));
+  eq(games(app), ["rom:crystal-dump.gbc"], "under the extension it was played with");
+  eq([...app.idb.get("save:crystal-dump.gbc")], [10, 11]);
+});
+
+test("the file asked for may be zipped, and an export with its ROM asks for none", async () => {
+  const { app, add, pick } = await adder(["save"]);
+  await add();
+  const zipped = app.runIn("ZipWrite.blob")([{ name: "Crystal.gbc", data: u8(1, 2, 3, 4) }]);
+  await pick("crystal.zip", new Uint8Array(await zipped.arrayBuffer()));
+  eq([...app.idb.get("save:Crystal.gbc")], [10, 11]);
+
+  const whole = await adder(["rom", "save"]);
+  await whole.add();
+  assert.equal(picks(whole.app).length, 0);
+  eq([...whole.app.idb.get("save:Crystal.gbc")], [10, 11]);
 });

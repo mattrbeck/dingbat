@@ -404,10 +404,15 @@ Android Chrome crash, Safari's own Cmd-Q, a phone's frame pacing.
       the third tap opens *“Game” stopped unexpectedly*. Pick an earlier
       moment: it resumes there. Kill it again and the earlier moments are
       still listed.
-- [ ] **Resume from Earlier, past a save.** Save in game, play a minute, then
-      the game's menu → Resume from Earlier → a moment marked *Before your
-      last save*: it resumes there, and the menu offers Restore Old Save
+- [ ] **Save Center, past a save.** Save in game, play a minute, then
+      open Save Center from the game's menu. Pick a moment marked *Before
+      your last save* and tap Resume. The menu offers Restore Old Save
       (*The save you replaced*), which brings the newer save back.
+- [ ] **Export and restore on a phone.** Export a game, delete it, then
+      Restore from ZIP… on the empty library: both pickers open, the ZIP
+      and the game can be chosen from Files, and Save Center lists the same
+      moments with their pictures. In Safari and in the iOS app, and an
+      export of each restored in the other.
 
 ## State-machine fix round (tools/formal/FINDINGS.md)
 

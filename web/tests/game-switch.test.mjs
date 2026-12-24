@@ -1052,6 +1052,96 @@ test("Restart's flight goes dark on the way", async () => {
   assert.equal(app.runIn("paused"), false);
 });
 
+test("a switch waits for an in-flight menu write and retries its abort", async () => {
+  const app = await boot();
+  await play(app, "A.gba");
+  const gate = hold(app, "put", "stateauto:A.gba");
+  app.runIn("showMainMenu()");
+  await parked(gate);
+  let attempts = 0;
+  app.state.idbCommitError = (op, key) =>
+    op === "put" && key === "stateauto:A.gba" && ++attempts === 1 ? new Error("abort") : null;
+  const loading = app.runIn("launchRom('B.gba')");
+  await drain();
+  assert.equal(named(app), "A.gba");
+  gate.release();
+  await loading;
+  assert.equal(attempts, 2);
+  assert.ok(app.idb.get("stateauto:A.gba")?.bytes);
+  assert.equal(named(app), "B.gba");
+});
+
+const sessionFails = (app, error) => {
+  app.state.idbCommitError = (op, key) =>
+    op === "put" && key === "stateauto:A.gba" ? error() : null;
+};
+
+test("a session that will not store leaves the choice to the player", async () => {
+  const app = await boot();
+  await play(app, "A.gba");
+  sessionFails(app, () => new Error("abort"));
+  await goHome(app);
+  app.setConfirmResult(false);
+  await app.runIn("launchRom('B.gba')");
+  assert.equal(named(app), "A.gba", "stayed");
+  assert.match(app.document.getElementById("confirm-text").textContent, /“A” couldn’t be stored where it is now\.$/);
+  await app.runIn("removeFromDeviceAction('A.gba')");
+  assert.ok(app.idb.has("rom:A.gba"), "Remove waits for the same answer");
+  assert.ok(!app.toasts.some((t) => /another game started/.test(t)), "and blames nothing else");
+  assert.equal(await app.runIn("unloadGame()"), null);
+  assert.equal(named(app), "A.gba");
+
+  app.setConfirmResult(true);
+  await app.runIn("launchRom('B.gba')");
+  assert.equal(named(app), "B.gba", "the player can always leave");
+});
+
+test("the question says when the in-game save is at stake too", async () => {
+  const app = await boot();
+  await play(app, "A.gba");
+  gameSaves(app, 5);
+  app.state.idbCommitError = (op, key) => op === "put" && /A\.gba$/.test(key) ? new Error("abort") : null;
+  app.setConfirmResult(false);
+  assert.equal(await app.runIn("unloadGame()"), null);
+  assert.match(app.document.getElementById("confirm-text").textContent, /neither could its latest in-game save/);
+  app.state.idbCommitError = null;
+  await play(app, "B.gba");
+  assert.deepEqual([...app.idb.get("save:A.gba")], [0x0a, 5], "stored once there is room");
+  assert.ok(app.idb.get("stateauto:A.gba")?.bytes);
+});
+
+test("a full disk gives up another game's earlier moments for a session, never its file", async () => {
+  const app = await boot();
+  await play(app, "A.gba");
+  app.idb.set("ckpts:C.gba", { list: [], play: 0 });
+  app.idb.set("ckpt0:C.gba", { bytes: u8(1), ts: 1 });
+  const full = () => Object.assign(new Error("full"), { name: "QuotaExceededError" });
+  sessionFails(app, () => app.idb.has("ckpt0:C.gba") ? full() : null);
+  await app.runIn("launchRom('B.gba')");
+  assert.equal(named(app), "B.gba");
+  assert.ok(app.idb.get("stateauto:A.gba")?.bytes);
+
+  sessionFails(app, full);
+  await play(app, "A.gba");
+  await app.runIn("launchRom('B.gba')");
+  assert.ok(app.idb.has("rom:C.gba"));
+});
+
+test("Save Center opened right after an in-game save lists the game as it is now", async () => {
+  const app = await boot();
+  await play(app, "A.gba");
+  gameSaves(app, 1);
+  await autosave(app);
+  await app.runIn("persistAutoState()");
+  gameSaves(app, 2); // not autosaved yet
+  app.runIn("sessionMoved = true; showMainMenu(); openMomentsModal(currentOriginalName)");
+  await drain();
+  assert.equal(app.document.getElementById("moments-note").textContent, "");
+  assert.equal(await app.runIn("resumeMoment('A.gba', momentsList[0])"), true);
+  assert.deepEqual([...app.idb.get("save:A.gba")], [0x0a, 2]);
+  assert.equal(app.idb.has("oldsave:A.gba"), false, "nothing was replaced");
+});
+
 test("a game started again boots on a save it stores while that is read", async () => {
   const app = await boot();
   await play(app, "A.gba");

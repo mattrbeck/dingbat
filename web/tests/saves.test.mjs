@@ -103,6 +103,33 @@ test("persistSave skips empty or missing FS saves", async () => {
   assert.equal(app.idb.get("save:A.gba"), undefined);
 });
 
+// One save stored while the next is already on its way in, and that one finds
+// no room: what was stored still goes to Drive.
+test("a stored save reaches Drive though the save after it does not fit", async () => {
+  const app = await loadApp();
+  app.api.syncState.connected = true;
+  const full = Object.assign(new Error("full"), { name: "QuotaExceededError" });
+  let puts = 0;
+  app.state.idbFail = (op, key) => op === "put" && key === "save:A.gba" && ++puts > 1 ? full : null;
+  app.sandbox.FS.files.set("rom.sav", u8(1));
+  const first = app.api.persistSave("rom.gba", "A.gba");
+  app.sandbox.FS.files.set("rom.sav", u8(2));
+  const second = app.api.persistSave("rom.gba", "A.gba");
+  assert.deepEqual([await first, await second], ["superseded", "full"]);
+  eq(app.idb.get("save:A.gba"), u8(1));
+  assert.ok(app.api.syncState.queueUp.includes("save:A.gba"));
+});
+
+test("a save stored as it is reset is not sent to Drive", async () => {
+  const app = await loadApp();
+  app.api.syncState.connected = true;
+  app.sandbox.FS.files.set("rom.sav", u8(1));
+  const put = app.api.persistSave("rom.gba", "A.gba");
+  app.runIn("retireSavePuts('A.gba')");
+  assert.equal(await put, "superseded");
+  assert.ok(!app.api.syncState.queueUp.includes("save:A.gba"));
+});
+
 test("persistSave skips the IndexedDB write when the save is unchanged", async () => {
   const app = await loadApp();
   app.sandbox.FS.files.set("rom.sav", u8(1, 2, 3));

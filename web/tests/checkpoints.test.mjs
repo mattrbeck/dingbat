@@ -415,13 +415,16 @@ test("a quitting browser's session and unsaved battery are taken in at the next 
   loaded(app);
   app.sandbox.FS.files.set("rom.sav", u8(4, 4));
   app.idb.set("save:A.gba", u8(1, 1)); // the autosave had not run
-  await app.runIn("persistAutoState()"); // the close handlers' snapshot ...
-  // ... whose IndexedDB write never lands: put it back as unstored.
-  const rec = app.idb.get("stateauto:A.gba");
-  app.idb.delete("stateauto:A.gba");
-  app.runIn(`unstoredSnap = { name: "A.gba", bytes: new Uint8Array(${JSON.stringify([...rec.bytes])}),
-             ts: ${rec.ts}, saveSig: ${JSON.stringify(rec.saveSig)}, play: 0 }`);
+  // The close handler writes localStorage synchronously, while neither
+  // IndexedDB write has committed. The browser then loses those writes.
+  app.state.idbCommitError = (op, key) =>
+    op === "put" && key === "save:A.gba" ? new Error("browser quit") : null;
+  const pending = app.runIn("persistAutoState(persistSave(currentRomName, currentOriginalName))");
+  const rec = app.runIn("unstoredSnap");
   app.runIn("leaveLastGasp()");
+  await pending;
+  assert.equal(app.idb.has("stateauto:A.gba"), false);
+  assert.deepEqual(app.idb.get("save:A.gba"), u8(1, 1));
   assert.ok(app.lsMap.has("dingbat_lastgasp"));
 
   const next = await loadApp({ localStorageSeed: { dingbat_lastgasp: app.lsMap.get("dingbat_lastgasp") } });
@@ -464,7 +467,7 @@ const seedMoments = (app, saveNow, saveThen) => {
 test("the sheet lists where it stopped, then the earlier moments, newest first", async () => {
   const app = await loadApp();
   seedMoments(app, u8(1), u8(2));
-  const list = app.runIn("listMoments('A.gba')");
+  const list = app.runIn("recoveryInventory('A.gba').then(r => r.moments)");
   const got = JSON.parse(JSON.stringify(await list));
   assert.deepEqual(got.map((m) => m.kind + (m.slot ?? "")), ["session", "checkpoint0", "checkpoint4"]);
   await app.runIn("openMomentsModal('A.gba')");
@@ -483,7 +486,7 @@ test("going back past an in-game save keeps the newer save aside", async () => {
   const app = await loadApp();
   bootable(app);
   seedMoments(app, u8(1, 1), u8(2, 2));
-  await app.runIn(`resumeMoment('A.gba', { kind: "checkpoint", slot: 4 })`);
+  await app.runIn(`resumeMoment('A.gba', { kind: "checkpoint", slot: 4, ts: 1000 })`);
   await settle();
   const kept = app.idb.get("oldsave:A.gba");
   assert.deepEqual([...kept.data], [1, 1], "Restore Old Save brings it back");
@@ -498,19 +501,41 @@ test("going back within the same save keeps nothing aside", async () => {
   const app = await loadApp();
   bootable(app);
   seedMoments(app, u8(1, 1), u8(2, 2));
-  await app.runIn(`resumeMoment('A.gba', { kind: "checkpoint", slot: 0 })`);
+  await app.runIn(`resumeMoment('A.gba', { kind: "checkpoint", slot: 0, ts: 2000 })`);
   await settle();
   assert.equal(app.idb.get("oldsave:A.gba"), undefined);
   assert.equal(app.runIn("globalThis.__loads || 0"), 1);
 });
 
-test("the game's menu offers Resume from Earlier only when there are earlier moments", async () => {
+test("Save Center omits missing and recycled slots and refuses a stale selection", async () => {
   const app = await loadApp();
-  const labels = (moments) => app.runIn(`tileMenuEntries('A.gba', { moments: ${moments} })`)
-    .filter((b) => b.classList.contains("tile-menu-item")) // not the rule above Delete
-    .map((b) => b.children.find((c) => c.classList.contains("tile-menu-label")).textContent);
-  assert.ok(!labels(false).includes("Resume from Earlier"));
-  assert.ok(labels(true).includes("Resume from Earlier"));
+  bootable(app);
+  seedMoments(app, u8(1), u8(2));
+  app.idb.delete("ckpt0:A.gba");
+  app.idb.get("ckpt4:A.gba").ts++;
+  const inv = await app.runIn("recoveryInventory('A.gba')");
+  assert.equal(inv.moments.length, 1);
+  assert.equal(inv.files.length, 2);
+  assert.equal(await app.runIn(`resumeMoment('A.gba', { kind: "checkpoint", slot: 4, ts: 1000 })`), false);
+  assert.equal(app.api.currentOriginalName, null);
+});
+
+test("recovery stops when the previous save cannot be committed", async () => {
+  const app = await loadApp();
+  bootable(app);
+  seedMoments(app, u8(1), u8(2));
+  app.state.idbCommitError = (op, key) => key === "oldsave:A.gba" && op === "put" ? new Error("full") : null;
+  assert.equal(await app.runIn(`resumeMoment('A.gba', { kind: "checkpoint", slot: 4, ts: 1000 })`), false);
+  assert.deepEqual(app.idb.get("save:A.gba"), u8(1));
+  assert.equal(app.idb.has("oldsave:A.gba"), false);
+  assert.equal(app.api.currentOriginalName, null);
+});
+
+test("a failed snapshot read cannot produce a partial backup", async () => {
+  const app = await loadApp();
+  seedMoments(app, u8(1), u8(2));
+  app.state.idbFail = (op, key) => op === "get" && key === "ckpt0:A.gba";
+  await assert.rejects(app.runIn("recoveryInventory('A.gba')"));
 });
 
 test("a game's checkpoints go with its reset and its delete", async () => {
@@ -527,4 +552,13 @@ test("checkpoint keys are never Drive files", async () => {
   for (const k of ["ckpts:A.gba", "ckpt3:A.gba"]) {
     assert.equal(app.runIn(`parseDriveFileName(${JSON.stringify(k)})`), null, k);
   }
+});
+
+test("deleting a stored save reports a commit abort and leaves the bytes intact", async () => {
+  const app = await loadApp();
+  app.idb.set("save:A.gba", u8(4, 2));
+  app.state.idbCommitError = (op, key) =>
+    op === "delete" && key === "save:A.gba" ? new Error("delete aborted") : null;
+  await assert.rejects(app.runIn("dbDelete('save:A.gba')"), /delete aborted/);
+  assert.deepEqual(app.idb.get("save:A.gba"), u8(4, 2));
 });

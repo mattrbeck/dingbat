@@ -88,10 +88,10 @@ test("a session written while a checkpoint stores its battery is not written ove
   const late = app.runIn("takeCheckpoint()");
   await parked(gate);                                  // storeCheckpoint awaits persistSave
   app.runIn("sessionMoved = true");
-  await app.runIn("persistAutoState()");               // Main Menu / hide: the newer session
-  const newer = app.idb.get("stateauto:A.gba").ts;
+  const menu = app.runIn("persistAutoState()"); // Main Menu also waits for its battery
+  const newer = app.runIn("sessionSnapTs.get('A.gba')");
   gate.release();
-  await late;
+  await Promise.all([late, menu]);
   for (let i = 0; i < 10; i++) await settle();
   assert.equal(app.idb.get("stateauto:A.gba").ts, newer, "the newer session stands");
 });
@@ -161,6 +161,104 @@ test("a checkpoint landing after a core fault with the battery already stored go
   await landAfterFault(app, sig1);
   eq(app.idb.get("stateauto:Kirby.gba").bytes, u8(9, 9), "the newer session");
   assert.ok(await app.runIn(`resumeSessionFor("Kirby.gba")`));
+});
+
+test("an aborted menu write keeps the previous picture and does not queue a session", async () => {
+  const app = await loadApp();
+  stubModule(app);
+  loaded(app);
+  app.api.syncState.connected = true;
+  app.idb.set("sessionpic:A.gba", { ts: 1 });
+  app.runIn("Module.memory.buffer = new ArrayBuffer(1024 * 1024); Module._wasm_fb_ptr = () => 128");
+  const create = app.document.createElement.bind(app.document);
+  let encoded = 0;
+  app.document.createElement = (tag) => {
+    const el = create(tag);
+    if (tag === "canvas") el.toBlob = cb => { encoded++; cb(new Blob(["frame"])); };
+    return el;
+  };
+  app.state.idbCommitError = (op, key) => key === "stateauto:A.gba" ? new Error("abort") : null;
+  await app.runIn("persistAutoState()");
+  await settle();
+  assert.ok(encoded);
+  assert.equal(app.idb.get("sessionpic:A.gba").ts, 1);
+  assert.equal(app.api.syncState.queueUp.includes("stateauto:A.gba"), false);
+  assert.equal(app.runIn("sessionMoved"), true);
+  app.state.idbCommitError = null;
+  await app.runIn("persistAutoState()");
+  await settle();
+  assert.ok(app.idb.get("stateauto:A.gba")?.bytes);
+  assert.equal(app.idb.get("sessionpic:A.gba").ts, app.idb.get("stateauto:A.gba").ts);
+  assert.ok(app.api.syncState.queueUp.includes("stateauto:A.gba"));
+});
+
+for (const newer of ["reset", "newer session"]) {
+  test("a late session abort does not undo a " + newer, async () => {
+    const app = await loadApp();
+    stubModule(app);
+    loaded(app);
+    app.runIn("Date.now = () => 100");
+    const gate = hold(app, "put", "stateauto:A.gba");
+    const pending = app.runIn("persistAutoState()");
+    await parked(gate);
+    if (newer === "reset") {
+      await app.runIn("deleteKeys([autoStateKey('A.gba')])");
+    } else {
+      app.runIn("sessionMoved = true; runPlayMs = 200");
+    }
+    let failed = false;
+    app.state.idbCommitError = (op, key) => {
+      if (!failed && op === "put" && key === "stateauto:A.gba") {
+        failed = true;
+        return new Error("abort");
+      }
+    };
+    gate.release();
+    if (newer !== "reset") await app.runIn("persistAutoState()");
+    await pending;
+    assert.ok(failed);
+    assert.equal(app.runIn("sessionMoved"), false);
+    assert.equal(app.idb.get("stateauto:A.gba")?.play, newer === "reset" ? undefined : 200);
+  });
+}
+
+test("repeated battery aborts leave the old pair resumable and the new point in local history", async () => {
+  const app = await loadApp();
+  stubModule(app);
+  loaded(app);
+  app.sandbox.FS.files.set("rom.sav", u8(3));
+  await playAndCheckpoint(app, MIN);
+  const before = app.idb.get("stateauto:A.gba");
+  app.api.syncState.connected = true;
+  app.sandbox.FS.files.set("rom.sav", u8(15));
+  let aborts = 0;
+  app.state.idbCommitError = (op, key) => {
+    if (op === "put" && key === "save:A.gba") { aborts++; return new Error("abort"); }
+  };
+  await playAndCheckpoint(app, MIN);
+  assert.equal(aborts, 2, "one bounded retry");
+  eq(app.idb.get("save:A.gba"), u8(3));
+  assert.equal((await app.runIn("resumeSessionFor('A.gba')")).ts, before.ts);
+  assert.equal(app.api.syncState.queueUp.includes("stateauto:A.gba"), false);
+  assert.ok(app.idb.get("ckpts:A.gba").list.some(e => e.saveSig === sigOf(app, u8(15))));
+  assert.equal(app.runIn("sessionMoved"), true);
+  await app.runIn("persistAutoState()");
+  assert.equal((await app.runIn("resumeSessionFor('A.gba')"))?.ts, before.ts, "menu keeps the old pair too");
+});
+
+test("a save made during compression wins and the older point stays local", async () => {
+  const app = await loadApp();
+  stubModule(app);
+  loaded(app);
+  app.api.syncState.connected = true;
+  app.sandbox.FS.files.set("rom.sav", u8(3));
+  const packing = app.runIn("takeCheckpoint()");
+  app.sandbox.FS.files.set("rom.sav", u8(15));
+  await packing;
+  eq(app.idb.get("save:A.gba"), u8(15));
+  assert.equal(app.idb.has("stateauto:A.gba"), false);
+  assert.equal(app.idb.get("ckpts:A.gba").list[0].saveSig, sigOf(app, u8(3)));
+  assert.equal(app.api.syncState.queueUp.includes("stateauto:A.gba"), false);
 });
 
 // Compressed while the game is renamed, here or by another device: the old
