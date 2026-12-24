@@ -142,8 +142,8 @@ struct Palette {
     var btnActiveBottom = Color(hex: 0x211C0C)
     var padPressedBottom = Color(hex: 0x1D1809)
 
-    /// A top-bar button that is on (fast forward, 2x, paused, muted, the
-    /// menu open): its face top to bottom, icon, border, glow and the light
+    /// A top-bar button that is on (fast forward, 2x, rewinding,
+    /// paused): its face top to bottom, icon, border, glow and the light
     /// along its top edge (web .icon-btn.active). make() sets them per theme:
     /// lit like the primary button where the tinted face was faint, the
     /// tinted face kept where the bar is shell-coloured.
@@ -153,6 +153,9 @@ struct Palette {
     var barOnBorder = Color(hex: 0xFFB04D, alpha: 0.6)
     var barOnGlow = Color(hex: 0xFFB04D, alpha: 0.32)
     var barOnHighlight = Palette.litTopEdge
+    /// A quiet bar button's glyph while on (BarIconButton.quiet), where the
+    /// accent would melt into a shell-coloured bar: the bar's own ink.
+    var barQuietOn: Color? = nil
     /// A lit face's top edge (web inset 0 1px 0 rgba(hi, 0.35)).
     static let litTopEdge = Color.white.opacity(0.35)
 
@@ -203,6 +206,7 @@ struct Palette {
     var pillBottomC: Color { pillBottom ?? padBottom }
     var pillLabelC: Color { pillLabel ?? padLabel }
     var dpadBorderC: Color { dpadBorder ?? padBorder }
+    var barQuietOnC: Color { barQuietOn ?? accent }
 
     var colorScheme: ColorScheme { isLight ? .light : .dark }
 
@@ -248,6 +252,7 @@ struct Palette {
             p.frameLine = Color.black.opacity(line)
             p.chromeInk = Color(hex: ink); p.chromeInkDim = Color(hex: inkDim)
             p.statusInk = Color(hex: status)
+            p.barQuietOn = p.chromeInk
             if darkButtons {
                 p.chromeBtnTop = Color.black.opacity(0.24); p.chromeBtnBottom = Color.black.opacity(0.32)
                 p.chromeBtnBorder = Color.white.opacity(0.22)

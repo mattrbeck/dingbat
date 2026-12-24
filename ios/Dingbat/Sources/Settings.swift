@@ -81,6 +81,8 @@ final class Settings: ObservableObject {
     @Published var playInSilent: Bool { didSet { d.set(playInSilent, forKey: "audio.playInSilent") } }
     @Published var volume: Int { didSet { d.set(volume, forKey: "audio.volume"); applyVolume() } }
     @Published var muted: Bool { didSet { d.set(muted, forKey: "audio.muted"); applyVolume() } }
+    /// Nothing is heard: muted, or turned all the way down.
+    var silent: Bool { muted || volume == 0 }
     /// Settings › Audio › Channels: bit i mutes channel i. Never saved.
     @Published var channelMutes: Int = 0 { didSet { dingbat_set_channel_mutes(Int32(channelMutes)) } }
 

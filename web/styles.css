@@ -1784,7 +1784,6 @@ body:not(.running) #channels-indicator {
 
 #mute-btn.muted .ico-mute {
   display: block;
-  color: var(--danger);
 }
 
 .vol-range {

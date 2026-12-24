@@ -541,8 +541,7 @@ struct TopBar: View {
                 Button { model.showMainMenu() } label: { BarBrand() }
                     .accessibilityLabel("Library")
             }
-            BarIconButton(system: "line.3.horizontal", label: "Menu", active: model.menuOpen,
-                          dot: model.newPrints) {
+            BarIconButton(system: "line.3.horizontal", label: "Menu", dot: model.newPrints) {
                 model.toggleMenu()
             }
             .background(GeometryReader { g in
@@ -578,16 +577,16 @@ struct TopBar: View {
                         Text(wide ? "\(settings.channelMutes.nonzeroBitCount) off" : "\(settings.channelMutes.nonzeroBitCount)")
                     }
                     .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                    .foregroundColor(palette.accent)
+                    .foregroundColor(palette.chromeInkDim)
                     .padding(.horizontal, 7)
                     .frame(height: 26)
-                    .background(Capsule().fill(palette.accentGlow.opacity(0.4)))
+                    .overlay(Capsule().stroke(palette.chromeBtnBorder, lineWidth: 1))
                 }
                 .accessibilityLabel("Muted channels")
             }
             if settings.mp2kHle && session.mp2kAvailable && !(link.linked || session.twoPlayer) {
                 BarIconButton(system: "music.note", label: "Enhanced music",
-                              active: session.hleActive && !session.hleSessionOff, saysOn: true) {
+                              active: session.hleActive && !session.hleSessionOff, quiet: true, saysOn: true) {
                     session.hleSessionOff.toggle()
                     session.applyHle()
                     model.toast(session.hleSessionOff ? "Enhanced music off for this game"
@@ -688,6 +687,9 @@ struct BarIconButton: View {
     let system: String
     var label: String
     var active = false
+    /// On is a coloured glyph, off a faded one, and the face never lights
+    /// (web #hle-indicator): for a button that stays on all game.
+    var quiet = false
     /// VoiceOver hears "selected" while it is on: for a button whose label
     /// stays the same either way (Enhanced music, the DS swap), where Mute's
     /// says it already ("Unmute").
@@ -706,17 +708,17 @@ struct BarIconButton: View {
                 // A glyph that changes (Pause to Play) gives way to the next.
                 Image(systemName: system)
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(active ? palette.barOnInk : palette.chromeInk)
+                    .foregroundColor(quiet ? (active ? palette.barQuietOnC : palette.chromeInk.opacity(0.4))
+                                           : active ? palette.barOnInk : palette.chromeInk)
                     .transition(.settle(from: 0.7))
                     .id(system)
             }
             .animation(Motion.arrive(Motion.quick), value: system)
             .frame(width: width, height: 34)
-            .barFace(active: active)
+            .barFace(active: active && !quiet)
             .overlay(alignment: .topTrailing) {
                 if dot {
-                    // On the lit fill the accent would vanish: the ink.
-                    Circle().fill(active ? palette.barOnInk : palette.accent)
+                    Circle().fill(palette.accent)
                         .frame(width: 7, height: 7).offset(x: -4, y: 4)
                 }
             }
@@ -995,7 +997,8 @@ struct StatusReadout: View {
 }
 
 /// Mute button + slider (0–100, step 5). In game on phones the slider lives
-/// in the menu instead.
+/// in the menu instead. Muted, only the glyph changes: people play muted for
+/// good, and a lit button would sit in the bar the whole time.
 struct VolumeControl: View {
     @EnvironmentObject var settings: Settings
     @Environment(\.palette) var palette
@@ -1004,12 +1007,12 @@ struct VolumeControl: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            BarIconButton(system: settings.muted || settings.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill",
-                          label: settings.muted ? "Unmute" : "Mute", active: settings.muted) {
+            BarIconButton(system: settings.silent ? "speaker.slash.fill" : "speaker.wave.2.fill",
+                          label: settings.muted ? "Unmute" : "Mute") {
                 settings.toggleMute()
             }
             if showSlider {
-                VolumeSlider()
+                VolumeSlider(silentInk: palette.chromeInkDim)
                     .frame(width: sliderWidth)
             }
         }
@@ -1021,6 +1024,9 @@ struct VolumeControl: View {
 struct VolumeSlider: View {
     @EnvironmentObject var settings: Settings
     @Environment(\.palette) var palette
+    /// The thumb while silent (web .vol-range.muted): the dim ink of what
+    /// the slider sits on.
+    let silentInk: Color
 
     var body: some View {
         GeometryReader { geo in
@@ -1030,7 +1036,7 @@ struct VolumeSlider: View {
                 Capsule().fill(palette.surface3).frame(height: 4)
                 Capsule().fill(palette.accent).frame(width: max(4, w * f), height: 4)
                 Circle()
-                    .fill(palette.accent2)
+                    .fill(settings.silent ? silentInk : palette.accent2)
                     .overlay(Circle().stroke(palette.accentInk.opacity(0.35), lineWidth: 1))
                     .frame(width: 14, height: 14)
                     .offset(x: (w - 14) * f)
@@ -1227,7 +1233,7 @@ struct GameMenu: View {
                 HStack(spacing: 10) {
                     Image(systemName: "speaker.wave.2")
                         .foregroundColor(palette.textDim)
-                    VolumeSlider()
+                    VolumeSlider(silentInk: palette.textDim)
                 }
                 .padding(.horizontal, 12)
                 .frame(height: 44)
