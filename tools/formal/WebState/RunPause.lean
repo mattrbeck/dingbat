@@ -44,6 +44,21 @@ the commit); `unloadGame` of a DS game, after its `ndsUnload`, schedules a
 flush when Drive files are queued (`scheduleFlush`, a timer: Drive's, not
 the run state's). Neither changes `paused`, the icon or a lock.
 
+## Followed to 0b731986b (the Save Center) and 62a2953bf
+
+No event or step changed. None of these writes `paused`, the icon or a lock:
+* `loadRom` and `unloadGame` ask before they let go of a game whose session will
+  not store (`flushOutgoingSession`), and return with the game still loaded if the
+  player stays: a `loadStart` with no `loadRom` after it, an `unload` that does
+  not come. The question pauses nothing, as the other modals that are not
+  modelled: a game that was running runs on behind it.
+* `loadRom` reads an earlier moment and its save in one transaction before its
+  commit (`prepareMoment`), and returns if either changed since it was listed;
+  otherwise it reads the save again while the same game stores another.
+* `showMainMenu` stores the battery before the session that names it, and
+  `ndsSyncPower` moves the session's epoch on, so a session still being stored for
+  a DS that switched itself off is dropped: storage only (`SavePersistence`).
+
 ## Re-audit at fe41c8ab (2026-12-15)
 
 Line numbers in this file are still fbdb7975's; what is new cites function

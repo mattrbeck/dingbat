@@ -91,6 +91,46 @@ Caught up to 2bd23963 (2026-12-16, "DS games sync to Drive"):
   download ends, and stamped past the record there (`keepReplacedSave`):
   the same write and mark, or none.
 
+Followed to 0b731986b (the Save Center's restore):
+* `flushSyncInner` and `pullSyncInner` read the library before they settle name
+  clashes: both reads are one prelude here. The settling no longer throws for a
+  restored game that cannot move: it holds that game's keys as an ordinary
+  clash's (`itemHeld`), and the flush goes on. Which games, and why, is
+  `DriveLibrary`'s.
+* Before its last `saveSyncState` the flush deletes the `restore:` markers of the
+  games it sent whole: IndexedDB deletes, each followed by the session check,
+  with `syncBusy` still set. One that fails ends the flush as a failed library
+  write does (`libFail`: "offline", what was sent out of the queue).
+* `restoreProgress` runs on the `runExclusive` chain. It is no Drive job and sets
+  no `syncBusy`; a flush or a pull behind it starts later, which the events allow.
+  Its records and then its `markDelete` / `markGameUpload` are `write` and `mark`
+  events.
+* `unloadGame` may ask before it lets a game go, and then keeps it (null): a
+  `dsUnload` that comes later, or not at all.
+Followed to fcf0c77cd: no event or step changed.
+* The flush's delete pass leaves a held game's deletes queued, as its upload pass
+  leaves the uploads. `pendingCount` then stays above zero until the game has
+  moved aside, so each trigger flushes again; only `queueUp` is counted here.
+* `runExclusive` forgets the sync's listing (`syncListing`) when its task ends,
+  thrown or not, before the next in the chain starts. Only `renameGame` reads it
+  (`DriveLibrary`).
+Followed to 9b4be01fb:
+* The upload pass also leaves queued a save Drive has and this device has never had,
+  and the flush, however it ends, then calls a silent pull (`saveHeld`,
+  `held_save_pulls`). Which saves is `DriveLibrary`'s.
+* A pull that leaves the save alone (its game being played) leaves it queued, with no
+  second pull asked for.
+Followed to 1d3a4f36c:
+* `refreshSyncStatus` no longer counts a save so held as pending: `saveHeld` is asked
+  for once (`unseenAsked`), queued, and without a sig. Field `asked` is the first and
+  the last together: an upload and a pull that takes Drive's copy (`pullTakes`) end
+  it. Proved: `lamp_not_spinning_over_held`. The other counts are as they were: the
+  poll and the visible tab still flush for it, and the lamp can still say "paused" or
+  "offline" over it alone.
+* Any other key held (`itemHeld`) counts as before, and the lamp turns until it goes.
+* Not here: Switch deletes a sig of a save once asked for and queues it again, so the
+  code counts it as held until the flush that `markUpload` arms has started.
+
 ## `Queue`: the dirty queue, the flusher, the lamp (one account, linked)
 
 JS: `markUpload` (3757), `scheduleFlush` (3743), `flushSync` (3805),
@@ -226,10 +266,10 @@ be confirmed is refused.
   uses `arm` for the refresh it can start.
 * Queue: `markUpload`'s `driveEnrolled()`/`parseDriveFileName` guards are
   taken as passing (only syncable keys of an enrolled device are modelled).
-  `markDelete`/`markGameUpload` are not modelled. `markGameUpload` (also
-  called by `settleRomClashes` for a game it moved aside) pushes without
-  scheduling a flush; those keys wait for the next trigger (the 3-minute
-  poll flushes whenever anything is pending).
+  `markDelete` is not modelled. `markGameUpload` (also called by
+  `settleRomClashes` for a game it moved aside, and by a restore) lists the
+  game's files, then pushes the keys not queued yet and schedules a flush: a
+  `mark` of each, after the listing.
 * Queue: the boot is one `boot` event, once, before or after any other (the
   real page runs it at startup; earlier events only add behaviours). The
   boot pull's `.then`: its `if (pendingCount()) flushSync()` is left out (it
@@ -267,7 +307,8 @@ Proved (every reachable state):
 * `Queue.busy_iff_running`: `syncBusy` is exactly "a Drive job body is running".
 * `Queue.lamp_not_spinning_when_quiet`: nothing queued or running => not
   "syncing", unless it is still the boot's ring (`ring_is_syncing`; the
-  premise is new since the ring, eccf3b10).
+  premise is new since the ring, eccf3b10). `Queue.lamp_not_spinning_over_held`
+  (1d3a4f36c): nor with only saves held for the player queued.
 * `Queue.in_flight_is_queued`, `failed_upload_stays_queued`,
   `failed_regrant_stays_queued`: nothing leaves the queue before its own
   upload succeeds; a failure leaves the queue untouched.
@@ -283,7 +324,7 @@ Proved (every reachable state):
 * `Queue.boot_ring_ends_with_pull`, `boot_ring_down_without_token`,
   `boot_ring_ends_with_renewal` (traces).
 * `Queue.lamp_quiet_after_boot` (2026-12-16): with no job queued or running,
-  nothing queued for upload and no `resumeDriveOnBoot` in flight, not
+  nothing queued but held saves and no `resumeDriveOnBoot` in flight, not
   "syncing": the ring never outlives the boot (`RingLive`).
 * `Session.send_only_signed_in`: no Drive request leaves with a live token
   while the tab is signed out and no sign-in is running (no assumption).
@@ -422,13 +463,16 @@ structure St where
   code sets with no job or queue behind it. -/
   ring       : Bool
   dsLoaded   : Bool          -- ndsGameLoaded(): a DS game is loaded (2bd23963)
+  /-- `unseenAsked`, less the keys with a sig since: a queued one is held for the
+  player (`saveHeld`, 1d3a4f36c) -/
+  asked      : List Nat
 
 def init : St :=
   { tok := true, fails := 0, ver := fun _ => 0, drive := fun _ => 0, marks := [],
     queueUp := [], remarked := [], libPending := false, busy := false,
     status := .idle, doneArmed := false, debounce := false, cap := false,
     chain := [], pullQueued := false, pullCalls := [], rfs := [], held := [],
-    booted := false, boot := none, ring := false, dsLoaded := false }
+    booted := false, boot := none, ring := false, dsLoaded := false, asked := [] }
 
 inductive Ev where
   /-- a save/state/frame write commits (persistSave 7524, saveToSlot 8069) -/
@@ -479,6 +523,12 @@ inductive Ev where
   on Drive this device has not seen (both since 27c92fa0), a session another
   device wrote unseen (`WebState/Handoff`) -/
   | itemHeld
+  /-- ...or a save on Drive that this device has never had (9b4be01fb), whose pull
+  this flush then calls (`pullAfterFlush`), silently, however the flush ends. A
+  name asks once a page (`unseenAsked`); held again it is an `itemHeld` -/
+  | saveHeld
+  /-- the running pull gives key `i` a sig: Drive's copy taken, or found the same -/
+  | pullTakes (i : Nat)
   /-- `resumeDriveOnBoot` runs (startup); `syncs` = `driveBootSyncs()`,
   `restored` = a persisted token still in its lifetime -/
   | boot (syncs restored : Bool)
@@ -502,10 +552,14 @@ replaces the boot's ring. -/
 def setStatus (s : St) (x : Status) : St :=
   { s with status := x, doneArmed := x == .done, ring := false }
 
-/-- refreshSyncStatus (3729-3738), with driveLinked() true. -/
+/-- `queueUp.filter(saveHeld).length`: what is queued only for the player -/
+def heldCount (s : St) : Nat := (s.queueUp.filter (fun k => s.asked.contains k)).length
+
+/-- refreshSyncStatus (3729-3738), with driveLinked() true. A save held for the
+player is not a sync under way (1d3a4f36c). -/
 def refresh (s : St) : St :=
   if !s.tok && decide (s.fails ≥ 3) && decide (pending s > 0) then setStatus s .paused
-  else if s.busy || decide (pending s > 0) then setStatus s .syncing
+  else if s.busy || decide (pending s > heldCount s) then setStatus s .syncing
   else if s.status == .syncing then setStatus s .done
   else s
 
@@ -637,7 +691,7 @@ def step (s : St) : Ev → St
       match s.chain with
       | .flush (.upload n v true r) after :: _ =>
           -- 3964-4001: Drive has v; sigs[name] = sig; queueUp.filter(name) unless re-dirtied
-          nextItem (dropItem { s with drive := upd s.drive n v } n) r after
+          nextItem (dropItem { s with drive := upd s.drive n v, asked := s.asked.filter (· != n) } n) r after
       | _ => s
   | .up401 act =>
       match s.chain with
@@ -686,6 +740,16 @@ def step (s : St) : Ev → St
   | .itemHeld =>
       match s.chain with
       | .flush (.read n r none) after :: _ => nextItem s r after
+      | _ => s
+  -- `flushSync`'s own `.then` runs before its caller's, whose pull then finds one
+  -- queued and adds none: one pull call, silent
+  | .saveHeld =>
+      match s.chain with
+      | .flush (.read n r none) _ :: _ => nextItem { s with asked := n :: s.asked } r (some true)
+      | _ => s
+  | .pullTakes i =>
+      match s.chain with
+      | .pull true _ :: _ => { s with asked := s.asked.filter (· != i) }
       | _ => s
   -- resumeDriveOnBoot: the ring is set before the first await
   | .boot syncs restored =>
@@ -783,6 +847,23 @@ theorem bug_spinner_after_renewal :
     let s := run init (spinTrace ++ [.tokArrive true, .callPull 0, .jobStart, .pullOk none false])
     s.status = .syncing ∧ s.tok = true ∧ s.chain = [] ∧ s.debounce = false ∧ s.cap = false ∧
     s.pullCalls = [] ∧ s.rfs = [] ∧ s.queueUp = [0] := by
+  decide
+
+/-! ### A save held until the pull (`pullAfterFlush`, 9b4be01fb) -/
+
+/-- **A save the flush holds back is followed by a pull**, whatever started the
+flush: here the debounce, which asks for none. The key stays queued and Drive
+unwritten, and the lamp does not turn over it (`lamp_not_spinning_over_held`). Once
+the pull has given it a sig, the poll's flush sends it. (What the pull does with the
+save is `DriveLibrary`'s.) -/
+theorem held_save_pulls :
+    let s1 := run init [.write 0, .mark 0, .debounce, .jobStart, .preludeOk, .saveHeld, .libOk, .saveDone]
+    let s2 := run s1 [.callPull 0, .jobStart, .pullOk none false]
+    let s3 := run s1 [.callPull 0, .jobStart, .pullTakes 0, .pullOk none false,
+                      .poll, .jobStart, .preludeOk, .readSnap, .readResume, .upOk, .libOk, .saveDone]
+    s1.pullCalls = [true] ∧ s1.queueUp = [0] ∧ s1.drive 0 = 0 ∧ s1.status = .done ∧
+    s2.pullCalls = [] ∧ s2.chain = [] ∧ s2.queueUp = [0] ∧ s2.drive 0 = 0 ∧ s2.status = .done ∧
+    s3.drive 0 = 1 ∧ s3.queueUp = [] := by
   decide
 
 /-! ### DS games (2bd23963: they sync as any game)
@@ -924,7 +1005,7 @@ structure Inv (s : St) : Prop where
   tailWaiting : ∀ j ∈ s.chain.tail, j.waiting = true
   busyRun : s.busy = headRunning s.chain
   lamp : s.status = .syncing →
-    s.queueUp ≠ [] ∨ s.busy = true ∨ headFailSave s.chain = true ∨ s.ring = true
+    (∃ k ∈ s.queueUp, k ∉ s.asked) ∨ s.busy = true ∨ headFailSave s.chain = true ∨ s.ring = true
   qNodup : s.queueUp.Nodup
   heldNodup : s.held.Nodup
   flight : ∀ n r, flightName s.chain = some (n, r) →
@@ -977,21 +1058,26 @@ theorem tail_append (c : List Job) (j : Job) (hj : j.waiting = true)
 theorem inv_congr {s s' : St} (h : Inv s) (hc : s'.chain = s.chain) (hb : s'.busy = s.busy)
     (hq : s'.queueUp = s.queueUp) (hh : s'.held = s.held)
     (hs : s'.status = .syncing → s.status = .syncing) (hr : s'.ring = s.ring)
-    (hrs : s'.ring = true → s'.status = .syncing) : Inv s' := by
+    (hrs : s'.ring = true → s'.status = .syncing) (ha : ∀ k ∈ s'.asked, k ∈ s.asked) : Inv s' := by
   obtain ⟨h1, h2, h3, h4, h5, h6, h7⟩ := h
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, hrs⟩
   · simp_all
   · simp_all
-  · intro hs'; rw [hc, hb, hq, hr]; exact h3 (hs hs')
+  · intro hs'; rw [hc, hb, hq, hr]
+    exact (h3 (hs hs')).imp_left fun ⟨k, hk, hn⟩ => ⟨k, hk, fun h => hn (ha k h)⟩
   · simp_all
   · simp_all
   · intro n r hf; rw [hc] at hf; rw [hq]; exact h6 n r hf
 
-/-- the common case: status and ring untouched -/
+/-- the common case: status, ring and `asked` untouched -/
 theorem inv_same {s s' : St} (h : Inv s) (hc : s'.chain = s.chain) (hb : s'.busy = s.busy)
     (hq : s'.queueUp = s.queueUp) (hh : s'.held = s.held)
-    (hs : s'.status = s.status) (hr : s'.ring = s.ring) : Inv s' :=
-  inv_congr h hc hb hq hh (fun x => hs ▸ x) hr (fun x => hs ▸ h.ringS (hr ▸ x))
+    (hs : s'.status = s.status) (hr : s'.ring = s.ring) (ha : s'.asked = s.asked) : Inv s' :=
+  inv_congr h hc hb hq hh (fun x => hs ▸ x) hr (fun x => hs ▸ h.ringS (hr ▸ x)) (fun _ h => ha ▸ h)
+
+/-- a sig for key `i`: it is held no longer -/
+theorem inv_takes {s : St} (h : Inv s) (i : Nat) : Inv { s with asked := s.asked.filter (· != i) } :=
+  inv_congr h rfl rfl rfl rfl id rfl h.ringS (fun _ hk => (List.mem_filter.1 hk).1)
 
 theorem inv_flushSync {s : St} (h : Inv s) (a : Option Bool) : Inv (flushSync s a) := by
   obtain ⟨h1, h2, h3, h4, h5, h6, h7⟩ := h
@@ -1033,15 +1119,23 @@ theorem refresh_fields (s : St) :
 theorem refresh_dsLoaded (s : St) : (refresh s).dsLoaded = s.dsLoaded := by
   unfold refresh setStatus; split <;> (try split) <;> (try split) <;> simp
 
-theorem refresh_syncing (s : St) : (refresh s).status = .syncing → s.busy = true ∨ s.queueUp ≠ [] := by
+theorem refresh_asked (s : St) : (refresh s).asked = s.asked := by
+  unfold refresh setStatus; split <;> (try split) <;> (try split) <;> simp
+
+/-- more queued than held: some key is queued and not held -/
+theorem work_of_count {s : St} (h : s.queueUp.length > heldCount s) :
+    ∃ k ∈ s.queueUp, k ∉ s.asked := by
+  obtain ⟨k, hk, hn⟩ := List.length_filter_lt_length_iff_exists.1 h
+  exact ⟨k, hk, by simpa using hn⟩
+
+theorem refresh_syncing (s : St) : (refresh s).status = .syncing → s.busy = true ∨ (∃ k ∈ s.queueUp, k ∉ s.asked) := by
   unfold refresh setStatus pending
   split
   · simp
   split
-  · rename_i hb; intro _; simp at hb
-    rcases hb with hb | hb
-    · exact Or.inl hb
-    · right; intro hq; simp [hq] at hb
+  · rename_i hb; intro _
+    simp only [Bool.or_eq_true, decide_eq_true_eq] at hb
+    exact hb.imp_right work_of_count
   split
   · simp
   · rename_i hs; intro h; simp_all
@@ -1069,7 +1163,7 @@ theorem inv_refresh {s : St} (h : Inv s) : Inv (refresh s) := by
   · simp_all
   · simp_all
   · intro hs
-    rw [f3, f2, f1]
+    rw [f3, f2, f1, refresh_asked]
     rcases refresh_syncing s hs with hb | hq
     · exact Or.inr (Or.inl hb)
     · exact Or.inl hq
@@ -1079,7 +1173,7 @@ theorem inv_refresh {s : St} (h : Inv s) : Inv (refresh s) := by
   · simp [hr]
 
 theorem inv_scheduleFlush {s : St} (h : Inv s) : Inv (scheduleFlush s) :=
-  inv_refresh (inv_same h rfl rfl rfl rfl rfl rfl)
+  inv_refresh (inv_same h rfl rfl rfl rfl rfl rfl rfl)
 
 theorem flight_add {s : St} (h6 : ∀ n r, flightName s.chain = some (n, r) →
     n ∈ s.queueUp ∧ n ∉ r ∧ (∀ x ∈ r, x ∈ s.queueUp) ∧ r.Nodup) (extra : List Nat) :
@@ -1094,7 +1188,7 @@ theorem inv_push {s : St} (h : Inv s) (i : Nat) (hi : i ∉ s.queueUp) :
   obtain ⟨h1, h2, h3, h4, h5, h6, h7⟩ := h
   refine ⟨h1, h2, ?_, ?_, h5, flight_add h6 [i], h7⟩
   · intro hs; rcases h3 hs with h | h | h | h
-    · left; simp
+    · obtain ⟨k, hk, hn⟩ := h; exact Or.inl ⟨k, List.mem_append_left _ hk, hn⟩
     · exact Or.inr (Or.inl h)
     · exact Or.inr (Or.inr (Or.inl h))
     · exact Or.inr (Or.inr (Or.inr h))
@@ -1105,7 +1199,7 @@ theorem inv_markUpload {s : St} (h : Inv s) (i : Nat) : Inv (markUpload s i) := 
   unfold markUpload
   apply inv_scheduleFlush
   split
-  · exact inv_same h rfl rfl rfl rfl rfl rfl
+  · exact inv_same h rfl rfl rfl rfl rfl rfl rfl
   · rename_i hi; exact inv_push h i hi
 
 theorem inv_pushMany {s : St} (h : Inv s) (extra : List Nat) (hn : extra.Nodup)
@@ -1114,7 +1208,7 @@ theorem inv_pushMany {s : St} (h : Inv s) (extra : List Nat) (hn : extra.Nodup)
   obtain ⟨h1, h2, h3, h4, h5, h6, h7⟩ := h
   refine ⟨h1, h2, ?_, ?_, h5, flight_add h6 extra, h7⟩
   · intro hs; rcases h3 hs with h | h | h | h
-    · left; simp [h]
+    · obtain ⟨k, hk, hn⟩ := h; exact Or.inl ⟨k, List.mem_append_left _ hk, hn⟩
     · exact Or.inr (Or.inl h)
     · exact Or.inr (Or.inr (Or.inl h))
     · exact Or.inr (Or.inr (Or.inr h))
@@ -1123,7 +1217,7 @@ theorem inv_pushMany {s : St} (h : Inv s) (extra : List Nat) (hn : extra.Nodup)
 
 /-- popping the chain head: the next job has not started -/
 theorem inv_popHead {s : St} (h1 : ∀ j ∈ s.chain.tail, j.waiting = true) (hb : s.busy = false)
-    (hl : s.status = .syncing → s.queueUp ≠ [] ∨ s.ring = true) (h4 : s.queueUp.Nodup)
+    (hl : s.status = .syncing → (∃ k ∈ s.queueUp, k ∉ s.asked) ∨ s.ring = true) (h4 : s.queueUp.Nodup)
     (h5 : s.held.Nodup) (h7 : s.ring = true → s.status = .syncing) :
     Inv (popHead s) := by
   obtain ⟨w1, w2, w3, -⟩ := head_waiting s.chain.tail h1
@@ -1136,17 +1230,17 @@ theorem inv_popHead {s : St} (h1 : ∀ j ∈ s.chain.tail, j.waiting = true) (hb
   · intro n r hf; simp [popHead, w3] at hf
 
 theorem inv_finish {s : St} (h1 : ∀ j ∈ s.chain.tail, j.waiting = true) (hb : s.busy = false)
-    (hl : s.status = .syncing → s.queueUp ≠ [] ∨ s.ring = true) (h4 : s.queueUp.Nodup)
+    (hl : s.status = .syncing → (∃ k ∈ s.queueUp, k ∉ s.asked) ∨ s.ring = true) (h4 : s.queueUp.Nodup)
     (h5 : s.held.Nodup) (h7 : s.ring = true → s.status = .syncing)
     (a : Option Bool) : Inv (finish s a) := by
   have hp := inv_popHead h1 hb hl h4 h5 h7
   unfold finish; split
-  · exact inv_same hp rfl rfl rfl rfl rfl rfl
+  · exact inv_same hp rfl rfl rfl rfl rfl rfl rfl
   · exact hp
 
 theorem inv_setHead {s : St} (j : Job) (h1 : ∀ j ∈ s.chain.tail, j.waiting = true)
     (hb : s.busy = headRunning (j :: s.chain.tail))
-    (hl : s.status = .syncing → s.queueUp ≠ [] ∨ s.busy = true ∨
+    (hl : s.status = .syncing → (∃ k ∈ s.queueUp, k ∉ s.asked) ∨ s.busy = true ∨
       headFailSave (j :: s.chain.tail) = true ∨ s.ring = true)
     (h4 : s.queueUp.Nodup) (h5 : s.held.Nodup)
     (h6 : ∀ n r, flightName (j :: s.chain.tail) = some (n, r) →
@@ -1156,9 +1250,9 @@ theorem inv_setHead {s : St} (j : Job) (h1 : ∀ j ∈ s.chain.tail, j.waiting =
 
 /-- the lamp of a running head carried to a new head: busy, or the ring -/
 theorem lamp_keep {s : St} (h3 : s.status = .syncing →
-      s.queueUp ≠ [] ∨ s.busy = true ∨ headFailSave s.chain = true ∨ s.ring = true)
+      (∃ k ∈ s.queueUp, k ∉ s.asked) ∨ s.busy = true ∨ headFailSave s.chain = true ∨ s.ring = true)
     (hf : headFailSave s.chain = false) (c : List Job) :
-    s.status = .syncing → s.queueUp ≠ [] ∨ s.busy = true ∨ headFailSave c = true ∨ s.ring = true := by
+    s.status = .syncing → (∃ k ∈ s.queueUp, k ∉ s.asked) ∨ s.busy = true ∨ headFailSave c = true ∨ s.ring = true := by
   intro hs; rcases h3 hs with h | h | h | h
   · exact Or.inl h
   · exact Or.inr (Or.inl h)
@@ -1248,7 +1342,7 @@ theorem inv_pull_end {s : St} (h1 : ∀ j ∈ s.chain.tail, j.waiting = true)
   have r1 := refresh_ring { s with busy := false } h7
   apply inv_popHead (by rw [f1]; exact h1) (by rw [f2]) _ (by rw [f3]; exact h4)
     (by rw [f4]; exact h5) (by simp [r1])
-  intro hs; rw [f3]
+  intro hs; rw [f3, refresh_asked]
   rcases refresh_syncing _ hs with h | h
   · simp at h
   · exact Or.inl h
@@ -1266,10 +1360,10 @@ theorem inv_pull_end_sched {s : St} (h1 : ∀ j ∈ s.chain.tail, j.waiting = tr
   apply inv_popHead (by rw [g1]; dsimp only; rw [f1]; exact h1) (by rw [g2]; dsimp only; rw [f2])
     _ (by rw [g3]; dsimp only; rw [f3]; exact h4) (by rw [g4]; dsimp only; rw [f4]; exact h5)
     (by simp [r2])
-  intro hs; rw [g3]; dsimp only; rw [f3]
+  intro hs; rw [g3, refresh_asked]; dsimp only; rw [f3, refresh_asked]
   rcases refresh_syncing _ hs with h | h
   · dsimp only at h; rw [f2] at h; simp at h
-  · dsimp only at h; rw [f3] at h; exact Or.inl h
+  · dsimp only at h; rw [f3, refresh_asked] at h; exact Or.inl h
 
 theorem inv_step (s : St) (e : Ev) (hI : Inv s) : Inv (step s e) := by
   have hI' := hI
@@ -1284,7 +1378,7 @@ theorem inv_step (s : St) (e : Ev) (hI : Inv s) : Inv (step s e) := by
       intro a ha b hb; simp at hb; subst hb; intro heq; subst heq; exact hi ha
   | mark i =>
     simp only [step]; split
-    · exact inv_markUpload (inv_same (s' := { s with marks := s.marks.erase i }) hI rfl rfl rfl rfl rfl rfl) i
+    · exact inv_markUpload (inv_same (s' := { s with marks := s.marks.erase i }) hI rfl rfl rfl rfl rfl rfl rfl) i
     · exact hI
   | debounce => simp only [step]; split
                 · exact inv_flushSync hI _
@@ -1309,22 +1403,22 @@ theorem inv_step (s : St) (e : Ev) (hI : Inv s) : Inv (step s e) := by
                · exact inv_flushSync hI _
                · exact hI
   | tap => simp only [step]; split
-           · exact inv_same hI rfl rfl rfl rfl rfl rfl
+           · exact inv_same hI rfl rfl rfl rfl rfl rfl rfl
            · exact hI
   | rfsStep k =>
     simp only [step]; split
     · apply inv_pushMany hI
       · exact h5.filter _
       · intro x hx; simp at hx; exact hx.2
-    · exact inv_flushSync (inv_same (s' := { s with rfs := s.rfs.eraseIdx k }) hI rfl rfl rfl rfl rfl rfl) _
+    · exact inv_flushSync (inv_same (s' := { s with rfs := s.rfs.eraseIdx k }) hI rfl rfl rfl rfl rfl rfl rfl) _
     · exact hI
   | tokArrive pa => simp only [step]; split
-                    · exact inv_same hI rfl rfl rfl rfl rfl rfl
-                    · exact inv_same hI rfl rfl rfl rfl rfl rfl
-  | tokLost => exact inv_same hI rfl rfl rfl rfl rfl rfl
+                    · exact inv_same hI rfl rfl rfl rfl rfl rfl rfl
+                    · exact inv_same hI rfl rfl rfl rfl rfl rfl rfl
+  | tokLost => exact inv_same hI rfl rfl rfl rfl rfl rfl rfl
   | renewFail => simp only [step]; split
-                 · exact inv_same hI rfl rfl rfl rfl rfl rfl
-                 · exact inv_same hI rfl rfl rfl rfl rfl rfl
+                 · exact inv_same hI rfl rfl rfl rfl rfl rfl rfl
+                 · exact inv_same hI rfl rfl rfl rfl rfl rfl rfl
   | doneTimer =>
     simp only [step]; split
     · split
@@ -1333,17 +1427,17 @@ theorem inv_step (s : St) (e : Ev) (hI : Inv s) : Inv (step s e) := by
           cases hr : s.ring
           · rfl
           · have := h7 hr; rw [this] at hd; exact absurd hd (by decide)
-        exact inv_congr hI rfl rfl rfl rfl (by simp) rfl (by simp [hr])
-      · exact inv_same hI rfl rfl rfl rfl rfl rfl
+        exact inv_congr hI rfl rfl rfl rfl (by simp) rfl (by simp [hr]) (fun _ h => h)
+      · exact inv_same hI rfl rfl rfl rfl rfl rfl rfl
     · exact hI
   | callPull k => simp only [step]; split
-                  · exact inv_pullSync (inv_same (s' := { s with pullCalls := s.pullCalls.eraseIdx k }) hI rfl rfl rfl rfl rfl rfl) _
+                  · exact inv_pullSync (inv_same (s' := { s with pullCalls := s.pullCalls.eraseIdx k }) hI rfl rfl rfl rfl rfl rfl rfl) _
                   · exact hI
   | jobStart =>
     simp only [step]; split
     · rename_i after rest hc
       have hb : s.busy = false := by rw [h2, hc]; rfl
-      have hl : s.status = .syncing → s.queueUp ≠ [] ∨ s.ring = true := by
+      have hl : s.status = .syncing → (∃ k ∈ s.queueUp, k ∉ s.asked) ∨ s.ring = true := by
         intro hs; rcases h3 hs with h | h | h | h
         · exact Or.inl h
         · simp [hb] at h
@@ -1355,7 +1449,7 @@ theorem inv_step (s : St) (e : Ev) (hI : Inv s) : Inv (step s e) := by
         · obtain ⟨f1, f2, f3, f4, -⟩ := refresh_fields s
           apply inv_finish (by rw [f1]; exact h1) (by rw [f2, hb]) _ (by rw [f3]; exact h4)
             (by rw [f4]; exact h5) (by simp [refresh_ring s h7])
-          intro hs; rw [f3]
+          intro hs; rw [f3, refresh_asked]
           rcases refresh_syncing s hs with h | h
           · simp [hb] at h
           · exact Or.inl h
@@ -1367,7 +1461,7 @@ theorem inv_step (s : St) (e : Ev) (hI : Inv s) : Inv (step s e) := by
           · simp [setStatus]
     · rename_i sil rest hc
       have hb : s.busy = false := by rw [h2, hc]; rfl
-      have hl : s.status = .syncing → s.queueUp ≠ [] ∨ s.ring = true := by
+      have hl : s.status = .syncing → (∃ k ∈ s.queueUp, k ∉ s.asked) ∨ s.ring = true := by
         intro hs; rcases h3 hs with h | h | h | h
         · exact Or.inl h
         · simp [hb] at h
@@ -1490,32 +1584,43 @@ theorem inv_step (s : St) (e : Ev) (hI : Inv s) : Inv (step s e) := by
       obtain ⟨-, -, hr, hrn⟩ := h6 n r (by rw [hc]; rfl)
       exact inv_nextItem _ _ h1 hb h4 h5 hr hrn h7
     · exact hI
+  | saveHeld =>
+    simp only [step]; split
+    · rename_i n r after rest hc
+      have hb : s.busy = true := by rw [h2, hc]; rfl
+      obtain ⟨-, -, hr, hrn⟩ := h6 n r (by rw [hc]; rfl)
+      exact inv_nextItem _ _ h1 hb h4 h5 hr hrn h7
+    · exact hI
+  | pullTakes i =>
+    simp only [step]; split
+    · exact inv_takes hI i
+    · exact hI
   | boot syncs restored =>
     cases hbt : s.booted <;> cases syncs <;> cases restored <;>
       simp only [step, hbt, ↓reduceIte, Bool.false_eq_true] <;>
       first
         | exact hI
         | exact ⟨h1, h2, fun _ => Or.inr (Or.inr (Or.inr rfl)), h4, h5, h6, fun _ => rfl⟩
-        | exact inv_same hI rfl rfl rfl rfl rfl rfl
+        | exact inv_same hI rfl rfl rfl rfl rfl rfl rfl
   | bootInfo ok =>
     simp only [step]; split
     · split
-      · apply inv_pullSync; exact inv_same hI rfl rfl rfl rfl rfl rfl
-      · exact inv_same hI rfl rfl rfl rfl rfl rfl
+      · apply inv_pullSync; exact inv_same hI rfl rfl rfl rfl rfl rfl rfl
+      · exact inv_same hI rfl rfl rfl rfl rfl rfl rfl
     · exact hI
   | bootArmed =>
     simp only [step]; split
     · split
       · exact inv_refresh ⟨h1, h2, fun hs => by simp [setStatus] at hs, h4, h5, h6,
           fun hr => by simp [setStatus] at hr⟩
-      · exact inv_same hI rfl rfl rfl rfl rfl rfl
+      · exact inv_same hI rfl rfl rfl rfl rfl rfl rfl
     · exact hI
-  | dsLoad => exact inv_same hI rfl rfl rfl rfl rfl rfl
+  | dsLoad => exact inv_same hI rfl rfl rfl rfl rfl rfl rfl
   | dsUnload =>
     simp only [step]; split
     · split
-      · exact inv_scheduleFlush (inv_same hI rfl rfl rfl rfl rfl rfl)
-      · exact inv_same hI rfl rfl rfl rfl rfl rfl
+      · exact inv_scheduleFlush (inv_same hI rfl rfl rfl rfl rfl rfl rfl)
+      · exact inv_same hI rfl rfl rfl rfl rfl rfl rfl
     · exact hI
 
 theorem reachable_inv {s : St} (h : Reachable s) : Inv s := by
@@ -1545,20 +1650,26 @@ theorem busy_iff_running {s : St} (h : Reachable s) :
     s.busy = headRunning s.chain :=
   (reachable_inv h).busyRun
 
-/-- **The lamp does not spin over nothing**, the boot's ring aside. With no
-Drive job queued or running and an empty upload queue, the status is not
-"syncing" unless it is still the ring `resumeDriveOnBoot` raised
-(`boot_ring_quiet`; it comes down with the boot: `lamp_quiet_after_boot`).
-Before the boot ring this held with no `ring` premise. -/
-theorem lamp_not_spinning_when_quiet {s : St} (h : Reachable s)
-    (hc : s.chain = []) (hq : s.queueUp = []) (hr : s.ring = false) : s.status ≠ .syncing := by
+/-- **The lamp does not spin over a save held for the player** (1d3a4f36c), nor over
+nothing, the boot's ring aside. With no Drive job queued or running and nothing queued
+but such saves, the status is not "syncing", which is all that disables Sync now
+(`accountSync.disabled`), unless it is still the ring `resumeDriveOnBoot` raised
+(`boot_ring_quiet`; it comes down with the boot: `lamp_quiet_after_boot`). At 9b4be01fb
+a held save counted as pending, and "Syncing" turned over it until something sent it. -/
+theorem lamp_not_spinning_over_held {s : St} (h : Reachable s) (hc : s.chain = [])
+    (hq : ∀ k ∈ s.queueUp, k ∈ s.asked) (hr : s.ring = false) : s.status ≠ .syncing := by
   intro hs
   have hI := reachable_inv h
-  rcases hI.lamp hs with h' | h' | h' | h'
-  · exact h' hq
+  rcases hI.lamp hs with ⟨k, hk, hn⟩ | h' | h' | h'
+  · exact hn (hq k hk)
   · rw [hI.busyRun, hc] at h'; simp [headRunning] at h'
   · rw [hc] at h'; simp [headFailSave] at h'
   · simp [hr] at h'
+
+/-- ...and so with an empty queue. -/
+theorem lamp_not_spinning_when_quiet {s : St} (h : Reachable s)
+    (hc : s.chain = []) (hq : s.queueUp = []) (hr : s.ring = false) : s.status ≠ .syncing :=
+  lamp_not_spinning_over_held h hc (by simp [hq]) hr
 
 /-- The ring is only ever "syncing" itself: anything the code says after it
 (setSyncStatus) replaces it. -/
@@ -1799,6 +1910,14 @@ theorem ringLive_step (s : St) (e : Ev) (hI : Inv s) (hR : RingLive s) : RingLiv
     simp only [step]; split
     · exact rl_nextItem hR _ _
     · exact hR
+  | saveHeld =>
+    simp only [step]; split
+    · apply rl_nextItem; exact rl_keep hR rfl rfl id id
+    · exact hR
+  | pullTakes i =>
+    simp only [step]; split
+    · exact rl_keep hR rfl rfl id id
+    · exact hR
   | boot syncs restored =>
     cases hbt : s.booted
     · have hr0 := hR.1 hbt
@@ -1847,16 +1966,16 @@ theorem reachable_ringLive {s : St} (h : Reachable s) : RingLive s := by
   | step e hr ih => exact ringLive_step _ e (reachable_inv hr) ih
 
 /-- **The lamp does not spin over nothing once the boot is done**: with no
-Drive job queued or running, an empty upload queue and no `resumeDriveOnBoot`
-in flight, the status is not "syncing". The boot's ring never outlives the
-boot. -/
-theorem lamp_quiet_after_boot {s : St} (h : Reachable s)
-    (hc : s.chain = []) (hq : s.queueUp = []) (hb : s.boot = none) : s.status ≠ .syncing := by
+Drive job queued or running, nothing queued but saves held for the player, and no
+`resumeDriveOnBoot` in flight, the status is not "syncing". The boot's ring never
+outlives the boot. -/
+theorem lamp_quiet_after_boot {s : St} (h : Reachable s) (hc : s.chain = [])
+    (hq : ∀ k ∈ s.queueUp, k ∈ s.asked) (hb : s.boot = none) : s.status ≠ .syncing := by
   intro hs
   have hI := reachable_inv h
   have hbusy : s.busy = false := by rw [hI.busyRun, hc]; rfl
-  rcases hI.lamp hs with h' | h' | h' | h'
-  · exact h' hq
+  rcases hI.lamp hs with ⟨k, hk, hn⟩ | h' | h' | h'
+  · exact hn (hq k hk)
   · simp [hbusy] at h'
   · rw [hc] at h'; simp [headFailSave] at h'
   · rcases (reachable_ringLive h).2 h' with h'' | h''
@@ -2221,7 +2340,7 @@ theorem fix_step (s : St) (e : Ev) (hI : Inv s) (hF : FixInv s) : FixInv (step s
     simp only [step]; split
     · rename_i n v r after rest hc
       have hfv : flightVer s.chain = some (n, v) := by rw [hc]; rfl
-      exact fix_done_item hI hF n v r after hfv _ (Or.inr rfl)
+      exact fix_done_item (inv_takes hI n) (fix_same hF rfl rfl rfl rfl rfl rfl) n v r after hfv _ (Or.inr rfl)
     · exact hF
   | up401 act =>
     simp only [step]; split
@@ -2302,6 +2421,17 @@ theorem fix_step (s : St) (e : Ev) (hI : Inv s) (hF : FixInv s) : FixInv (step s
       obtain ⟨g1, g2, g3, g4, g5⟩ := nextItem_fields s r after
       exact fix_congr hF g1 g2 g3 (by rw [g4]; exact fun _ hx => hx)
         (by intro n v hfv; rw [g5] at hfv; cases hfv)
+    · exact hF
+  | saveHeld =>
+    simp only [step]; split
+    · rename_i n r after rest hc
+      obtain ⟨g1, g2, g3, g4, g5⟩ := nextItem_fields { s with asked := n :: s.asked } r (some true)
+      exact fix_congr hF g1 g2 g3 (by rw [g4]; exact fun _ hx => hx)
+        (by intro n v hfv; rw [g5] at hfv; cases hfv)
+    · exact hF
+  | pullTakes i =>
+    simp only [step]; split
+    · exact fix_same hF rfl rfl rfl rfl rfl rfl
     · exact hF
   | boot syncs restored =>
     cases hbt : s.booted <;> cases syncs <;> cases restored <;>

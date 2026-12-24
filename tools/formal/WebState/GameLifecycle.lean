@@ -1,5 +1,5 @@
 -- What this models, for tools/formal/anchors.mjs (which lists stale models):
--- @models web/index.js: addRecentRom applyStateBytes autoStateMatchesSave captureStateBytes dbPutRoomy dismissGameToasts drawPausedHero ensureRuntimeReady flushSoloSave getRomBytes handleRomFile handleZipFile heldGameIsSent installSave isRomLoaded launchRom liveSaveSig loadRom markUpload maybeCheckpoint nextLoadGen offerAutoResume openLibraryGame persistAutoState persistSave pullSyncInner refreshHero resumeGame resumeSessionFor showMainMenu storeCheckpoint storeLastFrame takeCheckpoint takeHandoff touchRecent unloadGame writeSyncBytes on:drop on:visibilitychange
+-- @models web/index.js: addRecentRom applyStateBytes autoStateMatchesSave captureStateBytes dbPutRoomy dismissGameToasts drawPausedHero ensureRuntimeReady flushOutgoingSession flushSoloSave getRomBytes handleRomFile handleZipFile heldGameIsSent installSave isRomLoaded launchRom liveSaveSig loadRom markUpload maybeCheckpoint nextLoadGen offerAutoResume openLibraryGame persistAutoState persistSave pullSyncInner putMatchingSession putSession refreshHero resumeGame resumeSessionFor showMainMenu storeCheckpoint storeLastFrame takeCheckpoint takeHandoff touchRecent unloadGame writeSyncBytes on:drop on:visibilitychange
 -- @models web/netplay.js: launchNetRom
 -- @models rust/crates/dingbat-em/src/dingbat_wasm.rs: init_from_emscripten wasm_flush_save
 -- @models rust/crates/dingbat-core/src/gb/gb.rs: handle_saves mbc_save mbc_load
@@ -11,8 +11,18 @@
 /-
 # The game lifecycle: loading, switching, closing and resuming a game
 
-Models `web/index.js` at 03f88d6c, caught up to 5ea4d552 (every line number
-is at 5ea4d552; what changed since is listed under "Caught up" below). The model
+Models `web/index.js` at 62a2953bf: the table's line numbers are at that
+commit, a line number in the text or on a branch of `step` at 5ea4d552. A
+switch or a close waits for the outgoing game's session
+(`flushOutgoingSession`): two tries, then the player is asked, and Leave gets
+them out whatever fails (`leave_always_loads`, `leave_always_closes`), Stay
+leaves everything as it was (`stay_loses_nothing`). A session goes in only
+over the battery it was taken with (`session_put_matches`,
+`persistAuto_battery`). A game boots on the save stored as it boots, one it
+stored itself while being started again included (`boot_on_stored_save`), and
+a battery `lastSaveSig` calls stored is (`sig_names_stored`).
+
+What changed between 03f88d6c and 53a5d16c is listed below. The model
 was written at dd7ba741f, re-checked against the fix round ending "web: flush
 the solo core wherever its file is read; Reset, Delete and Import retire a
 waiting quota retry", and remodelled at 03f88d6c, where the paused card has
@@ -99,55 +109,56 @@ machine is one enum (dingbat-core solo.rs `Solo`), so `wasm_flush_save` is
 `Solo::write_save`, which is GB `mbc_save` or GBA `write_save` as before. A
 pure move: no state, event or step changed.
 
-| JS                                            | lines        |
+| JS                                             | lines        |
 |------------------------------------------------|--------------|
-| `launchRom` (takes the load token, 6520;       | 6518-6547    |
-|   W after `getRomBytes` 6524; the session      |              |
-|   `resumeSessionFor` 6530 (8839-8848: dbGet    |              |
-|   stateauto 8841, `autoStateMatchesSave`'s     |              |
-|   dbGet save 8833); L after `touchRecent` 6542)|              |
-| library tile click (7381) -> `openLibraryGame` | 7050-7056    |
-|   (resume-if-loaded shortcut 7051; `resume` is |              |
-|   the "library-open" setting, 11251; a         |              |
-|   Drive-only tile takes the token at the tap,  |              |
-|   `fetchTileGame` 7186, and launches after its |              |
-|   download only if no later tap took it)       |              |
-| the hero: Resume / picture (`heroPrimary`,     | 14092-14100  |
+| `launchRom` (takes the load token; W after     | 8293-8325    |
+|   `getRomBytes`; the session                   |              |
+|   `resumeSessionFor`: dbGet stateauto, then    | 11356-11365  |
+|   `autoStateMatchesSave`'s dbGet save;         | 11348-11350  |
+|   L after `touchRecent`)                       |              |
+| library tile click -> `openLibraryGame`        | 8902-8911    |
+|   (resume-if-loaded shortcut; `resume` is the  |              |
+|   "library-open" setting; a Drive-only tile    |              |
+|   takes the token at the tap, `fetchTileGame`, | 9094-9150    |
+|   and launches after its download only if no   |              |
+|   later tap took it)                           |              |
+| the hero: Resume / picture (`heroPrimary`,     | 17677-17683  |
 |   paused mode -> resumeFromHero -> resumeGame, |              |
-|   closed mode -> launchRom resume), X (14377)  |              |
-| `handleRomFile` / `handleZipFile` (open, drop) | 11992-12058  |
-| `loadGen` / `loadingName` / `nextLoadGen`      | 11598-11606  |
-| `loadRom`: L0 11725-11747, L1 11748-11749,     | 11725-11845  |
-|   L2 11750-11751, L3 11752-11758 (loadingName, |              |
-|   dbGet save:), L4 11759-11828 (ROM +          |              |
+|   closed mode -> launchRom resume), X          |              |
+| `handleZipFile` / `handleRomFile` (open, drop) | 15211-15268  |
+| `loadGen` / `loadingName` / `nextLoadGen`      | 14633-14641  |
+| `loadRom`: L0 (flushOutgoingSession, then      | 14779-14979  |
+|   storeLastFrame), L2 persistSave, L3          |              |
+|   (loadingName 14835, dbGet save:), L4 (ROM +  |              |
 |   installSave + init + names + the chosen      |              |
-|   session, 11778-11789, one segment),          |              |
-|   L5 11829-11845                               |              |
-| `flushSoloSave` / `persistSave` /              | 7507-7557    |
+|   session, one segment), L5 (after             |              |
+|   restoreCheats)                               |              |
+| `flushOutgoingSession`                         | 10504-10518  |
+| `putMatchingSession` / `putSession`            | 10522-10536  |
+| `flushSoloSave` / `persistSave` /              | 9452-9540    |
 |   `installSave`                                |              |
-| `persistAutoState` / `liveSaveSig` /           | 8200-8247,   |
-|   `autoStateMatchesSave`                       | 8823-8833    |
-| `offerAutoResume` + the Resume toast action    | 8870-8893    |
-| `pushToast` (an offer's tap handler);          | 7722-7787    |
-|   `dismissGameToasts`                          |              |
-| `maybeCheckpoint` / `takeCheckpoint` /         | 8376-8438    |
-|   `storeCheckpoint` (tick 16428)               |              |
-| `showMainMenu` (go home) / `resumeGame`        | 13618-13658  |
-| `drawPausedHero` / `refreshHero` (from         | 13996-14089, |
-|   `refreshHomeRecent` after its awaits)        | 7253-7296    |
-| `unloadGame`: U0 14329-14336, U1 14337-14340,  | 14329-14375  |
-|   U2 14341-14373 (flush, detach, unlink: one   |              |
-|   segment); the hero's X 14377                 |              |
-| 5 s autosave, `beforeunload`, `visibilitychange` | 16065-16126 |
-|   (hidden), `pagehide`                         |              |
-| `pullSyncInner`'s hand-off (4362-4404: the     | 4362-4404,   |
-|   check after `heldGameIsSent`'s read, 4378-   | 4170-4197    |
-|   4380; `takeHandoff` 4184)                    |              |
-| `pullSyncInner`'s per-save download (checks    | 4461, 4489,  |
-|   before and after the download; the write)    | 4502         |
-| `flushSyncInner`'s upload (blind for saves: no | 3963-3975    |
+| `persistAutoState` / `liveSaveSig`             | 10538-10608, |
+|                                                | 11339-11345  |
+| `offerAutoResume` + the Resume toast action    | 11387-11410  |
+| `pushToast` (an offer's tap handler);          | 9718-9772,   |
+|   `dismissGameToasts`                          | 9795-9797    |
+| `maybeCheckpoint` / `takeCheckpoint` /         | 10761-10842  |
+|   `storeCheckpoint`                            |              |
+| `showMainMenu` (go home) / `resumeGame`        | 17195-17239  |
+| `drawPausedHero` / `refreshHero` (from         | 17581-17602, |
+|   `refreshHomeRecent` after its awaits)        | 17663-17674  |
+| `unloadGame`: U0 (flushOutgoingSession, then   | 17920-17974  |
+|   storeLastFrame), U2 (flush, detach, unlink:  |              |
+|   one segment)                                 |              |
+| 5 s autosave and `watchBattery`, `beforeunload`, | 21891-21953 |
+|   `visibilitychange` (hidden), `pagehide`      |              |
+| `pullSyncInner` (its hand-off: the check after | 5063-5466,   |
+|   `heldGameIsSent`'s read, then `takeHandoff`; | 4964-4992    |
+|   its per-save download: checks before and     |              |
+|   after, then the write)                       |              |
+| `flushSyncInner`'s upload (blind for saves: no | 4567-4830    |
 |   remote modifiedTime check)                   |              |
-| RAF `tick` (runs the core whenever !paused)    | 16215-16433  |
+| RAF `tick` (runs the core whenever !paused)    |              |
 | core: `initFromEmscripten` (dingbat-em `init_from_emscripten`) reads        |
 |   `rom.<ext>` and `rom.sav` (gb `load_cartridge` -> `mbc_load`, gba          |
 |   `new_storage`) and flushes no outgoing core; the cores flush dirty cart    |
@@ -190,15 +201,27 @@ Exactly the variables these functions read or write (see the field comments).
   the game's toasts (`dismissGameToasts`, 13627), the Resume offer among them.
 * **Scheduling is free**: any pending continuation may fire next. That is a
   superset of what a browser does, so the proofs cover every real order.
+* **The outgoing session.** A switch or a close waits for the session's put
+  (`Pend.out`), and `fail` is that put refused: no room after `putSession`'s
+  evictions, an aborted transaction, or a battery that is not the stored one
+  (which the model also finds for itself). Main Menu and a page being hidden
+  wait for nothing: their session is taken as put with its battery, and one
+  that fails is one write fewer (it is tried again at the switch, whose
+  capture the model takes afresh where the code may wait for the same put,
+  `unstoredSnap`). The question's own wait is `Pend.ask`, `fire` its Leave
+  and `fail` its Stay. `persistSave`'s own failures are SavePersistence's:
+  neither a load nor a close looks at its answer. Nor are the deletes and
+  imports that take a number for a save (`retireSavePuts`) here: every
+  number is a put's, and every put marks its save for Drive.
 * **The session gates.** `persistAutoState` skips the capture when nothing
   ran since its last snapshot of this game (`sessionMoved` / `sessionSnapFor`,
-  8204-8215, with no checkpoint in flight: the capture would equal the last
+  with no checkpoint in flight: the capture would equal the last
   one taken of this game, already stored) or the game is a held
   boot screen (`sessionHeldFor`, set by `refuseState` for a session too new
   for this build, which this model's core never refuses); `storeCheckpoint`
-  drops a checkpoint a newer snapshot, a delete, a reset or a hand-off
-  overtook (`stale()` 8412-8414, asked before and, since 87eea59f, again
-  after its battery persist, 8422). Each only removes writes. The model
+  drops a checkpoint a newer snapshot, a delete, a reset, a rename or a
+  hand-off overtook (`currentSnapshot`, asked before its battery persist,
+  after it, and in the session put's own transaction). Each only removes writes. The model
   takes every write, and folds the checkpoint's persist and session write
   into one segment.
 * **The last gasp** (`leaveLastGasp` 8721 at hide/pagehide/beforeunload,
@@ -207,19 +230,23 @@ Exactly the variables these functions read or write (see the field comments).
   the game in memory, written back under that game's name: the writes it
   copies are modelled, and its later copy writes the same game's bytes under
   the same game's name.
-* **Moments** (`resumeMoment` 9171: an earlier checkpoint forced in at the
-  boot with its battery, the newer save kept aside first) and a too-new
-  session (`refuseState`) are separate entry points, not modelled: a moment
-  is a snapshot of the same game (`rom`/`ram`/`sig` its own), so its boot
-  keeps `cur_coherent`, and it is not the Resume `resume_keeps_battery`
-  speaks of.
+* **Moments** (Save Center's `resumeMoment`: an earlier moment forced in at
+  the boot with its battery, `prepareMoment` first keeping the newer save
+  aside) and a too-new session (`refuseState`) are separate entry points, not
+  modelled: a moment is a snapshot of the same game (`rom`/`ram`/`sig` its
+  own), so its boot keeps `cur_coherent`, and it is not the Resume
+  `resume_keeps_battery` speaks of. The launch and its transaction are
+  SavePersistence's (`moment_keeps_replaced_battery`), which reaches it
+  through the same `flushOutgoingSession`.
 * **Frames / pictures / cheats / audio / clips / brand and picture flights**:
   no state these properties read. A flight holds `paused` for the animation
   after `resumeGame` or the boot and then lets it go (RunPause); that only
   delays frames. `storeLastFrame`'s await is kept as an interleaving point;
   `restoreCheats`' await is the L5 split; `sessionPicFor`'s await is folded
   into `touchRecent`'s.
-* **Link, rollback, netplay**, the reset button, save import, the per-game
+* **The reset button** is `openFile` of the game in memory without the Resume
+  offer (`loadRom` of the same name).
+* **Link, rollback, netplay**, save import, the per-game
   menu's Delete/Remove/Reset, "library pictures" and renames are not modelled:
   every persist path returns early in the link modes (and loadRom abandons a
   load a link session overtook, Netplay.lean), and the others are separate
@@ -245,7 +272,9 @@ Exactly the variables these functions read or write (see the field comments).
 * `step`: the code. Kept, for every reachable state (`Reachable`, arbitrary
   interleavings): `save_owner`, `auto_owner`, `cur_coherent`, `ui_agree`,
   `resume_keeps_battery`, `boot_resume_keeps_battery`,
-  `pull_blocked_during_load`, `stale_noop`, `every_trace`; and the one-step
+  `boot_on_stored_save`, `sig_names_stored`,
+  `pull_blocked_during_load`, `stale_noop`, `stale_out`, `every_trace`; what
+  leaving a game does (above); and the one-step
   facts `tap_loaded_resumes`, `unload_flush_keyed_by_outgoing`,
   `resume_applies_only_matched`, `handoff_drops_only_stored`.
 * The dd7ba741f counterexamples, now safe: `regress_stale_sav_inherited`,
@@ -253,6 +282,8 @@ Exactly the variables these functions read or write (see the field comments).
   `regress_double_tap_resume_point_of_other_rom`,
   `regress_double_tap_overwrites_resume_point`, `regress_pagehide_in_load_gap`,
   `regress_pull_mid_load_loses_remote_save`, `regress_resume_restores_older_battery`.
+* `regress_relaunch_session_off_battery`: the game in memory started again,
+  and a battery stored between the read and the boot.
 -/
 
 namespace WebState.GameLifecycle
@@ -280,6 +311,12 @@ inductive After
   | l3 (g : G) (t : Nat)
   deriving DecidableEq, Repr
 
+/-- What the outgoing game is being left for. -/
+inductive Dest
+  | load (g : G) (t : Nat)
+  | close (g : G) (t : Nat)
+  deriving DecidableEq, Repr
+
 /-- A call in flight, with the locals it captured; `t` is its load token. -/
 inductive Pend
   | launchW (g : G) (t : Nat)                 -- launchRom after ensureRuntimeReady/getRomBytes
@@ -287,17 +324,21 @@ inductive Pend
   | sess1 (g : G) (t : Nat) (a : Option Snap) -- resumeSessionFor after its dbGet(stateauto:) (8841)
   | sess2 (g : G) (t : Nat) (a : Snap) (v : Option Sav) -- after autoStateMatchesSave's dbGet (8833)
   | launchL (g : G) (t : Nat)                 -- after touchRecent/addRecentRom: calls loadRom
-  | l1 (g : G) (t : Nat)                      -- loadRom after `await persistAutoState()`
+  | out (x : Dest) (o : G) (a : Snap) (d again : Bool)
+      -- flushOutgoingSession awaiting persistAutoState: `a`, of game `o`, still to be put; `d`:
+      -- lastSaveSig named its battery at the capture; `again`: one more try is left
+  | ask (x : Dest)                            -- "Leave without saving your place?"
   | l2 (g : G) (t : Nat)                      -- after `await storeLastFrame`
   | l3 (g : G) (t : Nat)                      -- after `await persistSave(outgoing)`
-  | l4 (g : G) (t : Nat) (v : Option Sav)     -- after the dbGet of save:g (value v)
+  | l4 (g : G) (t : Nat) (v : Option Sav) (q : Nat)
+      -- after the dbGet of save:g (value v), read when `persistSeq` was q
   | l5 (g : G) (t : Nat)                      -- after `await restoreCheats()`
   | offer1 (n : G) (a : Option Snap)          -- offerAutoResume after dbGet(stateauto:)
   | offer2 (n : G) (a : Snap) (v : Option Sav) -- after autoStateMatchesSave's dbGet
   | res1 (n : G) (a : Snap) (v : Option Sav)  -- the Resume tap, after its dbGet
-  | u1 (g : G) (t : Nat)                      -- unloadGame after `await persistAutoState()`
   | u2 (g : G) (t : Nat)                      -- after `await storeLastFrame`
-  | psDone (g : G) (d : Sav) (k : After)      -- persistSave after its dbPutRoomy
+  | psDone (g : G) (d : Sav) (k : After) (n : Nat)
+      -- persistSave after its dbPutRoomy, which took the number n
   | pullW (g : G) (d : Sav)                   -- pull: driveDownload came back with d
   | hand (g : G) (t : Nat) (v : Option Sav)   -- the pull's hand-off after heldGameIsSent's dbGet
   | ckpt (g : G) (a : Snap)                   -- a checkpoint, packed in the worker, landing
@@ -318,6 +359,7 @@ structure St where
   idb : G → Option Sav     -- IndexedDB "save:<g>"
   auto : G → Option Snap   -- IndexedDB "stateauto:<g>"
   lastSig : Option (G × Sav) -- lastSaveSigKey / lastSaveSig
+  seq : G → Nat            -- persistSeq: the last number a put of save:<g> took
   drive : G → Option Sav   -- Drive's "save:<g>"
   synced : G → Option Sav  -- syncState.sigs["save:<g>"]
   dirty : G → Bool         -- markUpload("save:<g>") queued
@@ -345,6 +387,7 @@ def init : St where
   idb := fun _ => none
   auto := fun _ => none
   lastSig := none
+  seq := fun _ => 0
   drive := fun _ => none
   synced := fun _ => none
   dirty := fun _ => false
@@ -378,7 +421,8 @@ inductive Ev
   | reload             -- a new page load: IDB and Drive survive
   | handRead (g : G)   -- the pull's hand-off reads save:g (heldGameIsSent's dbGet)
   | ckpt               -- maybeCheckpoint from a running tick: takeCheckpoint
-  | fire (i : Nat)     -- the scheduler resumes the i-th continuation
+  | fire (i : Nat)     -- the scheduler resumes the i-th continuation (Leave, to the question)
+  | fail (i : Nat)     -- ...the i-th's session was not stored; Stay, to the question
   deriving DecidableEq, Repr
 
 /-! ## Shared segments -/
@@ -394,16 +438,20 @@ def pushAfter (s : St) : After → St
 
 /-- `persistSave(romName, g)` up to its first await (7514-7524): read FS
 rom.sav synchronously; nothing, or the signature last written for `g`, returns;
-otherwise the dbPutRoomy is issued, and lastSig/markUpload follow its await. -/
+otherwise it takes the next number and the dbPutRoomy is issued; markUpload
+follows its await, and lastSig too unless a later put has a newer number. -/
 def persistSave (s : St) (g : G) (k : After) : St :=
   match s.fsSav with
   | none => pushAfter s k
   | some d =>
     if s.lastSig = some (g, d) then pushAfter s k
-    else push { s with idb := upd s.idb g (some d) } (.psDone g d k)
+    else push { s with idb := upd s.idb g (some d), seq := upd s.seq g (s.seq g + 1) }
+      (.psDone g d k (s.seq g + 1))
 
-/-- `persistAutoState()` (8200-8247): no name or no core returns; the dbPut
-is issued with the snapshot and the signature of FS rom.sav (8230-8235). -/
+/-- `persistAutoState(persistSave(...))` where nobody waits for it (Main Menu,
+a page being hidden or closed): no name or no core returns; the snapshot, with
+the signature of FS rom.sav, is put once its battery is
+(`persistAuto_battery`). -/
 def persistAuto (s : St) : St :=
   match s.cur, s.core with
   | some g, some r =>
@@ -437,14 +485,14 @@ def applyState (s : St) (a : Snap) : St :=
     { s with coreRam := a.ram, fsSav := orKeep a.ram s.fsSav, fresh := a.fresh }
   else s
 
-/-- `showMainMenu` (13618-13645): the game's toasts go (13627), the session and
-the save are stored at once (13635-13638, each issued before its first
-await), and `drawPausedHero` (13996) puts the hero in its paused mode. -/
+/-- `showMainMenu`: the game's toasts go, the save and the session it was
+taken with are stored at once, and `drawPausedHero` puts the hero in its
+paused mode. -/
 def goHome (s : St) : St :=
   match s.cur with
   | none => s
   | some c =>
-    let s1 := persistSave (persistAuto { s with paused := true, toasts := [] }) c .none
+    let s1 := persistAuto (persistSave { s with paused := true, toasts := [] } c .none)
     { s1 with running := false, card := if s.core.isSome then some c else none }
 
 /-- The RAF tick runs the core whenever `!paused`. -/
@@ -464,8 +512,8 @@ def tick (s : St) : St :=
   | some g => persistSave s g .none
   | none => s
 
-/-- `pagehide` / `beforeunload` / `visibilitychange` to hidden (16075-16126):
-persistSave, then persistAutoState. -/
+/-- `pagehide` / `beforeunload` / `visibilitychange` to hidden: persistSave, and
+persistAutoState waiting for it. -/
 def pagehide (s : St) : St :=
   match s.cur with
   | some g => persistAuto (persistSave s g .none)
@@ -539,11 +587,35 @@ def bump (s : St) (g : G) (isLoad : Bool) (skip : Bool := false) : St :=
 
 /-- loadRom L3 (11752-11758): `loadingName = name`, dbGet(save:name) issued. -/
 def l3Seg (s : St) (g : G) (t : Nat) : St :=
-  push { s with loading := some g } (.l4 g t (s.idb g))
+  push { s with loading := some g } (.l4 g t (s.idb g) (s.seq g))
 
-/-- loadRom L0 (11725-11747): with a game in, persistAutoState; else straight to L3. -/
+def Dest.tok : Dest → Nat
+  | .load _ t | .close _ t => t
+
+/-- `flushOutgoingSession` said yes: the last picture is on its way, unless a
+later load or close has taken the token. -/
+def goOn (s : St) (x : Dest) : St :=
+  if x.tok = s.loadGen then
+    push s (match x with | .load g t => .l2 g t | .close g t => .u2 g t)
+  else s
+
+/-- One try of `flushOutgoingSession`: persistAutoState captures, and persists
+the battery first unless `lastSaveSig` says it is stored. -/
+def flushOut (s : St) (x : Dest) (again : Bool) : St :=
+  match s.cur, s.core with
+  | some o, some r =>
+    let d := decide (s.fsSav = none ∨ s.lastSig = s.fsSav.map (fun b => (o, b)))
+    push (if d then s else persistSave s o .none)
+      (.out x o { rom := r, ram := s.coreRam, sig := s.fsSav, fresh := s.fresh } d again)
+  | _, _ => goOn s x
+
+/-- The try failed: once more, then the player is asked. -/
+def outFailed (s : St) (x : Dest) (again : Bool) : St :=
+  if x.tok = s.loadGen then (if again then flushOut s x false else push s (.ask x)) else s
+
+/-- loadRom L0: with a game in, flushOutgoingSession; else straight to L3. -/
 def loadStart (s : St) (g : G) (t : Nat) : St :=
-  if s.cur.isSome then push (persistAuto s) (.l1 g t) else l3Seg s g t
+  if s.cur.isSome then flushOut s (.load g t) true else l3Seg s g t
 
 /-- loadRom L4 (11759-11828): ROM, save, core, names, and the session the
 launch chose (11781-11789: applied only if taken with the battery just
@@ -587,7 +659,10 @@ def fire (s : St) : Pend → St
     if t = s.loadGen then push { s with ldSess := if a.sig = v then some a else none } (.launchL g t)
     else s
   | .launchL g t => if t = s.loadGen then loadStart s g t else s
-  | .l1 g t => if t = s.loadGen then push s (.l2 g t) else s
+  | .out x o a d again =>           -- the session goes in only over its own battery
+    if d = true ∨ s.idb o = a.sig then goOn { s with auto := upd s.auto o (some a) } x
+    else outFailed s x again
+  | .ask x => goOn s x
   | .l2 g t =>                                                      -- 11751: args read now
     if t = s.loadGen then
       match s.cur with
@@ -595,7 +670,9 @@ def fire (s : St) : Pend → St
       | some c => persistSave s c (.l3 g t)
     else s
   | .l3 g t => if t = s.loadGen then l3Seg s g t else s
-  | .l4 g t v => if t = s.loadGen then l4Seg s g t v else s
+  | .l4 g t v q =>                  -- a put of it was issued since the read: read again
+    if t = s.loadGen then (if s.seq g = q then l4Seg s g t v else push s (.l4 g t (s.idb g) (s.seq g)))
+    else s
   | .l5 _ t =>                                                       -- 11829-11830, 11843
     if t = s.loadGen then (if s.ldSkip then s else offerStart s) else s
   | .offer1 n a =>                                                  -- 8877
@@ -606,15 +683,24 @@ def fire (s : St) : Pend → St
     if a.sig = v ∧ s.cur = some n then { s with toasts := s.toasts ++ [(n, a)] } else s
   | .res1 n a v =>                                                  -- 8885-8891
     if a.sig = v ∧ s.cur = some n ∧ a.sig = s.fsSav then applyState s a else s
-  | .u1 g t => if t = s.loadGen then push s (.u2 g t) else s        -- 14337
   | .u2 g t => if t = s.loadGen then u2Seg s g else s               -- 14341
-  | .psDone g d k => pushAfter { s with lastSig := some (g, d), dirty := upd s.dirty g true } k
+  | .psDone g d k n =>
+    pushAfter { s with lastSig := if s.seq g = n then some (g, d) else s.lastSig,
+                       dirty := upd s.dirty g true } k
   | .pullW g d => if s.cur = some g ∨ s.loading = some g then s else pullWrite s g d -- 4489 (4496, 4500 only drop it)
   | .hand g t v =>                                                  -- 4171-4174, 4378-4380
     if t = s.loadGen ∧ s.cur = some g ∧ s.running = false ∧ s.fsSav = v then handSeg s g else s
-  | .ckpt g a =>                    -- storeCheckpoint 8409-8437 (its stale() checks 8414, 8422 only drop the write)
-    let s1 := if s.cur = some g then persistSave s g .none else s   -- 8417-8423
-    { s1 with auto := upd s1.auto g (some a) }                      -- 8425
+  | .ckpt g a =>                    -- storeCheckpoint (its stale() checks only drop the write)
+    let s1 := if s.cur = some g ∧ a.sig ≠ none ∧ s.lastSig ≠ a.sig.map (fun b => (g, b))
+      then persistSave s g .none else s
+    if s1.idb g = a.sig then { s1 with auto := upd s1.auto g (some a) } else s1
+
+/-- The answer a continuation dreads. Stay ends the switch or the close where
+it stood; the others are not modelled failing. -/
+def failP (s : St) : Pend → St
+  | .out x _ _ _ again => outFailed s x again
+  | .ask _ => s
+  | p => fire s p
 
 def step (s : St) : Ev → St
   | .tap g =>
@@ -630,9 +716,9 @@ def step (s : St) : Ev → St
   | .resume => if s.running then s else resumeGame s
   | .closeCard =>
     if s.running || s.card.isNone then s
-    else match s.cur with                                 -- unloadGame 14329-14336
+    else match s.cur with                                 -- unloadGame
       | none => s
-      | some g => push (persistAuto (bump s g false)) (.u1 g (s.loadGen + 1))
+      | some g => flushOut (bump s g false) (.close g (s.loadGen + 1)) true
   | .heroRender =>                                        -- refreshHero 14079: none in memory
     if s.cur = none ∧ s.loading = none then { s with card := none } else s
   | .frame => frame s
@@ -660,6 +746,10 @@ def step (s : St) : Ev → St
     match s.pend[i]? with
     | none => s
     | some p => fire { s with pend := s.pend.eraseIdx i } p
+  | .fail i =>
+    match s.pend[i]? with
+    | none => s
+    | some p => failP { s with pend := s.pend.eraseIdx i } p
 
 def run (s : St) (es : List Ev) : St := es.foldl step s
 
@@ -758,6 +848,10 @@ def UnloadClaim (k : K) (g : G) (t : Nat) : Prop :=
   t ≤ k.loadGen ∧ (t = k.loadGen → k.gIsLoad = false ∧ k.gFlow = g ∧
     (k.cur = some g ∨ (k.cur = none ∧ k.fsSav = none ∧ k.paused = true)))
 
+def DestOK (k : K) : Dest → Prop
+  | .load g t => LoadClaim k g t
+  | .close g t => UnloadClaim k g t
+
 def AfterOK (k : K) : After → Prop
   | .none => True
   | .l3 g t => LoadClaim k g t
@@ -768,17 +862,17 @@ def PendOK (k : K) : Pend → Prop
   | .sess1 g t a => LoadClaim k g t ∧ ∀ a', a = some a' → SnapOK g a'
   | .sess2 g t a _ => LoadClaim k g t ∧ SnapOK g a
   | .launchL g t => LoadClaim k g t
-  | .l1 g t => LoadClaim k g t
+  | .out x o a _ _ => DestOK k x ∧ SnapOK o a
+  | .ask x => DestOK k x
   | .l2 g t => LoadClaim k g t
   | .l3 g t => LoadClaim k g t
-  | .l4 g t v => SavOK g v ∧ LoadClaim k g t ∧ (t = k.loadGen → k.loading = some g ∨ k.cur = some g)
+  | .l4 g t v _ => SavOK g v ∧ LoadClaim k g t ∧ (t = k.loadGen → k.loading = some g ∨ k.cur = some g)
   | .l5 _ _ => True
   | .offer1 n a => ∀ a', a = some a' → SnapOK n a'
   | .offer2 n a _ => SnapOK n a
   | .res1 n a _ => SnapOK n a
-  | .u1 g t => UnloadClaim k g t
   | .u2 g t => UnloadClaim k g t
-  | .psDone _ _ a => AfterOK k a
+  | .psDone _ _ a _ => AfterOK k a
   | .pullW g d => d.owner = g
   | .hand _ _ _ => True
   | .ckpt g a => SnapOK g a
@@ -804,18 +898,18 @@ theorem pushAfter_eq (s : St) (a : After) :
   cases a <;> simp [pushAfter, push, afterList]
 
 theorem persistSave_shape (s : St) (g : G) (a : After) :
-    ∃ I P, persistSave s g a = { s with idb := I, pend := s.pend ++ P } ∧
+    ∃ I Q P, persistSave s g a = { s with idb := I, seq := Q, pend := s.pend ++ P } ∧
       (∀ h d, I h = some d → s.idb h = some d ∨ (h = g ∧ s.fsSav = some d)) ∧
-      (∀ q ∈ P, (∃ d, q = .psDone g d a) ∨ q ∈ afterList a) := by
+      (∀ q ∈ P, (∃ d n, q = .psDone g d a n) ∨ q ∈ afterList a) := by
   unfold persistSave
   split
-  · exact ⟨s.idb, afterList a, by rw [pushAfter_eq], fun h d hd => .inl hd,
+  · exact ⟨s.idb, s.seq, afterList a, by rw [pushAfter_eq], fun h d hd => .inl hd,
       fun q hq => .inr hq⟩
   · rename_i d hd
     split
-    · exact ⟨s.idb, afterList a, by rw [pushAfter_eq], fun h d hd => .inl hd,
+    · exact ⟨s.idb, s.seq, afterList a, by rw [pushAfter_eq], fun h d hd => .inl hd,
         fun q hq => .inr hq⟩
-    · refine ⟨upd s.idb g (some d), [.psDone g d a], rfl, ?_, ?_⟩
+    · refine ⟨upd s.idb g (some d), _, [.psDone g d a (s.seq g + 1)], rfl, ?_, ?_⟩
       · intro h d' h'
         simp only [upd] at h'
         split at h'
@@ -823,7 +917,7 @@ theorem persistSave_shape (s : St) (g : G) (a : After) :
         · exact .inl h'
       · intro q hq
         simp at hq
-        exact .inl ⟨d, hq⟩
+        exact .inl ⟨d, _, hq⟩
 
 theorem persistAuto_shape (s : St) :
     ∃ A, persistAuto s = { s with auto := A } ∧
@@ -866,7 +960,7 @@ theorem inv_persistAuto {s : St} (hI : Inv s) : Inv (persistAuto s) := by
 
 theorem inv_persistSave {s : St} {g : G} {a : After} (hI : Inv s) (hg : SavOK g s.fsSav)
     (ha : AfterOK s.kv a) : Inv (persistSave s g a) := by
-  obtain ⟨I, P, heq, hIdb, hP⟩ := persistSave_shape s g a
+  obtain ⟨I, Q, P, heq, hIdb, hP⟩ := persistSave_shape s g a
   rw [heq]
   refine ⟨?_, hI.auto, hI.drive, hI.coh, hI.ui, hI.toasts, ?_, hI.sess⟩
   · intro h d hd
@@ -877,7 +971,7 @@ theorem inv_persistSave {s : St} {g : G} {a : After} (hI : Inv s) (hg : SavOK g 
     simp only [List.mem_append] at hq
     rcases hq with hq | hq
     · exact hI.pend q hq
-    · rcases hP q hq with ⟨d, rfl⟩ | hq'
+    · rcases hP q hq with ⟨d, n, rfl⟩ | hq'
       · exact ha
       · cases a <;> simp [afterList] at hq' <;> subst hq' <;> exact ha
 
@@ -933,6 +1027,12 @@ theorem unloadClaim_bump {k k' : K} {g : G} {t : Nat} (h : UnloadClaim k g t)
     (hlt : k.loadGen < k'.loadGen) : UnloadClaim k' g t :=
   ⟨by have := h.1; omega, fun h' => absurd h' (by have := h.1; omega)⟩
 
+theorem destOK_bump {k k' : K} {x : Dest} (h : DestOK k x) (hlt : k.loadGen < k'.loadGen) :
+    DestOK k' x := by
+  cases x with
+  | load => exact loadClaim_bump h hlt
+  | close => exact unloadClaim_bump h hlt
+
 /-- A token bump retires every claim. -/
 theorem pendOK_bump {k k' : K} {q : Pend} (hq : PendOK k q) (hlt : k.loadGen < k'.loadGen) :
     PendOK k' q := by
@@ -942,18 +1042,18 @@ theorem pendOK_bump {k k' : K} {q : Pend} (hq : PendOK k q) (hlt : k.loadGen < k
   | sess1 g t a => exact ⟨loadClaim_bump hq.1 hlt, hq.2⟩
   | sess2 g t a v => exact ⟨loadClaim_bump hq.1 hlt, hq.2⟩
   | launchL g t => exact loadClaim_bump hq hlt
-  | l1 g t => exact loadClaim_bump hq hlt
+  | out x o a d again => exact ⟨destOK_bump hq.1 hlt, hq.2⟩
+  | ask x => exact destOK_bump hq hlt
   | l2 g t => exact loadClaim_bump hq hlt
   | l3 g t => exact loadClaim_bump hq hlt
-  | l4 g t v =>
+  | l4 g t v q =>
     exact ⟨hq.1, loadClaim_bump hq.2.1 hlt, fun h => absurd h (by have := hq.2.1.1; omega)⟩
   | l5 => trivial
   | offer1 => exact hq
   | offer2 => exact hq
   | res1 => exact hq
-  | u1 g t => exact unloadClaim_bump hq hlt
   | u2 g t => exact unloadClaim_bump hq hlt
-  | psDone g d a =>
+  | psDone g d a n =>
     cases a with
     | none => trivial
     | l3 g t => exact loadClaim_bump hq hlt
@@ -965,7 +1065,7 @@ theorem pendOK_bump {k k' : K} {q : Pend} (hq : PendOK k q) (hlt : k.loadGen < k
 theorem pendOK_loading {k : K} {g : G} {q : Pend} (hq : PendOK k q)
     (hf : k.gIsLoad = true ∧ k.gFlow = g) : PendOK { k with loading := some g } q := by
   cases q with
-  | l4 g' t v =>
+  | l4 g' t v q =>
     refine ⟨hq.1, hq.2.1, fun ht => .inl ?_⟩
     obtain ⟨_, h2⟩ := hq.2.1.2 ht
     simp only; rw [← h2, hf.2]
@@ -983,11 +1083,12 @@ theorem pendOK_l4 {k : K} {g : G} {v : Option Sav} {q : Pend} (hq : PendOK k q)
       rw [hl] at this
       exact absurd this (by decide)⟩
   cases q with
-  | l4 g' t v' =>
+  | l4 g' t v' q =>
     refine ⟨hq.1, hq.2.1, fun ht => .inr ?_⟩
     obtain ⟨_, h2⟩ := hq.2.1.2 ht
     simp only; rw [← h2, hf]
-  | u1 g' t => exact uc g' t hq
+  | out x o a d again => exact ⟨by cases x with | load => exact hq.1 | close g' t => exact uc g' t hq.1, hq.2⟩
+  | ask x => cases x with | load => exact hq | close g' t => exact uc g' t hq
   | u2 g' t => exact uc g' t hq
   | _ => exact hq
 
@@ -1000,9 +1101,10 @@ theorem pendOK_u2 {k : K} {q : Pend} (hq : PendOK k q) (hl : k.gIsLoad = false) 
       obtain ⟨h1, h2, _⟩ := h.2 ht
       exact ⟨h1, h2, .inr ⟨rfl, rfl, rfl⟩⟩⟩
   cases q with
-  | u1 g' t => exact uc g' t hq
+  | out x o a d again => exact ⟨by cases x with | load => exact hq.1 | close g' t => exact uc g' t hq.1, hq.2⟩
+  | ask x => cases x with | load => exact hq | close g' t => exact uc g' t hq
   | u2 g' t => exact uc g' t hq
-  | l4 g' t v =>
+  | l4 g' t v q =>
     refine ⟨hq.1, hq.2.1, fun ht => ?_⟩
     have := (hq.2.1.2 ht).1
     rw [hl] at this
@@ -1021,7 +1123,8 @@ theorem pendOK_fsSav_running {k : K} {x : Option Sav} {q : Pend} (hq : PendOK k 
       · exact .inl h3
       · rw [hp] at h3; exact absurd h3 (by decide)⟩
   cases q with
-  | u1 g' t => exact uc g' t hq
+  | out x o a d again => exact ⟨by cases x with | load => exact hq.1 | close g' t => exact uc g' t hq.1, hq.2⟩
+  | ask x => cases x with | load => exact hq | close g' t => exact uc g' t hq
   | u2 g' t => exact uc g' t hq
   | _ => exact hq
 
@@ -1034,7 +1137,8 @@ theorem pendOK_pause {k : K} {q : Pend} (hq : PendOK k q) : PendOK { k with paus
       · exact .inl h3
       · exact .inr ⟨h3, h4, rfl⟩⟩
   cases q with
-  | u1 g' t => exact uc g' t hq
+  | out x o a d again => exact ⟨by cases x with | load => exact hq.1 | close g' t => exact uc g' t hq.1, hq.2⟩
+  | ask x => cases x with | load => exact hq | close g' t => exact uc g' t hq
   | u2 g' t => exact uc g' t hq
   | _ => exact hq
 
@@ -1048,7 +1152,8 @@ theorem pendOK_unpause {k : K} {q : Pend} (hq : PendOK k q) (hc : k.cur.isSome =
       · exact .inl h3
       · rw [h3] at hc; exact absurd hc (by decide)⟩
   cases q with
-  | u1 g' t => exact uc g' t hq
+  | out x o a d again => exact ⟨by cases x with | load => exact hq.1 | close g' t => exact uc g' t hq.1, hq.2⟩
+  | ask x => cases x with | load => exact hq | close g' t => exact uc g' t hq
   | u2 g' t => exact uc g' t hq
   | _ => exact hq
 
@@ -1056,6 +1161,10 @@ theorem pendOK_unpause {k : K} {q : Pend} (hq : PendOK k q) (hc : k.cur.isSome =
 
 theorem persistAuto_kv (s : St) : (persistAuto s).kv = s.kv := by
   obtain ⟨A, heq, _⟩ := persistAuto_shape s
+  rw [heq]; rfl
+
+theorem persistSave_kv (s : St) (g : G) (a : After) : (persistSave s g a).kv = s.kv := by
+  obtain ⟨I, Q, P, heq, _, _⟩ := persistSave_shape s g a
   rw [heq]; rfl
 
 theorem savOK_cur {s : St} (hI : Inv s) {g : G} (hc : s.cur = some g) : SavOK g s.fsSav :=
@@ -1081,6 +1190,36 @@ theorem inv_l3Seg {s : St} {g : G} {t : Nat} (hI : Inv s) (hp : LoadClaim s.kv g
     ⟨hI.save, hI.auto, hI.drive, hI.coh, hI.ui, hI.toasts,
      fun q hq => pendOK_loading (hI.pend q hq) ⟨hl, hf⟩, hI.sess⟩
   exact inv_push h1 ⟨fun d hd => hI.save g d hd, hp, fun _ => .inl rfl⟩
+
+theorem inv_goOn {s : St} {x : Dest} (hI : Inv s) (hx : DestOK s.kv x) : Inv (goOn s x) := by
+  unfold goOn
+  split
+  · refine inv_push hI ?_
+    cases x <;> exact hx
+  · exact hI
+
+theorem inv_flushOut {s : St} {x : Dest} (again : Bool) (hI : Inv s) (hx : DestOK s.kv x) :
+    Inv (flushOut s x again) := by
+  unfold flushOut
+  split
+  · rename_i o r ho hr
+    have hs : SnapOK o { rom := r, ram := s.coreRam, sig := s.fsSav, fresh := s.fresh } :=
+      snap_of_capture hI ho hr rfl rfl
+    dsimp only
+    split
+    · exact inv_push hI ⟨hx, hs⟩
+    · refine inv_push (inv_persistSave hI (savOK_cur hI ho) trivial) ⟨?_, hs⟩
+      rw [persistSave_kv]; exact hx
+  · exact inv_goOn hI hx
+
+theorem inv_outFailed {s : St} {x : Dest} (again : Bool) (hI : Inv s) (hx : DestOK s.kv x) :
+    Inv (outFailed s x again) := by
+  unfold outFailed
+  split
+  · split
+    · exact inv_flushOut false hI hx
+    · exact inv_push hI hx
+  · exact hI
 
 /-- The boot of the load holding the token (gIsLoad, gFlow = g). -/
 theorem inv_l4Boot {s : St} {g : G} {v : Option Sav} (hI : Inv s) (hv : SavOK g v)
@@ -1148,16 +1287,15 @@ theorem inv_fire {s : St} {p : Pend} (hI : Inv s) (hp : PendOK s.kv p) : Inv (fi
     · rename_i ht
       unfold loadStart
       split
-      · have h1 := inv_persistAuto hI
-        refine inv_push h1 ?_
-        rw [persistAuto_kv]; exact hp
+      · exact inv_flushOut true hI hp
       · exact inv_l3Seg hI hp ht
     · exact hI
-  | l1 g t =>
+  | out x o a d again =>
     simp only [fire]
     split
-    · exact inv_push hI hp
-    · exact hI
+    · exact inv_goOn (inv_setAuto hI hp.2) hp.1
+    · exact inv_outFailed again hI hp.1
+  | ask x => exact inv_goOn hI hp
   | l2 g t =>
     simp only [fire]
     split
@@ -1171,22 +1309,24 @@ theorem inv_fire {s : St} {p : Pend} (hI : Inv s) (hp : PendOK s.kv p) : Inv (fi
     split
     · rename_i ht; exact inv_l3Seg hI hp ht
     · exact hI
-  | l4 g t v =>
+  | l4 g t v q =>
     simp only [fire]
     split
     · rename_i ht
-      obtain ⟨hv, hlc, _⟩ := hp
-      obtain ⟨hl, hf⟩ := hlc.2 ht
-      have h1 := inv_l4Boot (v := v) hI hv hl hf
-      unfold l4Seg
-      refine inv_push ?_ trivial
+      obtain ⟨hv, hlc, hld⟩ := hp
       split
-      · rename_i a ha
+      · obtain ⟨hl, hf⟩ := hlc.2 ht
+        have h1 := inv_l4Boot (v := v) hI hv hl hf
+        unfold l4Seg
+        refine inv_push ?_ trivial
         split
-        · rename_i hsv
-          exact inv_applyState_matched h1 a (hI.sess a ha).2.1 hsv rfl
+        · rename_i a ha
+          split
+          · rename_i hsv
+            exact inv_applyState_matched h1 a (hI.sess a ha).2.1 hsv rfl
+          · exact h1
         · exact h1
-      · exact h1
+      · exact inv_push hI ⟨fun d hd => hI.save g d hd, hlc, hld⟩
     · exact hI
   | l5 g t =>
     simp only [fire]
@@ -1224,11 +1364,6 @@ theorem inv_fire {s : St} {p : Pend} (hI : Inv s) (hp : PendOK s.kv p) : Inv (fi
       obtain ⟨_, hcr, _⟩ := hI.coh n hc
       exact inv_applyState_matched hI a hram hsig hcr
     · exact hI
-  | u1 g t =>
-    simp only [fire]
-    split
-    · exact inv_push hI hp
-    · exact hI
   | u2 g t =>
     simp only [fire]
     split
@@ -1239,7 +1374,7 @@ theorem inv_fire {s : St} {p : Pend} (hI : Inv s) (hp : PendOK s.kv p) : Inv (fi
         · exact savOK_cur hI hc
         · intro d hd; change s.fsSav = none at hn; rw [hn] at hd; exact absurd hd (by simp)
       unfold u2Seg
-      obtain ⟨I, P, heq, hIdb, hP⟩ := persistSave_shape s g .none
+      obtain ⟨I, Q, P, heq, hIdb, hP⟩ := persistSave_shape s g .none
       rw [heq]
       refine ⟨?_, hI.auto, hI.drive, fun _ h => absurd h (by simp), ?_, hI.toasts, ?_, hI.sess⟩
       · intro h d hd
@@ -1251,11 +1386,11 @@ theorem inv_fire {s : St} {p : Pend} (hI : Inv s) (hp : PendOK s.kv p) : Inv (fi
         simp only [List.mem_append] at hq
         rcases hq with hq | hq
         · exact pendOK_u2 (hI.pend q hq) hl
-        · rcases hP q hq with ⟨d, rfl⟩ | hq'
+        · rcases hP q hq with ⟨d, n, rfl⟩ | hq'
           · trivial
           · simp [afterList] at hq'
     · exact hI
-  | psDone g d a =>
+  | psDone g d a n =>
     simp only [fire]
     rw [pushAfter_eq]
     refine ⟨hI.save, hI.auto, hI.drive, hI.coh, hI.ui, hI.toasts, ?_, hI.sess⟩
@@ -1297,11 +1432,22 @@ theorem inv_fire {s : St} {p : Pend} (hI : Inv s) (hp : PendOK s.kv p) : Inv (fi
     · exact hI
   | ckpt g a =>
     simp only [fire]
-    have h1 : Inv (if s.cur = some g then persistSave s g .none else s) := by
+    have h1 : Inv (if s.cur = some g ∧ a.sig ≠ none ∧ s.lastSig ≠ a.sig.map (fun b => (g, b))
+        then persistSave s g .none else s) := by
       split
-      · rename_i hc; exact inv_persistSave hI (savOK_cur hI hc) trivial
+      · rename_i hc; exact inv_persistSave hI (savOK_cur hI hc.1) trivial
       · exact hI
-    exact inv_setAuto h1 hp
+    generalize (if s.cur = some g ∧ a.sig ≠ none ∧ s.lastSig ≠ a.sig.map (fun b => (g, b))
+        then persistSave s g .none else s) = s1 at h1 ⊢
+    split
+    · exact inv_setAuto h1 hp
+    · exact h1
+
+theorem inv_failP {s : St} {p : Pend} (hI : Inv s) (hp : PendOK s.kv p) : Inv (failP s p) := by
+  cases p with
+  | out x o a d again => exact inv_outFailed again hI hp.1
+  | ask x => exact hI
+  | _ => exact inv_fire hI hp
 
 /-- Leaving the game for the home screen with the hero naming it. -/
 theorem inv_leaveHome {s : St} (hI : Inv s) {c : G} (hc : s.cur = some c) (k : Option G)
@@ -1335,15 +1481,10 @@ theorem inv_step {s : St} (e : Ev) (hI : Inv s) : Inv (step s e) := by
     · exact hI
     · rename_i c hc
       have h0 := inv_holdHome hI
-      have h1 := inv_persistAuto h0
-      have hc1 : (persistAuto { s with paused := true, toasts := [] }).cur = some c := by
-        obtain ⟨A, heq, _⟩ := persistAuto_shape { s with paused := true, toasts := [] }
-        rw [heq]; exact hc
-      have h2 := inv_persistSave (g := c) (a := .none) h1 (savOK_cur h1 hc1) trivial
-      have hc2 : (persistSave (persistAuto { s with paused := true, toasts := [] }) c .none).cur =
+      have h2 := inv_persistAuto (inv_persistSave (g := c) (a := .none) h0 (savOK_cur h0 hc) trivial)
+      have hc2 : (persistAuto (persistSave { s with paused := true, toasts := [] } c .none)).kv.cur =
           some c := by
-        obtain ⟨I, P, heq, _, _⟩ := persistSave_shape (persistAuto { s with paused := true, toasts := [] }) c .none
-        rw [heq]; exact hc1
+        rw [persistAuto_kv, persistSave_kv]; exact hc
       refine inv_leaveHome h2 hc2 _ ?_
       intro c' hc'
       split at hc'
@@ -1361,9 +1502,8 @@ theorem inv_step {s : St} (e : Ev) (hI : Inv s) : Inv (step s e) := by
     · split
       · exact hI
       · rename_i g hg
-        refine inv_push (inv_persistAuto (inv_bump hI g false false)) ?_
-        rw [persistAuto_kv]
-        exact ⟨by simp [bump, St.kv], fun _ => ⟨rfl, rfl, .inl hg⟩⟩
+        exact inv_flushOut true (inv_bump hI g false false)
+          ⟨by simp [bump, St.kv], fun _ => ⟨rfl, rfl, .inl hg⟩⟩
   | heroRender =>
     simp only [step]
     split
@@ -1469,6 +1609,12 @@ theorem inv_step {s : St} (e : Ev) (hI : Inv s) : Inv (step s e) := by
     · exact hI
     · rename_i p hp
       exact inv_fire (inv_erase i hI) (hI.pend p (List.mem_of_getElem? hp))
+  | fail i =>
+    simp only [step]
+    split
+    · exact hI
+    · rename_i p hp
+      exact inv_failP (inv_erase i hI) (hI.pend p (List.mem_of_getElem? hp))
 
 theorem inv_init : Inv init :=
   ⟨fun _ _ h => absurd h (by simp [init]), fun _ _ h => absurd h (by simp [init]),
@@ -1518,10 +1664,10 @@ theorem resume_keeps_battery {s : St} (h : Reachable s) : ResumeKeepsBattery ste
 the session is applied only if it was taken with that battery, so no session
 ever puts an older battery back (11781-11789). -/
 theorem boot_resume_keeps_battery {s : St} (h : Reachable s) {i : Nat} {g : G} {t : Nat}
-    {v : Option Sav} (hi : s.pend[i]? = some (.l4 g t v)) (ht : t = s.loadGen) :
-    (step s (.fire i)).fsSav = v := by
+    {v : Option Sav} {q : Nat} (hi : s.pend[i]? = some (.l4 g t v q)) (ht : t = s.loadGen)
+    (hq : s.seq g = q) : (step s (.fire i)).fsSav = v := by
   have hI := reachable_inv h
-  subst ht
+  subst ht hq
   simp only [step, hi, fire, ↓reduceIte, l4Seg, push]
   split
   · rename_i a ha
@@ -1544,25 +1690,39 @@ theorem handoff_drops_only_stored (s : St) (g : G) (t : Nat) (v : Option Sav)
 /-- While the current load of `g` is between reading `save:g` and booting
 it, a Drive pull cannot write `save:g`. -/
 theorem pull_blocked_during_load {s : St} (h : Reachable s) {g : G} {t : Nat}
-    {v : Option Sav} (hl : Pend.l4 g t v ∈ s.pend) (ht : t = s.loadGen) {i : Nat} {d : Sav}
+    {v : Option Sav} {q : Nat} (hl : Pend.l4 g t v q ∈ s.pend) (ht : t = s.loadGen) {i : Nat} {d : Sav}
     (hi : s.pend[i]? = some (.pullW g d)) : (step s (.fire i)).idb g = s.idb g := by
   have hload : s.loading = some g ∨ s.cur = some g := ((reachable_inv h).pend _ hl).2.2 ht
   rcases hload with hload | hload <;> simp [step, hi, fire, hload]
 
 def tokOf : Pend → Option Nat
-  | .launchW _ t | .launchR _ t | .sess2 _ t _ _ | .launchL _ t | .l1 _ t | .l2 _ t | .l3 _ t
-  | .l4 _ t _ | .l5 _ t | .u1 _ t | .u2 _ t | .hand _ t _ => some t
+  | .launchW _ t | .launchR _ t | .sess2 _ t _ _ | .launchL _ t | .l2 _ t | .l3 _ t
+  | .l4 _ t _ _ | .l5 _ t | .u2 _ t | .hand _ t _ => some t
+  | .ask x => some x.tok
   | _ => none
 
 /-- A superseded load, close or hand-off does nothing when it resumes. (The
 session read of a superseded resuming launch, `sess1`, still issues its second
-read; the gen check follows it, 6531.) -/
+read, and the outgoing game's session still goes in, `stale_out`: the token is
+checked after each.) -/
 theorem stale_noop (s : St) (i : Nat) (p : Pend) (t : Nat) (hp : s.pend[i]? = some p)
     (ht : tokOf p = some t) (hne : t ≠ s.loadGen) :
     step s (.fire i) = { s with pend := s.pend.eraseIdx i } := by
   simp only [step, hp]
   cases p <;> simp only [tokOf, Option.some.injEq, reduceCtorEq] at ht <;> subst ht <;>
-    simp [fire, hne]
+    simp [fire, goOn, hne]
+
+/-- A superseded load or close whose session is still being stored puts it, or
+drops it, and asks nothing. -/
+theorem stale_out (s : St) (i : Nat) (x : Dest) (o : G) (a : Snap) (d again : Bool)
+    (hp : s.pend[i]? = some (.out x o a d again)) (hne : x.tok ≠ s.loadGen) :
+    (step s (.fire i) = { s with pend := s.pend.eraseIdx i } ∨
+      step s (.fire i) = { s with pend := s.pend.eraseIdx i, auto := upd s.auto o (some a) }) ∧
+    step s (.fail i) = { s with pend := s.pend.eraseIdx i } := by
+  simp only [step, hp, fire, failP, goOn, outFailed, hne, ↓reduceIte, and_true]
+  split
+  · exact .inr rfl
+  · exact .inl rfl
 
 /-- Whatever the user, the timers, the page and Drive do, in whatever order. -/
 theorem every_trace (es : List Ev) :
@@ -1570,6 +1730,825 @@ theorem every_trace (es : List Ev) :
     UIAgree (run init es) := by
   have h := reachable_run es init .init
   exact ⟨save_owner h, auto_owner h, cur_coherent h, ui_agree h⟩
+
+/-! ## The boot's battery, and what `lastSaveSig` names -/
+
+/-- Neither a read of a save nor a put of one. -/
+def plain : Pend → Bool
+  | .l4 .. | .psDone .. | .pullW .. => false
+  | _ => true
+
+/-- What the reads and puts of the saves in flight are worth. -/
+structure Disk (s : St) : Prop where
+  /-- The current load's read is the stored save, unless a put has taken a number since. -/
+  read : ∀ g t v q, Pend.l4 g t v q ∈ s.pend → q ≤ s.seq g ∧ t ≤ s.loadGen ∧
+    (t = s.loadGen → q = s.seq g → v = s.idb g)
+  /-- The newest put of the game in memory's battery is the stored save. -/
+  put : ∀ g d k n, Pend.psDone g d k n ∈ s.pend → n ≤ s.seq g ∧ d.ver < s.clock ∧
+    (s.cur = some g → n = s.seq g → s.fsSav = some d → s.idb g = some d)
+  sig : ∀ g d, s.lastSig = some (g, d) → d.ver < s.clock ∧
+    (s.cur = some g → s.fsSav = some d → s.idb g = some d)
+  fs : ∀ d, s.fsSav = some d → d.ver < s.clock
+  idb : ∀ g d, s.idb g = some d → d.ver < s.clock
+  drive : ∀ g d, s.drive g = some d → d.ver < s.clock
+  pull : ∀ g d, Pend.pullW g d ∈ s.pend → d.ver < s.clock
+
+/-- A segment that stores no battery, reads none, and leaves the game in
+memory on its own (or lets it go). -/
+theorem disk_of {s s' : St} (h : Disk s) (hi : s'.idb = s.idb) (hq : s'.seq = s.seq)
+    (hl : s'.lastSig = s.lastSig) (hd : s'.drive = s.drive) (hk : s'.clock = s.clock)
+    (hg : s.loadGen ≤ s'.loadGen) (hc : s'.cur = none ∨ s'.cur = s.cur)
+    (hf : s'.fsSav = none ∨ s'.fsSav = s.fsSav)
+    (hp : ∀ p ∈ s'.pend, p ∈ s.pend ∨ plain p = true) : Disk s' := by
+  have cur : ∀ g, s'.cur = some g → s.cur = some g := by
+    intro g h1; rcases hc with h2 | h2 <;> rw [h2] at h1
+    · cases h1
+    · exact h1
+  have fsv : ∀ d, s'.fsSav = some d → s.fsSav = some d := by
+    intro d h1; rcases hf with h2 | h2 <;> rw [h2] at h1
+    · cases h1
+    · exact h1
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro g t v q hm
+    rcases hp _ hm with hm | hm
+    · obtain ⟨h1, h2, h3⟩ := h.read g t v q hm
+      rw [hq, hi]
+      exact ⟨h1, Nat.le_trans h2 hg, fun ht => h3 (Nat.le_antisymm h2 (ht ▸ hg))⟩
+    · simp [plain] at hm
+  · intro g d k n hm
+    rcases hp _ hm with hm | hm
+    · obtain ⟨h1, h2, h3⟩ := h.put g d k n hm
+      rw [hq, hi, hk]
+      exact ⟨h1, h2, fun hc' hn hs => h3 (cur g hc') hn (fsv d hs)⟩
+    · simp [plain] at hm
+  · intro g d hs
+    rw [hl] at hs
+    obtain ⟨h1, h2⟩ := h.sig g d hs
+    rw [hi, hk]
+    exact ⟨h1, fun hc' hs' => h2 (cur g hc') (fsv d hs')⟩
+  · intro d hs; rw [hk]; exact h.fs d (fsv d hs)
+  · intro g d hs; rw [hk]; rw [hi] at hs; exact h.idb g d hs
+  · intro g d hs; rw [hk]; rw [hd] at hs; exact h.drive g d hs
+  · intro g d hm
+    rcases hp _ hm with hm | hm
+    · rw [hk]; exact h.pull g d hm
+    · simp [plain] at hm
+
+theorem disk_push {s : St} (h : Disk s) {p : Pend} (hp : plain p = true) : Disk (push s p) :=
+  disk_of h rfl rfl rfl rfl rfl (Nat.le_refl _) (.inr rfl) (.inr rfl) (by
+    intro q hq
+    simp only [push, List.mem_append, List.mem_singleton] at hq
+    exact hq.imp id fun e => by rw [e]; exact hp)
+
+theorem disk_pushAfter {s : St} (h : Disk s) (a : After) : Disk (pushAfter s a) := by
+  cases a
+  · exact h
+  · exact disk_push h rfl
+
+theorem disk_erase {s : St} (i : Nat) (h : Disk s) : Disk { s with pend := s.pend.eraseIdx i } :=
+  disk_of h rfl rfl rfl rfl rfl (Nat.le_refl _) (.inr rfl) (.inr rfl)
+    fun _ hq => .inl (List.mem_of_mem_eraseIdx hq)
+
+theorem disk_persistSave {s : St} (h : Disk s) {g : G} (a : After)
+    (hc : s.cur = some g ∨ s.fsSav = none) : Disk (persistSave s g a) := by
+  unfold persistSave
+  split
+  · exact disk_pushAfter h a
+  · rename_i d hd
+    split
+    · exact disk_pushAfter h a
+    · rename_i hne
+      have hc : s.cur = some g := hc.resolve_right (by rw [hd]; simp)
+      have other : ∀ g', s.cur = some g' → g' = g := fun g' h' => by
+        rw [hc] at h'; exact (Option.some.inj h').symm
+      refine ⟨?_, ?_, ?_, h.fs, ?_, h.drive, ?_⟩
+      · intro g' t v q hm
+        simp only [push, List.mem_append, List.mem_singleton, reduceCtorEq, or_false] at hm
+        obtain ⟨h1, h2, h3⟩ := h.read g' t v q hm
+        simp only [push, upd]
+        split
+        · rename_i hg; subst hg
+          exact ⟨by omega, h2, fun _ hq => by omega⟩
+        · exact ⟨h1, h2, h3⟩
+      · intro g' d' k n hm
+        simp only [push, List.mem_append, List.mem_singleton, Pend.psDone.injEq] at hm
+        simp only [push, upd]
+        rcases hm with hm | ⟨rfl, rfl, rfl, rfl⟩
+        · obtain ⟨h1, h2, h3⟩ := h.put g' d' k n hm
+          split
+          · rename_i hg; subst hg
+            exact ⟨by omega, h2, fun _ hn => by omega⟩
+          · exact ⟨h1, h2, h3⟩
+        · simp only [↓reduceIte, Nat.le_refl, true_and]
+          exact ⟨h.fs d' hd, fun _ _ _ => trivial⟩
+      · intro g' d' hs
+        obtain ⟨h1, _⟩ := h.sig g' d' hs
+        refine ⟨h1, fun hc' hs' => ?_⟩
+        have hg := other g' hc'
+        subst hg
+        have hs2 : s.fsSav = some d' := hs'
+        rw [hd] at hs2; cases hs2
+        exact absurd hs hne
+      · intro g' d' hs
+        simp only [push, upd] at hs
+        split at hs
+        · cases hs; exact h.fs d hd
+        · exact h.idb g' d' hs
+      · intro g' d' hm
+        simp only [push, List.mem_append, List.mem_singleton, reduceCtorEq, or_false] at hm
+        exact h.pull g' d' hm
+
+theorem disk_persistAuto {s : St} (h : Disk s) : Disk (persistAuto s) := by
+  obtain ⟨A, heq, _⟩ := persistAuto_shape s
+  rw [heq]
+  exact disk_of h rfl rfl rfl rfl rfl (Nat.le_refl _) (.inr rfl) (.inr rfl) fun _ hq => .inl hq
+
+theorem disk_goOn {s : St} (h : Disk s) (x : Dest) : Disk (goOn s x) := by
+  unfold goOn
+  split
+  · cases x <;> exact disk_push h rfl
+  · exact h
+
+theorem disk_flushOut {s : St} (h : Disk s) (x : Dest) (again : Bool) : Disk (flushOut s x again) := by
+  unfold flushOut
+  split
+  · rename_i o r ho _
+    dsimp only
+    split
+    · exact disk_push h rfl
+    · exact disk_push (disk_persistSave h .none (.inl ho)) rfl
+  · exact disk_goOn h x
+
+theorem disk_outFailed {s : St} (h : Disk s) (x : Dest) (again : Bool) :
+    Disk (outFailed s x again) := by
+  unfold outFailed
+  split
+  · split
+    · exact disk_flushOut h x false
+    · exact disk_push h rfl
+  · exact h
+
+/-- The read of a save, issued now. -/
+theorem disk_read {s : St} (h : Disk s) (L : Option G) (g : G) (t : Nat) (ht : t ≤ s.loadGen) :
+    Disk (push { s with loading := L } (.l4 g t (s.idb g) (s.seq g))) := by
+  refine ⟨?_, ?_, h.sig, h.fs, h.idb, h.drive, ?_⟩
+  · intro g' t' v q hm
+    simp only [push, List.mem_append, List.mem_singleton, Pend.l4.injEq] at hm
+    rcases hm with hm | ⟨rfl, rfl, rfl, rfl⟩
+    · exact h.read g' t' v q hm
+    · exact ⟨Nat.le_refl _, ht, fun _ _ => rfl⟩
+  · intro g' d k n hm
+    simp only [push, List.mem_append, List.mem_singleton, reduceCtorEq, or_false] at hm
+    exact h.put g' d k n hm
+  · intro g' d hm
+    simp only [push, List.mem_append, List.mem_singleton, reduceCtorEq, or_false] at hm
+    exact h.pull g' d hm
+
+theorem disk_applyState {s : St} (h : Disk s) (a : Snap) (hram : a.ram = a.sig)
+    (hsig : a.sig = s.fsSav) : Disk (applyState s a) := by
+  have e := applyState_fsSav_matched s a hram hsig
+  revert e
+  unfold applyState
+  split
+  · intro e
+    exact disk_of h rfl rfl rfl rfl rfl (Nat.le_refl _) (.inr rfl) (.inr e) fun _ hq => .inl hq
+  · exact fun _ => h
+
+/-- The boot, on the stored save. -/
+theorem disk_l4Boot {s : St} (h : Disk s) (g : G) : Disk (l4Boot s g (s.idb g)) := by
+  refine ⟨h.read, ?_, ?_, fun d hd => h.idb g d hd, h.idb, h.drive, h.pull⟩
+  · intro g' d k n hm
+    obtain ⟨h1, h2, _⟩ := h.put g' d k n hm
+    refine ⟨h1, h2, fun hc _ hs => ?_⟩
+    cases (Option.some.inj hc : g = g')
+    exact hs
+  · intro g' d hs
+    simp only [l4Boot, Option.map_eq_some_iff, Prod.mk.injEq] at hs
+    obtain ⟨d', h1, rfl, rfl⟩ := hs
+    exact ⟨h.idb _ _ h1, fun _ _ => h1⟩
+
+theorem disk_fire {s : St} {p : Pend} (hI : Inv s) (hp : PendOK s.kv p) (h : Disk s)
+    (hr : ∀ g t v q, p = .l4 g t v q → t = s.loadGen → q = s.seq g → v = s.idb g)
+    (hn : ∀ g d k n, p = .psDone g d k n → d.ver < s.clock ∧
+      (s.cur = some g → n = s.seq g → s.fsSav = some d → s.idb g = some d))
+    (hw : ∀ g d, p = .pullW g d → d.ver < s.clock) : Disk (fire s p) := by
+  cases p with
+  | launchW g t => simp only [fire]; split <;> first | exact disk_push h rfl | exact h
+  | launchR g t => simp only [fire]; split <;> first | exact disk_push h rfl | exact h
+  | sess1 g t a =>
+    cases a <;> simp only [fire]
+    · split <;> first | exact disk_push h rfl | exact h
+    · exact disk_push h rfl
+  | sess2 g t a v =>
+    simp only [fire]
+    split
+    · have h1 : Disk { s with ldSess := if a.sig = v then some a else none } :=
+        disk_of h rfl rfl rfl rfl rfl (Nat.le_refl _) (.inr rfl) (.inr rfl) fun _ hq => .inl hq
+      exact disk_push h1 rfl
+    · exact h
+  | launchL g t =>
+    simp only [fire]
+    split
+    · unfold loadStart
+      split
+      · exact disk_flushOut h _ true
+      · exact disk_read h _ g t hp.1
+    · exact h
+  | out x o a d again =>
+    simp only [fire]
+    split
+    · have h1 : Disk { s with auto := upd s.auto o (some a) } :=
+        disk_of h rfl rfl rfl rfl rfl (Nat.le_refl _) (.inr rfl) (.inr rfl) fun _ hq => .inl hq
+      exact disk_goOn h1 x
+    · exact disk_outFailed h x again
+  | ask x => exact disk_goOn h x
+  | l2 g t =>
+    simp only [fire]
+    split
+    · split
+      · exact h
+      · rename_i c hc; exact disk_persistSave h _ (.inl hc)
+    · exact h
+  | l3 g t =>
+    simp only [fire]
+    split
+    · exact disk_read h _ g t hp.1
+    · exact h
+  | l4 g t v q =>
+    simp only [fire]
+    split
+    · rename_i ht
+      split
+      · rename_i hq
+        have hv := hr g t v q rfl ht hq.symm
+        subst hv
+        have h1 := disk_l4Boot h g
+        unfold l4Seg
+        refine disk_push ?_ rfl
+        split
+        · rename_i a ha
+          split
+          · rename_i hsv; exact disk_applyState h1 a (hI.sess a ha).2.1 hsv
+          · exact h1
+        · exact h1
+      · exact disk_read h s.loading g t hp.2.1.1
+    · exact h
+  | l5 g t =>
+    simp only [fire]
+    split
+    · split
+      · exact h
+      · unfold offerStart; split
+        · exact h
+        · exact disk_push h rfl
+    · exact h
+  | offer1 n a =>
+    simp only [fire]
+    split
+    · exact h
+    · split <;> first | exact disk_push h rfl | exact h
+  | offer2 n a v =>
+    simp only [fire]
+    split
+    · exact disk_of h rfl rfl rfl rfl rfl (Nat.le_refl _) (.inr rfl) (.inr rfl) fun _ hq => .inl hq
+    · exact h
+  | res1 n a v =>
+    simp only [fire]
+    split
+    · rename_i hc; exact disk_applyState h a hp.2.1 hc.2.2
+    · exact h
+  | u2 g t =>
+    simp only [fire]
+    split
+    · rename_i ht
+      have h1 := disk_persistSave h (g := g) .none
+        ((hp.2 ht).2.2.imp id fun h => h.2.1)
+      exact disk_of h1 rfl rfl rfl rfl rfl (Nat.le_refl _) (.inl rfl) (.inl rfl) fun _ hq => .inl hq
+    · exact h
+  | psDone g d a n =>
+    obtain ⟨h1, h2⟩ := hn g d a n rfl
+    simp only [fire]
+    have h3 : Disk { s with lastSig := if s.seq g = n then some (g, d) else s.lastSig,
+                            dirty := upd s.dirty g true } := by
+      refine ⟨h.read, h.put, ?_, h.fs, h.idb, h.drive, h.pull⟩
+      intro g' d' hs
+      simp only at hs
+      split at hs
+      · rename_i hq
+        cases hs
+        exact ⟨h1, fun hc hf => h2 hc hq.symm hf⟩
+      · exact h.sig g' d' hs
+    exact disk_pushAfter h3 a
+  | pullW g d =>
+    simp only [fire]
+    split
+    · exact h
+    · rename_i hno
+      unfold pullWrite
+      split
+      · have hv := hw g d rfl
+        have hc : s.cur ≠ some g := fun hc => hno (.inl hc)
+        refine ⟨?_, ?_, ?_, h.fs, ?_, h.drive, h.pull⟩
+        · intro g' t v q hm
+          obtain ⟨h1, h2, h3⟩ := h.read g' t v q hm
+          refine ⟨h1, h2, fun ht hq => ?_⟩
+          have hl : s.loading = some g' ∨ s.cur = some g' := (hI.pend _ hm).2.2 ht
+          simp only [upd]
+          split
+          · rename_i hg; subst hg; exact absurd hl.symm hno
+          · exact h3 ht hq
+        · intro g' d' k n hm
+          obtain ⟨h1, h2, h3⟩ := h.put g' d' k n hm
+          refine ⟨h1, h2, fun hc' hn' hf => ?_⟩
+          simp only [upd]
+          split
+          · rename_i hg; subst hg; exact absurd hc' hc
+          · exact h3 hc' hn' hf
+        · intro g' d' hs
+          obtain ⟨h1, h2⟩ := h.sig g' d' hs
+          refine ⟨h1, fun hc' hf => ?_⟩
+          simp only [upd]
+          split
+          · rename_i hg; subst hg; exact absurd hc' hc
+          · exact h2 hc' hf
+        · intro g' d' hs
+          simp only [upd] at hs
+          split at hs
+          · cases hs; exact hv
+          · exact h.idb g' d' hs
+      · exact h
+  | hand g t v =>
+    simp only [fire]
+    split
+    · have h1 : Disk { bump s g false with cur := none, fsSav := none, paused := true,
+                                           hasGame := false, running := false } :=
+        disk_of h rfl rfl rfl rfl rfl (Nat.le_succ _) (.inl rfl) (.inl rfl) fun _ hq => .inl hq
+      unfold handSeg
+      split
+      · rename_i d hd
+        refine ⟨?_, ?_, ?_, h1.fs, ?_, h1.drive, h1.pull⟩
+        · intro g' t' v' q hm
+          obtain ⟨h2, h3, _⟩ := h.read g' t' v' q hm
+          refine ⟨h2, Nat.le_succ_of_le h3, fun ht => ?_⟩
+          have ht : t' = s.loadGen + 1 := ht
+          omega
+        · intro g' d' k n hm
+          obtain ⟨h2, h3, _⟩ := h1.put g' d' k n hm
+          exact ⟨h2, h3, fun hc => by cases hc⟩
+        · intro g' d' hs
+          exact ⟨(h1.sig g' d' hs).1, fun hc => by cases hc⟩
+        · intro g' d' hs
+          simp only [upd] at hs
+          split at hs
+          · cases hs; exact h.drive g d hd
+          · exact h.idb g' d' hs
+      · exact h1
+    · exact h
+  | ckpt g a =>
+    simp only [fire]
+    have h1 : Disk (if s.cur = some g ∧ a.sig ≠ none ∧ s.lastSig ≠ a.sig.map (fun b => (g, b))
+        then persistSave s g .none else s) := by
+      split
+      · rename_i hc; exact disk_persistSave h _ (.inl hc.1)
+      · exact h
+    generalize (if s.cur = some g ∧ a.sig ≠ none ∧ s.lastSig ≠ a.sig.map (fun b => (g, b))
+        then persistSave s g .none else s) = s1 at h1 ⊢
+    split
+    · exact disk_of h1 rfl rfl rfl rfl rfl (Nat.le_refl _) (.inr rfl) (.inr rfl) fun _ hq => .inl hq
+    · exact h1
+
+theorem disk_failP {s : St} {p : Pend} (hI : Inv s) (hp : PendOK s.kv p) (h : Disk s)
+    (hr : ∀ g t v q, p = .l4 g t v q → t = s.loadGen → q = s.seq g → v = s.idb g)
+    (hn : ∀ g d k n, p = .psDone g d k n → d.ver < s.clock ∧
+      (s.cur = some g → n = s.seq g → s.fsSav = some d → s.idb g = some d))
+    (hw : ∀ g d, p = .pullW g d → d.ver < s.clock) : Disk (failP s p) := by
+  cases p with
+  | out x o a d again => exact disk_outFailed h x again
+  | ask x => exact h
+  | _ => exact disk_fire hI hp h hr hn hw
+
+theorem disk_step {s : St} (e : Ev) (hI : Inv s) (h : Disk s) : Disk (step s e) := by
+  have same : ∀ s' : St, s'.idb = s.idb → s'.seq = s.seq → s'.lastSig = s.lastSig →
+      s'.drive = s.drive → s'.clock = s.clock → s.loadGen ≤ s'.loadGen → s'.cur = s.cur →
+      s'.fsSav = s.fsSav → s'.pend = s.pend → Disk s' := fun s' h1 h2 h3 h4 h5 h6 h7 h8 h9 =>
+    disk_of h h1 h2 h3 h4 h5 h6 (.inr h7) (.inr h8) fun _ hq => .inl (h9 ▸ hq)
+  have hres : Disk (resumeGame s) := by
+    unfold resumeGame
+    split
+    · exact same _ rfl rfl rfl rfl rfl (Nat.le_succ _) rfl rfl rfl
+    · exact h
+  have hb : ∀ g b k, Disk (bump s g b k) := fun g b k =>
+    same _ rfl rfl rfl rfl rfl (Nat.le_succ _) rfl rfl rfl
+  have hhide : Disk (pagehide s) := by
+    unfold pagehide
+    split
+    · rename_i g hg; exact disk_persistAuto (disk_persistSave h _ (.inl hg))
+    · exact h
+  cases e with
+  | tap g =>
+    simp only [step]
+    split
+    · exact h
+    · split
+      · exact hres
+      · exact disk_push (hb ..) rfl
+  | tapResume g =>
+    simp only [step]
+    split
+    · exact h
+    · split
+      · exact hres
+      · exact disk_push (hb ..) rfl
+  | openFile g => exact disk_push (hb ..) rfl
+  | goHome =>
+    simp only [step, goHome]
+    split
+    · exact h
+    · rename_i c hc
+      have h0 : Disk { s with paused := true, toasts := [] } :=
+        same _ rfl rfl rfl rfl rfl (Nat.le_refl _) rfl rfl rfl
+      exact disk_of (disk_persistAuto (disk_persistSave h0 (g := c) .none (.inl hc)))
+        rfl rfl rfl rfl rfl (Nat.le_refl _) (.inr rfl) (.inr rfl) fun _ hq => .inl hq
+  | resume =>
+    simp only [step]
+    split
+    · exact h
+    · exact hres
+  | closeCard =>
+    simp only [step]
+    split
+    · exact h
+    · split
+      · exact h
+      · exact disk_flushOut (hb ..) _ true
+  | heroRender =>
+    simp only [step]
+    split
+    · exact same _ rfl rfl rfl rfl rfl (Nat.le_refl _) rfl rfl rfl
+    · exact h
+  | frame =>
+    simp only [step, frame]
+    split
+    · exact same _ rfl rfl rfl rfl rfl (Nat.le_refl _) rfl rfl rfl
+    · exact h
+  | gameSave =>
+    simp only [step, gameSave]
+    split
+    · have lt : ∀ {n}, n < s.clock → n < s.clock + 1 := fun h => Nat.lt_succ_of_lt h
+      refine ⟨h.read, ?_, ?_, ?_, fun g d hd => lt (h.idb g d hd),
+        fun g d hd => lt (h.drive g d hd), fun g d hd => lt (h.pull g d hd)⟩
+      · intro g d k n hm
+        obtain ⟨h1, h2, _⟩ := h.put g d k n hm
+        refine ⟨h1, lt h2, fun _ _ hf => ?_⟩
+        cases hf; exact absurd h2 (Nat.lt_irrefl _)
+      · intro g d hs
+        have h2 := (h.sig g d hs).1
+        refine ⟨lt h2, fun _ hf => ?_⟩
+        cases hf; exact absurd h2 (Nat.lt_irrefl _)
+      · intro d hd; cases hd; exact Nat.lt_succ_self _
+    · exact h
+  | tick =>
+    simp only [step, tick]
+    split
+    · rename_i g hg; exact disk_persistSave h _ (.inl hg)
+    · exact h
+  | hide => exact hhide
+  | pagehide => exact hhide
+  | toastTap i =>
+    simp only [step, toastTap]
+    split
+    · exact h
+    · rename_i n a _
+      have h1 : Disk { s with toasts := s.toasts.eraseIdx i } :=
+        same _ rfl rfl rfl rfl rfl (Nat.le_refl _) rfl rfl rfl
+      split
+      · exact disk_push h1 rfl
+      · exact h1
+  | remoteSave g =>
+    have lt : ∀ {n}, n < s.clock → n < s.clock + 1 := fun h => Nat.lt_succ_of_lt h
+    refine ⟨h.read, fun g d k n hm => ?_, fun g d hs => ?_, fun d hd => lt (h.fs d hd),
+      fun g d hd => lt (h.idb g d hd), ?_, fun g d hd => lt (h.pull g d hd)⟩
+    · obtain ⟨h1, h2, h3⟩ := h.put g d k n hm; exact ⟨h1, lt h2, h3⟩
+    · obtain ⟨h1, h2⟩ := h.sig g d hs; exact ⟨lt h1, h2⟩
+    · intro g' d hd
+      simp only [step, remoteSave, upd] at hd
+      split at hd
+      · cases hd; exact Nat.lt_succ_self _
+      · exact lt (h.drive g' d hd)
+  | pullCheck g =>
+    simp only [step]
+    split
+    · rename_i d hd
+      split
+      · refine ⟨?_, ?_, h.sig, h.fs, h.idb, h.drive, ?_⟩
+        · intro g' t v q hm
+          simp only [push, List.mem_append, List.mem_singleton, reduceCtorEq, or_false] at hm
+          exact h.read g' t v q hm
+        · intro g' d' k n hm
+          simp only [push, List.mem_append, List.mem_singleton, reduceCtorEq, or_false] at hm
+          exact h.put g' d' k n hm
+        · intro g' d' hm
+          simp only [push, List.mem_append, List.mem_singleton, Pend.pullW.injEq] at hm
+          rcases hm with hm | ⟨rfl, rfl⟩
+          · exact h.pull g' d' hm
+          · exact h.drive _ _ hd
+      · exact h
+    · exact h
+  | upload g =>
+    simp only [step, upload]
+    split
+    · split
+      · rename_i d hd
+        split
+        · refine ⟨h.read, h.put, h.sig, h.fs, h.idb, ?_, h.pull⟩
+          intro g' d' hs
+          simp only [upd] at hs
+          split at hs
+          · cases hs; exact h.idb g d hd
+          · exact h.drive g' d' hs
+        · exact same _ rfl rfl rfl rfl rfl (Nat.le_refl _) rfl rfl rfl
+      · exact same _ rfl rfl rfl rfl rfl (Nat.le_refl _) rfl rfl rfl
+    · exact h
+  | reload =>
+    refine ⟨?_, ?_, ?_, ?_, h.idb, h.drive, ?_⟩ <;> simp [step, reload, init]
+  | handRead g => exact disk_push h rfl
+  | ckpt =>
+    simp only [step]
+    split
+    · split
+      · exact h
+      · exact disk_push h rfl
+    · exact h
+  | fire i =>
+    simp only [step]
+    split
+    · exact h
+    · rename_i p hp
+      have hm := List.mem_of_getElem? hp
+      exact disk_fire (inv_erase i hI) (hI.pend p hm) (disk_erase i h)
+        (fun g t v q e ht hq => (h.read g t v q (e ▸ hm)).2.2 ht hq)
+        (fun g d k n e => (h.put g d k n (e ▸ hm)).2) (fun g d e => h.pull g d (e ▸ hm))
+  | fail i =>
+    simp only [step]
+    split
+    · exact h
+    · rename_i p hp
+      have hm := List.mem_of_getElem? hp
+      exact disk_failP (inv_erase i hI) (hI.pend p hm) (disk_erase i h)
+        (fun g t v q e ht hq => (h.read g t v q (e ▸ hm)).2.2 ht hq)
+        (fun g d k n e => (h.put g d k n (e ▸ hm)).2) (fun g d e => h.pull g d (e ▸ hm))
+
+theorem reachable_disk {s : St} (h : Reachable s) : Disk s := by
+  induction h with
+  | init => constructor <;> simp [init]
+  | step e hr ih => exact disk_step e (reachable_inv hr) ih
+
+/-- **A game boots on the save stored as it boots**, whatever it, played on
+until then, or a hidden page stored while `save:<g>` was being read: the
+file is that save and `lastSaveSig` names it. -/
+theorem boot_on_stored_save {s : St} (h : Reachable s) {i : Nat} {g : G} {t : Nat}
+    {v : Option Sav} {q : Nat} (hi : s.pend[i]? = some (.l4 g t v q)) (ht : t = s.loadGen)
+    (hq : s.seq g = q) :
+    (step s (.fire i)).fsSav = s.idb g ∧ (step s (.fire i)).idb g = s.idb g ∧
+      (step s (.fire i)).lastSig = (s.idb g).map (fun d => (g, d)) := by
+  have hv : v = s.idb g := ((reachable_disk h).read g t v q (List.mem_of_getElem? hi)).2.2 ht hq.symm
+  refine ⟨(boot_resume_keeps_battery h hi ht hq).trans hv, ?_⟩
+  subst ht hq hv
+  simp only [step, hi, fire, ↓reduceIte, l4Seg, push]
+  split
+  · split
+    · unfold applyState; split <;> exact ⟨rfl, rfl⟩
+    · exact ⟨rfl, rfl⟩
+  · exact ⟨rfl, rfl⟩
+
+/-- **A battery `lastSaveSig` calls stored is stored**: where it names the
+battery the game in memory holds, `save:<g>` is that battery. This is what
+lets a session taken then go in with no check (`d` in `session_put_matches`,
+SavePersistence's `capture_direct`). -/
+theorem sig_names_stored {s : St} (h : Reachable s) {g : G} {d : Sav} (hc : s.cur = some g)
+    (hf : s.fsSav = some d) (hs : s.lastSig = some (g, d)) : s.idb g = some d :=
+  ((reachable_disk h).sig g d hs).2 hc hf
+
+/-! ## Leaving the game in memory
+
+`flushOutgoingSession`: two tries at the session, then the question. Leave
+always gets the player out, Stay leaves the game as it was, and no answer
+matters once a later choice has the token. -/
+
+/-- The newest continuation resumes, or fails. -/
+def fireLast (s : St) : St := step s (.fire (s.pend.length - 1))
+def failLast (s : St) : St := step s (.fail (s.pend.length - 1))
+
+def isOut : Pend → Bool
+  | .out .. => true
+  | _ => false
+
+/-- `P` is reached by resuming the newest continuation finitely often, whether
+the session is stored or not, with the question answered Leave. -/
+inductive Ends (P : St → Prop) : St → Prop
+  | here {s : St} : P s → Ends P s
+  | await {s : St} {p : Pend} : s.pend.getLast? = some p → Ends P (fireLast s) →
+      (isOut p = true → Ends P (failLast s)) → (∀ x, p ≠ .ask x) → Ends P s
+  | leave {s : St} {x : Dest} : s.pend.getLast? = some (.ask x) → Ends P (fireLast s) → Ends P s
+
+theorem fireLast_push (s : St) (p : Pend) : fireLast (push s p) = fire s p := by
+  simp [fireLast, step, push, List.eraseIdx_append_of_length_le]
+
+theorem failLast_push (s : St) (p : Pend) : failLast (push s p) = failP s p := by
+  simp [failLast, step, push, List.eraseIdx_append_of_length_le]
+
+theorem ends_push {P : St → Prop} {s : St} {p : Pend} (h : Ends P (fire s p))
+    (hf : isOut p = true → Ends P (failP s p)) (hn : ∀ x, p ≠ .ask x) : Ends P (push s p) :=
+  .await (p := p) (by simp [push]) (by rw [fireLast_push]; exact h)
+    (fun hp => by rw [failLast_push]; exact hf hp) hn
+
+/-- What a persist leaves for whoever reads the token and the game. -/
+theorem persistSave_cur (s : St) (g : G) (a : After) :
+    (persistSave s g a).cur = s.cur ∧ (persistSave s g a).core = s.core ∧
+      (persistSave s g a).loadGen = s.loadGen := by
+  obtain ⟨I, Q, P, heq, _, _⟩ := persistSave_shape s g a
+  rw [heq]; exact ⟨rfl, rfl, rfl⟩
+
+/-- Whatever becomes of either try, the move the game is being left for goes
+on. -/
+theorem ends_flushOut {P : St → Prop} {o r : G} {x : Dest}
+    (hg : ∀ s, s.cur = some o → s.core = some r → s.loadGen = x.tok → Ends P (goOn s x)) :
+    ∀ again s, s.cur = some o → s.core = some r → s.loadGen = x.tok → Ends P (flushOut s x again) := by
+  have key : ∀ again, (∀ s, s.cur = some o → s.core = some r → s.loadGen = x.tok →
+      Ends P (outFailed s x again)) →
+      ∀ s, s.cur = some o → s.core = some r → s.loadGen = x.tok → Ends P (flushOut s x again) := by
+    intro again hf s hc hr ht
+    have hp : ∀ (s : St) (a : Snap) (d : Bool), s.cur = some o → s.core = some r →
+        s.loadGen = x.tok → Ends P (push s (.out x o a d again)) := by
+      intro s a d hc hr ht
+      refine ends_push ?_ (fun _ => hf s hc hr ht) (by simp)
+      simp only [fire]
+      split
+      · exact hg _ hc hr ht
+      · exact hf s hc hr ht
+    unfold flushOut
+    simp only [hc, hr]
+    split
+    · exact hp _ _ _ hc hr ht
+    · obtain ⟨h1, h2, h3⟩ := persistSave_cur s o .none
+      exact hp _ _ _ (h1.trans hc) (h2.trans hr) (h3.trans ht)
+  have h0 := key false fun s hc hr ht => by
+    simp only [outFailed, ht, ↓reduceIte, Bool.false_eq_true]
+    exact .leave (x := x) (by simp [push]) (by rw [fireLast_push]; exact hg s hc hr ht)
+  intro again
+  cases again
+  · exact h0
+  · refine key true fun s hc hr ht => ?_
+    simp only [outFailed, ht, ↓reduceIte]
+    exact h0 s hc hr ht
+
+/-- **A player who answers Leave gets to the game they chose**, with the load's
+token still the newest: from `loadRom` on, whatever fails. -/
+theorem leave_always_loads (s : St) (o r g : G) (hc : s.cur = some o) (hr : s.core = some r) :
+    Ends (fun t => t.cur = some g ∧ t.core = some g) (loadStart s g s.loadGen) := by
+  have h4 : ∀ (s : St) (v : Option Sav), Ends (fun t => t.cur = some g ∧ t.core = some g)
+      (push s (.l4 g s.loadGen v (s.seq g))) := by
+    intro s v
+    refine ends_push (.here ?_) (by simp [isOut]) (by simp)
+    simp only [fire, ↓reduceIte, l4Seg, push]
+    split
+    · split
+      · unfold applyState; split <;> exact ⟨rfl, rfl⟩
+      · exact ⟨rfl, rfl⟩
+    · exact ⟨rfl, rfl⟩
+  have h3 : ∀ s : St, Ends (fun t => t.cur = some g ∧ t.core = some g)
+      (push s (.l3 g s.loadGen)) := by
+    intro s
+    refine ends_push ?_ (by simp [isOut]) (by simp)
+    simp only [fire, ↓reduceIte, l3Seg]
+    exact h4 { s with loading := some g } _
+  simp only [loadStart, hc, Option.isSome_some, ↓reduceIte]
+  refine ends_flushOut (o := o) (r := r) (fun s' hc' hr' ht' => ?_) true s hc hr rfl
+  have ht : s'.loadGen = s.loadGen := ht'
+  simp only [goOn, Dest.tok, ht, ↓reduceIte]
+  rw [← ht]
+  refine ends_push ?_ (by simp [isOut]) (by simp)
+  simp only [fire, ↓reduceIte, hc']
+  unfold persistSave
+  split
+  · exact h3 s'
+  · rename_i d _
+    split
+    · exact h3 s'
+    · refine ends_push ?_ (by simp [isOut]) (by simp)
+      simp only [fire, pushAfter]
+      exact h3 _
+
+/-- **And out of a game they close.** -/
+theorem leave_always_closes (s : St) (o r : G) (hc : s.cur = some o) (hr : s.core = some r)
+    (hrun : s.running = false) (hcard : s.card.isSome) :
+    Ends (fun t => t.cur = none ∧ t.hasGame = false) (step s .closeCard) := by
+  have hn : s.card.isNone = false := by cases h : s.card <;> simp_all
+  simp only [step, hrun, hn, hc, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
+  refine ends_flushOut (o := o) (r := r) (fun s' hc' hr' ht' => ?_) true _ hc hr rfl
+  have ht : s'.loadGen = s.loadGen + 1 := ht'
+  simp only [goOn, Dest.tok, ht, ↓reduceIte]
+  refine ends_push (.here ?_) (by simp [isOut]) (by simp)
+  simp [fire, ht, u2Seg]
+
+/-- What Stay must leave alone. -/
+def Kept (s t : St) : Prop :=
+  t.cur = s.cur ∧ t.core = s.core ∧ t.coreRam = s.coreRam ∧ t.fsSav = s.fsSav ∧ t.fresh = s.fresh ∧
+  t.paused = s.paused ∧ t.running = s.running ∧ t.hasGame = s.hasGame ∧ t.card = s.card ∧
+  t.auto = s.auto ∧ t.drive = s.drive ∧ ∀ g d, t.idb g = some d → s.idb g = some d ∨
+    (s.cur = some g ∧ s.fsSav = some d)
+
+theorem persistSave_kept (s : St) (o : G) (hc : s.cur = some o) : Kept s (persistSave s o .none) := by
+  obtain ⟨I, Q, P, heq, hI, _⟩ := persistSave_shape s o .none
+  rw [heq]
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun g d h =>
+    (hI g d h).imp_right fun ⟨h1, h2⟩ => ⟨h1 ▸ hc, h2⟩⟩
+
+theorem Kept.trans {s t u : St} (h1 : Kept s t) (h2 : Kept t u) : Kept s u := by
+  obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12⟩ := h1
+  obtain ⟨b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12⟩ := h2
+  refine ⟨b1.trans a1, b2.trans a2, b3.trans a3, b4.trans a4, b5.trans a5, b6.trans a6, b7.trans a7,
+    b8.trans a8, b9.trans a9, b10.trans a10, b11.trans a11, fun g d h => ?_⟩
+  rcases b12 g d h with h | ⟨h, h'⟩
+  · exact a12 g d h
+  · exact .inr ⟨a1 ▸ h, a4 ▸ h'⟩
+
+theorem flushOut_kept (s : St) (x : Dest) (again : Bool) (o r : G) (hc : s.cur = some o)
+    (hr : s.core = some r) :
+    ∃ t a d, flushOut s x again = push t (.out x o a d again) ∧ Kept s t ∧ t.loadGen = s.loadGen := by
+  unfold flushOut
+  simp only [hc, hr]
+  split
+  · exact ⟨_, _, _, rfl, ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ _ h => .inl h⟩, rfl⟩
+  · exact ⟨_, _, _, rfl, persistSave_kept s o hc, (persistSave_cur s o .none).2.2⟩
+
+/-- **Stay loses nothing**: both tries failed and the player stays. The game
+is where it was, playing or paused, no session is touched, and `save:` has at
+most gained the battery the game holds. -/
+theorem stay_loses_nothing (s : St) (x : Dest) (o r : G) (hc : s.cur = some o)
+    (hr : s.core = some r) (ht : x.tok = s.loadGen) :
+    Kept s (failLast (failLast (failLast (flushOut s x true)))) := by
+  obtain ⟨t, a, d, h1, k1, g1⟩ := flushOut_kept s x true o r hc hr
+  have hc1 : t.cur = some o := k1.1.trans hc
+  have hr1 : t.core = some r := k1.2.1.trans hr
+  obtain ⟨u, b, e, h2, k2, g2⟩ := flushOut_kept t x false o r hc1 hr1
+  rw [h1, failLast_push]
+  simp only [failP, outFailed, ht, g1, ↓reduceIte]
+  rw [h2, failLast_push]
+  simp only [failP, outFailed, ht, g1, g2, ↓reduceIte, Bool.false_eq_true]
+  rw [failLast_push]
+  exact k1.trans k2
+
+/-- The session Main Menu, a hidden or a closing page stores is taken with the
+battery in `save:<g>`, or with the one `lastSaveSig` calls stored, or with
+none. -/
+theorem persistAuto_battery (s : St) (g : G) :
+    let t := persistSave s g .none
+    t.fsSav = none ∨ t.lastSig = t.fsSav.map (fun b => (g, b)) ∨ t.idb g = t.fsSav := by
+  unfold persistSave
+  split
+  · rename_i h; exact .inl h
+  · rename_i d hd
+    split
+    · rename_i h; exact .inr (.inl (by simpa [pushAfter, hd] using h))
+    · exact .inr (.inr (by simp [push, upd, hd]))
+
+/-- A checkpoint's session, and one a switch or a close waits for, goes in only
+over its own battery; the one exception is a battery `lastSaveSig` named (or
+none) at the capture (`d`). -/
+theorem session_put_matches (s : St) (g : G) (a : Snap) (hn : s.auto g ≠ some a) :
+    ((fire s (.ckpt g a)).auto g = some a → (fire s (.ckpt g a)).idb g = a.sig) ∧
+    ∀ x again, (fire s (.out x g a false again)).auto g = some a → s.idb g = a.sig := by
+  have ha : ∀ s : St, ∀ k, (persistSave s g k).auto = s.auto := by
+    intro s k; obtain ⟨I, Q, P, heq, _, _⟩ := persistSave_shape s g k; rw [heq]
+  constructor
+  · simp only [fire]
+    have h1 : (if s.cur = some g ∧ a.sig ≠ none ∧ s.lastSig ≠ a.sig.map (fun b => (g, b))
+        then persistSave s g .none else s).auto = s.auto := by
+      split
+      · exact ha s _
+      · rfl
+    generalize (if s.cur = some g ∧ a.sig ≠ none ∧ s.lastSig ≠ a.sig.map (fun b => (g, b))
+        then persistSave s g .none else s) = s1 at h1 ⊢
+    split
+    · rename_i h; exact fun _ => h
+    · intro h; rw [h1] at h; exact absurd h hn
+  · intro x again h
+    simp only [fire, Bool.false_eq_true, false_or] at h
+    split at h
+    · assumption
+    · exfalso; apply hn
+      have hf : ∀ (s : St) x b, (flushOut s x b).auto = s.auto := by
+        intro s x b
+        unfold flushOut goOn
+        repeat' split
+        all_goals first | rfl | (simp only [push]; split <;> first | rfl | (obtain ⟨I, Q, P, heq, _, _⟩ := persistSave_shape s _ .none; rw [heq]))
+      unfold outFailed at h
+      split at h
+      · split at h
+        · rwa [hf] at h
+        · exact h
+      · exact h
 
 /-! ## The code still loads, switches and closes games -/
 
@@ -1747,5 +2726,61 @@ theorem regress_resume_beats_inflight_load :
     let s := run init trResumeBeatsLoad
     s.cur = some .A ∧ s.core = some .A ∧ s.running = true ∧ CurCoherent s :=
   ⟨by decide, by decide, by decide, (every_trace _).2.2.1⟩
+
+/-! ## Leave and Stay, played through -/
+
+/-- A is loaded with a save and its session will not store; B's file is
+opened. Stay: A plays on, nothing of B, and A's older session is still its
+Resume. Leave: B boots. -/
+def trWontStore : List Ev :=
+  playA ++ [.goHome, .resume, .gameSave, .tick, .fire 0, .openFile .B, .fire 0, .fire 0,
+            .fail 0, .fail 0]
+
+theorem leave_and_stay_play_out :
+    let s := run init trWontStore
+    s.pend = [.ask (.load .B 3)] ∧
+    (step s (.fail 0)).cur = some .A ∧ (step s (.fail 0)).fsSav = some ⟨.A, 1⟩ ∧
+      (step s (.fail 0)).pend = [] ∧
+      ((step s (.fail 0)).auto .A).map Snap.sig = some (some ⟨.A, 0⟩) ∧
+    (run s (List.replicate 4 (.fire 0))).cur = some .B ∧
+    (run s (List.replicate 4 (.fire 0))).idb .A = some ⟨.A, 1⟩ := by
+  decide
+
+/-- The question is up when the player taps Resume (or another tile): the later
+choice has the token, and a Leave afterwards does nothing. -/
+theorem late_leave_does_nothing :
+    let s := run init (playA ++ [.goHome, .tap .B, .fire 0, .fire 0, .fail 0, .fail 0, .resume])
+    s.pend = [.ask (.load .B 2)] ∧ (step s (.fire 0)).cur = some .A ∧
+      (step s (.fire 0)).running = true ∧ (step s (.fire 0)).pend = [] := by
+  decide
+
+/-! ## A game started again while it runs
+
+`loadRom` of the game in memory (the reset button, its file dropped again)
+reads `save:<g>`, and the game plays on until that read answers. A battery
+stored in between takes a number, and the read is made again
+(`boot_on_stored_save`). -/
+
+/-- A runs with save 0 stored and is started again; between the read and the
+boot it saves (1), and an autosave stores that. -/
+def trRelaunch : List Ev :=
+  playA ++ [.openFile .A, .fire 0, .fire 0, .fire 0, .fire 0, .fire 0,  -- up to the read of save 0
+            .gameSave, .tick,                                         -- save 1 is on its way in
+            .fire 0]                                                  -- the read, made again
+
+/-- The game plays on until it boots on save 1, whichever of the put and the
+second read answers first; the session a page hidden then stores is taken
+with save 1, and the next autosave leaves save 1 there. -/
+theorem regress_relaunch_session_off_battery :
+    let s := run init trRelaunch
+    let hid := run s [.fire 1, .hide]
+    let late := run s [.fire 1, .fire 0, .tick]
+    let inOrder := run s [.fire 0, .fire 0, .tick]
+    s.cur = some .A ∧ s.fsSav = some ⟨.A, 1⟩ ∧ s.pend.length = 2 ∧
+      hid.fsSav = some ⟨.A, 1⟩ ∧ hid.idb .A = some ⟨.A, 1⟩ ∧
+      (hid.auto .A).map Snap.sig = some (some ⟨.A, 1⟩) ∧
+      late.idb .A = some ⟨.A, 1⟩ ∧ late.lastSig = some (.A, ⟨.A, 1⟩) ∧
+      inOrder.fsSav = some ⟨.A, 1⟩ ∧ inOrder.idb .A = some ⟨.A, 1⟩ := by
+  decide
 
 end WebState.GameLifecycle

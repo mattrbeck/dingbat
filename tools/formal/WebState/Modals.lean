@@ -1,16 +1,18 @@
 -- What this models, for tools/formal/anchors.mjs (which lists stale models):
--- @models web/index.js: anyModalOpen askRomWarn buildSyncModal closeRomWarnModal closeSettingsModal closeUpdateModal confirmSuspectRom confirmTombstones endClipExport handleRomFile openExportModal openRenameModal openSettingsModal releaseFocus renameGame renameInventory runFullSync settleRomWarn startClipExport trapFocus on:popstate on:drop askConfirm settleConfirm askRomClash settleRomClash placeRom oneRomAdd claimRomName addGameFiles handleZipFile reviewNotAdded closeNotAddedModal takeFiles settingsRouteNow on:keydown
+-- @models web/index.js: anyModalOpen askRomWarn buildSyncModal closeRomWarnModal closeSettingsModal closeUpdateModal confirmSuspectRom confirmTombstones endClipExport handleRomFile openExportModal openRenameModal openSettingsModal releaseFocus renameGame renameInventory runFullSync settleRomWarn startClipExport trapFocus on:popstate on:drop askConfirm settleConfirm askRomClash settleRomClash placeRom oneRomAdd claimRomName addGameFiles handleZipFile reviewNotAdded closeNotAddedModal takeFiles settingsRouteNow on:keydown askReplaceOrBoth openMomentsModal closeMomentsModal pickRestore restoreExport askRestoreRom restoreWithRom restoreInto flushOutgoingSession
 
 /-
 # Modal focus management and modal plumbing (web/index.js)
 
-Written against dd7ba741f and remodelled at 03f88d6c, where the clip
+Followed to 0b731986b (the Save Center and its restore), last section but one
+of this header. Written against dd7ba741f and remodelled at 03f88d6c, where the clip
 export's banner has become a progress panel (`#clip-progress-modal`) that
 takes the focus trap and closes itself when the export ends. `step` follows
 the code as fixed in fbdb7975 (a drop while a clip records is refused in the
 drop handler); the 03f88d6c counterexample it fixed is replayed as
 `regress_drop_during_clip_export_loses_focus`. Caught up to 5ea4d552
-(`renameGame`'s `renamedAway` bookkeeping, no modal state).
+(`renameGame`'s `renamedAway` bookkeeping, no modal state; nor is there any in
+what it asks of Drive's files since fcf0c77cd).
 
 Fixed 2026-12-16: `buildSyncModal`'s `dismiss` takes the "open" class off
 (`classOpen` is now `isOpen`), and `placeRom` adds one file at a time from its
@@ -70,7 +72,8 @@ level):
 * Static overlays with their own open flag: settings (`openSettingsModal`,
   `closeSettingsModal`, also closed by Back), update, the ROM-check prompt
   (`askRomWarn`, `settleRomWarn`, `closeRomWarnModal`), the same-name
-  question (`askRomClash`, `settleRomClash`), the question (`askConfirm`,
+  or Replace / Keep both question (`askReplaceOrBoth`, `settleRomClash`), the
+  Save Center (`openMomentsModal`, `closeMomentsModal`), the question (`askConfirm`,
   `settleConfirm`), the not-added list (`closeNotAddedModal`), and the clip
   export's progress panel (opened by `startClipExport`; closed by
   `endClipExport`).
@@ -85,8 +88,8 @@ level):
   else, with the not-added list up under a file's question, the ROM-check
   prompt only; else every static modal blindly, except the progress panel
   and the same-name question.
-* Promise-returning modals: `confirmTombstones`, `askRomWarn`, `askRomClash`,
-  `askConfirm`.
+* Promise-returning modals: `confirmTombstones`, `askRomWarn`,
+  `askReplaceOrBoth` (`askRomClash`, `restoreInto`), `askConfirm`.
 * `anyModalOpen()` is computed from the DOM (`.modal-overlay.open`, which a
   removed sync overlay is not in); the model's `anyOpen` is the same.
 
@@ -102,7 +105,7 @@ level):
 * Focus fix-up: when an overlay closes while focus is inside it, the browser
   moves focus to `body` (`fixup`, applied at the end of every event).
 * Every overlay has a focusable element, so `trapFocus` always focuses inside.
-* Saves/states/moments/cheats/report/rewind/clip/thumbs/tile-menu modals are
+* Saves/states/cheats/report/rewind/clip/thumbs/tile-menu modals are
   the same pattern as settings/update (flag + trapFocus/releaseFocus + closed
   by Escape); settings and update stand for them. The clip range picker's
   Save closes the picker and then opens the progress panel: `clipStart`,
@@ -135,7 +138,35 @@ level):
   does not track z-order), again an over-approximation. The export's end
   (`clipEnd`) is not a click.
 
-## Results (fe41c8ab, and the fixes of 2026-12-16)
+## Followed to 0b731986b (Save Center backups, restore, leaving unsaved)
+
+* `askRomClash` is `askReplaceOrBoth` with its words; `restoreInto` asks through
+  it too when the game an export is restored into is loaded or has progress
+  here. One modal and one resolver for both, so either answers the other null
+  (Cancel): the restore stops with nothing written, the file is not added.
+* The restore flow: the picked or dropped ZIP is read (`zipGame`,
+  `readProgress`), and only then `restoreExport` closes the Save Center and
+  looks for the game (`findRom`, long: it digests ROMs). Events `restoreStart`,
+  `restoreAsk` (Replace / Keep both / Cancel), `restoreEnd` (the Save Center
+  opens on the game when a place was restored, over whatever is open; else a
+  toast or a notice). `restoring` counts them: nothing stops a second ZIP.
+  Its other questions are events the model had: `confirmAsk` for the export's
+  game file (`askRestoreRom`, asked again for a wrong file; its picker is
+  opened by the answer and awaited by no one, so a dismissed picker leaves no
+  promise waiting) and for a loaded game that will not store on Replace
+  (`closeKeepingSave`), `clashAsk` for that file's name (`restoreWithRom` ->
+  `placeRom`). What the restore writes is `SavePersistence`'s.
+* `flushOutgoingSession`: a close or a load whose game's session will not store
+  asks Leave / Stay through `askConfirm`. As a modal it is `confirmAsk`; what
+  each answer comes to, with load tokens and overlapping taps, is `Leave`.
+  Escape, the backdrop and another question mean Stay.
+* `openMomentsModal` / `closeMomentsModal` have an overlay of their own
+  (`moments`), since the restore opens and closes it around its questions.
+* `buildSyncModal` says what it is to a screen reader; `openExportModal`'s
+  receipt is `showDownloadReceipt`, inside the same overlay; `addGameFiles`
+  lists an export among a batch as not added and asks nothing. No modal state.
+
+## Results (fe41c8ab, the fixes of 2026-12-16, and 0b731986b)
 
 * Hold: `owner_open` (the trap's owner is an open overlay, again since
   2026-12-16: see below), `tomb_settles_once`,
@@ -158,9 +189,21 @@ level):
   hold that name while the question was up; `placeRom` now adds one file at a
   time from claim to put and claims again after the answer):
   `regress_keep_both_takes_claimed_name`, `keepBoth_name_free`.
+* Followed to 0b731986b: `asked_settles_once` (each question asked through
+  `askConfirm` or `askReplaceOrBoth` is waiting on screen or was resolved, one
+  time), `settled_stays`, `settleConfirm_settles`, `settleClash_settles`;
+  `restore_asks_alone` (a restore from the Save Center asks over nothing and
+  gives focus back to where the sheet was opened from); `Leave`:
+  `leave_told_once`, `left_only_on_yes` (a game whose place could not be stored
+  goes only on Leave, to the latest tap), `leave_after_a_second_tap`.
+  `askRomWarn` is the one question whose promise can still be left waiting.
+* `obs_sheet_reopened_under_restore_question`: the Save Center opened again
+  while a restore looks for its game is under the restore's question; closing
+  both loses focus to `<body>`, the known nested-trap class.
 * `obs_route_settings_over_update_loses_focus`: Forward onto a Settings
   entry opens it over another modal, the known nested-trap class.
-* `obs_escape_leaves_clash`: Escape does not answer the same-name question.
+* `obs_escape_leaves_clash`: Escape does not answer the same-name question, nor
+  a restore's, which is the same modal.
 -/
 namespace WebState.Modals
 
@@ -168,8 +211,9 @@ inductive Ov where
   | settings | update | romWarn
   | progress           -- #clip-progress-modal
   | confirm            -- #confirm-modal (askConfirm)
-  | romClash           -- #rom-clash-modal (askRomClash)
+  | romClash           -- #rom-clash-modal (askReplaceOrBoth: askRomClash, restoreInto)
   | notAdded           -- #not-added-modal (addGameFiles)
+  | moments            -- #moments-modal (the Save Center)
   | rename (i : Nat)   -- the i-th overlay built by openRenameModal
   | tomb (i : Nat)     -- the i-th overlay built by confirmTombstones
   deriving DecidableEq, Repr
@@ -190,9 +234,19 @@ structure RInst where
   inflight : Bool := false   -- the Rename button's `await renameGame`
   deriving DecidableEq, Repr
 
+/-- A question's promise. `twice`: its `resolve` called again once settled (JS
+ignores the second answer, so the asker would act on one and the player have
+given another). -/
 inductive PSt where
-  | none | pending | settled
+  | none | pending | settled | twice
   deriving DecidableEq, Repr
+
+/-- `resolve(answer)`. -/
+def PSt.resolve : PSt → PSt
+  | .pending => .settled
+  | _ => .twice
+
+@[simp] theorem resolve_pending : PSt.resolve .pending = .settled := rfl
 
 structure TInst where
   shown   : Bool := false    -- overlay in the DOM
@@ -225,11 +279,13 @@ structure State where
   under        : Option (Ov × Option El)  -- confirmUnder: [modalTrapOverlay, _, modalReturnFocus]
   clashOpen    : Bool          -- romClashModal.classList "open"
   clashRes     : Option Nat    -- romClashResolve
-  clashP       : Nat → PSt     -- the promises askRomClash returned
+  clashP       : Nat → PSt     -- the promises askReplaceOrBoth returned
   nextClash    : Nat
   notAddedOpen : Bool          -- notAddedModal.classList "open"
   batchBusy    : Bool          -- batchBusy (addGameFiles)
   settingsFrom : El            -- ghost: where focus was when Settings last opened
+  momentsOpen  : Bool          -- momentsModal.classList "open"
+  restoring    : Nat           -- restores under way: past the read of the ZIP, not yet done
 
 def init : State where
   settingsOpen := false
@@ -262,6 +318,8 @@ def init : State where
   notAddedOpen := false
   batchBusy := false
   settingsFrom := .page
+  momentsOpen := false
+  restoring := 0
 
 def isOpen (s : State) : Ov → Bool
   | .settings => s.settingsOpen
@@ -271,6 +329,7 @@ def isOpen (s : State) : Ov → Bool
   | .confirm => s.confirmOpen
   | .romClash => s.clashOpen
   | .notAdded => s.notAddedOpen
+  | .moments => s.momentsOpen
   | .rename i => (s.ren i).phase == .shown
   | .tomb i => (s.tomb i).shown
 
@@ -292,7 +351,7 @@ def anySync (s : State) : Bool :=
 /-- anyModalOpen(). -/
 def anyOpen (s : State) : Bool :=
   s.settingsOpen || s.updateOpen || s.romWarnOpen || s.progressOpen ||
-  s.confirmOpen || s.clashOpen || s.notAddedOpen || anySync s
+  s.confirmOpen || s.clashOpen || s.notAddedOpen || s.momentsOpen || anySync s
 
 /-- `focusShown`: in the document and laid out. -/
 def visible (s : State) : El → Bool
@@ -343,7 +402,7 @@ def settleRomWarn (s : State) : State :=
   let r := s.warnResolve
   let s := releaseFocus .romWarn { s with warnResolve := none, romWarnOpen := false }
   match r with
-  | some n => { s with warnP := fun j => if j = n then .settled else s.warnP j }
+  | some n => { s with warnP := fun j => if j = n then (s.warnP j).resolve else s.warnP j }
   | none => s
 
 /-- closeRomWarnModal. -/
@@ -368,7 +427,7 @@ def settleConfirm (s : State) : State :=
     let s2 := match s.under with
       | some (o, r) => if classOpen s1 o then { s1 with owner := some o, ret := r } else s1
       | none => s1
-    { s2 with under := none, confP := fun j => if j = n then .settled else s.confP j }
+    { s2 with under := none, confP := fun j => if j = n then (s.confP j).resolve else s.confP j }
 
 /-- askConfirm: answer a question still up "no", then keep the trap of what
     is under (`confirmUnder`), open, trap. -/
@@ -385,10 +444,10 @@ def settleClash (s : State) : State :=
   let r := s.clashRes
   let s := releaseFocus .romClash { s with clashRes := none, clashOpen := false }
   match r with
-  | some n => { s with clashP := fun j => if j = n then .settled else s.clashP j }
+  | some n => { s with clashP := fun j => if j = n then (s.clashP j).resolve else s.clashP j }
   | none => s
 
-/-- askRomClash: a question still up is answered null first. -/
+/-- askReplaceOrBoth: a question still up is answered null first. -/
 def askClash (s : State) : State :=
   let s := if s.clashRes.isSome then settleClash s else s
   let n := s.nextClash
@@ -399,6 +458,10 @@ def askClash (s : State) : State :=
 /-- closeNotAddedModal. -/
 def closeNotAdded (s : State) : State :=
   if s.notAddedOpen then releaseFocus .notAdded { s with notAddedOpen := false } else s
+
+/-- closeMomentsModal. -/
+def closeMoments (s : State) : State :=
+  if s.momentsOpen then releaseFocus .moments { s with momentsOpen := false } else s
 
 /-- The rename modal's `close`: clear the flag, then `m.dismiss()`
     (remove the Escape listener, releaseFocus, the "open" class off,
@@ -418,7 +481,7 @@ def tombDone (i : Nat) (s : State) : State :=
 def escGlobal (s : State) : State :=
   if s.confRes.isSome then settleConfirm s
   else if s.notAddedOpen && (s.warnResolve.isSome || s.clashRes.isSome) then closeRomWarn s
-  else closeNotAdded (closeRomWarn (closeUpdate (closeSettings s)))
+  else closeNotAdded (closeRomWarn (closeMoments (closeUpdate (closeSettings s))))
 
 inductive Event where
   | openSettings          -- #settings-btn / #open-settings click
@@ -445,19 +508,25 @@ inductive Event where
   | clipStart             -- the clip range picker's Save: the progress panel opens
   | clipEnd               -- the export ends (done, failed, Cancel, or a load's abort)
   | confirmAsk            -- askConfirm (Update now, Sign Out Everywhere, Reset all settings,
-                          --   Load save, a state's Delete, the online link's question)
+                          --   Load save, a state's Delete, the online link's question, leaving
+                          --   a game whose session will not store, an export's game file)
   | confirmAnswer         -- its OK / Cancel / backdrop
   | clashAsk              -- placeRom's question (a file under another game's name)
   | clashAnswer           -- Replace / Keep both / Cancel / backdrop
   | batchStart            -- several files picked or dropped: addGameFiles begins
   | batchEnd (shown : Bool)  -- it ends: the not-added list opens (shown) or a toast
   | notAddedDone          -- the list's Done / backdrop
+  | openMoments           -- Save Center, from a game's menu
+  | closeMoments          -- its x / backdrop / Resume / Export
+  | restoreStart          -- the picked ZIP read as an export: restoreExport closes the sheet
+  | restoreAsk            -- restoreInto: replace what is here, or keep both
+  | restoreEnd (shown : Bool)  -- restored: the sheet opens on the game (shown), or a toast
   deriving DecidableEq, Repr
 
 /-- Only the settings modal is up (its own buttons are reachable). -/
 def onlySettings (s : State) : Bool :=
   s.settingsOpen && !s.updateOpen && !s.romWarnOpen && !s.progressOpen &&
-  !s.confirmOpen && !s.clashOpen && !s.notAddedOpen && !anySync s
+  !s.confirmOpen && !s.clashOpen && !s.notAddedOpen && !s.momentsOpen && !anySync s
 
 def en (s : State) : Event → Bool
   | .openSettings => !anyOpen s
@@ -488,6 +557,10 @@ def en (s : State) : Event → Bool
   | .batchStart => !s.progressOpen && !s.batchBusy
   | .batchEnd _ => s.batchBusy
   | .notAddedDone => s.notAddedOpen
+  | .openMoments => !anyOpen s
+  | .closeMoments => s.momentsOpen
+  | .restoreStart => true
+  | .restoreAsk | .restoreEnd _ => decide (0 < s.restoring)
 
 def step (s : State) : Event → State
   | .openSettings => fixup (trapFocus .settings
@@ -537,6 +610,16 @@ def step (s : State) : Event → State
     if shown then fixup (trapFocus .notAdded { s with batchBusy := false, notAddedOpen := true })
     else { s with batchBusy := false }
   | .notAddedDone => fixup (closeNotAdded s)
+  | .openMoments => fixup (trapFocus .moments { s with momentsOpen := true, focus := .opener .moments })
+  | .closeMoments => fixup (closeMoments s)
+  -- closeMomentsModal(); await storageReady; await findRom(saved); ...
+  | .restoreStart => fixup { closeMoments s with restoring := s.restoring + 1 }
+  | .restoreAsk => fixup (askClash s)
+  -- openMomentsModal(name), whatever is open
+  | .restoreEnd shown =>
+    if shown then fixup (trapFocus .moments { s with restoring := s.restoring - 1, momentsOpen := true })
+    else { s with restoring := s.restoring - 1 }
+
 inductive Reachable : State → Prop
   | init : Reachable init
   | step {s : State} (e : Event) : Reachable s → en s e = true → Reachable (step s e)
@@ -600,9 +683,15 @@ structure Inv (s : State) : Prop where
   clashRes  : ∀ n, s.clashRes = some n → s.clashP n = .pending ∧ n < s.nextClash
   clashOpen : s.clashOpen = true ↔ s.clashRes.isSome = true
   clashOnly : ∀ n, s.clashP n = .pending → s.clashRes = some n
+  /-- No promise is resolved a second time. -/
+  warnOnce  : ∀ n, s.warnP n ≠ .twice
+  confOnce  : ∀ n, s.confP n ≠ .twice
+  clashOnce : ∀ n, s.clashP n ≠ .twice
+  confAsked  : ∀ n, n < s.nextConf → s.confP n ≠ .none
+  clashAsked : ∀ n, n < s.nextClash → s.clashP n ≠ .none
 
 theorem inv_init : Inv init := by
-  constructor <;> simp [init, isOpen]
+  constructor <;> simp [init]
 
 @[simp] theorem isOpen_settings (s : State) : isOpen s .settings = s.settingsOpen := rfl
 @[simp] theorem isOpen_update (s : State) : isOpen s .update = s.updateOpen := rfl
@@ -611,6 +700,7 @@ theorem inv_init : Inv init := by
 @[simp] theorem isOpen_confirm (s : State) : isOpen s .confirm = s.confirmOpen := rfl
 @[simp] theorem isOpen_romClash (s : State) : isOpen s .romClash = s.clashOpen := rfl
 @[simp] theorem isOpen_notAdded (s : State) : isOpen s .notAdded = s.notAddedOpen := rfl
+@[simp] theorem isOpen_moments (s : State) : isOpen s .moments = s.momentsOpen := rfl
 @[simp] theorem isOpen_rename (s : State) (i) : isOpen s (.rename i) = ((s.ren i).phase == .shown) := rfl
 @[simp] theorem isOpen_tomb (s : State) (i) : isOpen s (.tomb i) = (s.tomb i).shown := rfl
 
@@ -623,15 +713,16 @@ structure SameOpen (s t : State) : Prop where
   cf : s.confirmOpen = t.confirmOpen
   cl : s.clashOpen = t.clashOpen
   na : s.notAddedOpen = t.notAddedOpen
+  mm : s.momentsOpen = t.momentsOpen
   rn : s.ren = t.ren
   tb : s.tomb = t.tomb
 
 theorem isOpen_congr {s t : State} (h : SameOpen s t) (o : Ov) : isOpen s o = isOpen t o := by
-  obtain ⟨_, _, _, _, _, _, _, _, _⟩ := h
+  obtain ⟨_, _, _, _, _, _, _, _, _, _⟩ := h
   cases o <;> simp [isOpen, *]
 
 theorem classOpen_congr {s t : State} (h : SameOpen s t) (o : Ov) : classOpen s o = classOpen t o := by
-  obtain ⟨_, _, _, _, _, _, _, _, _⟩ := h
+  obtain ⟨_, _, _, _, _, _, _, _, _, _⟩ := h
   cases o <;> simp [classOpen, isOpen, *]
 
 theorem ownerOK_congr {s t : State} (h : SameOpen s t) (o : Ov) : ownerOK s o ↔ ownerOK t o := by
@@ -653,9 +744,10 @@ theorem fixup_eq (s : State) : ∃ f, fixup s = { s with focus := f } := by
 
 /-- Inv reads no focus. -/
 theorem inv_focus {s : State} (f : El) (h : Inv s) : Inv { s with focus := f } :=
-  ⟨fun o ho => (ownerOK_congr ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ o).2 (h.ownerOpen o ho),
+  ⟨fun o ho => (ownerOK_congr ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ o).2 (h.ownerOpen o ho),
    h.renFresh, h.tombFresh, h.tombOnce, h.tombWait, h.warnFresh, h.warnRes, h.warnOpen,
-   h.confFresh, h.confRes, h.confOpen, h.confOnly, h.clashFresh, h.clashRes, h.clashOpen, h.clashOnly⟩
+   h.confFresh, h.confRes, h.confOpen, h.confOnly, h.clashFresh, h.clashRes, h.clashOpen, h.clashOnly,
+   h.warnOnce, h.confOnce, h.clashOnce, h.confAsked, h.clashAsked⟩
 
 theorem inv_fixup {s : State} (h : Inv s) : Inv (fixup s) := by
   obtain ⟨f, hf⟩ := fixup_eq s
@@ -722,6 +814,10 @@ variable (s : State) (o : Ov)
   unfold fixup; split <;> (try split) <;> rfl
 @[simp] theorem fixup_batchBusy : (fixup s).batchBusy = s.batchBusy := by
   unfold fixup; split <;> (try split) <;> rfl
+@[simp] theorem fixup_momentsOpen : (fixup s).momentsOpen = s.momentsOpen := by
+  unfold fixup; split <;> (try split) <;> rfl
+@[simp] theorem fixup_restoring : (fixup s).restoring = s.restoring := by
+  unfold fixup; split <;> (try split) <;> rfl
 @[simp] theorem fixup_settingsFrom : (fixup s).settingsFrom = s.settingsFrom := by
   unfold fixup; split <;> (try split) <;> rfl
 
@@ -780,27 +876,31 @@ variable (s : State) (o : Ov)
   unfold releaseFocus; split <;> rfl
 @[simp] theorem rel_batchBusy : (releaseFocus o s).batchBusy = s.batchBusy := by
   unfold releaseFocus; split <;> rfl
+@[simp] theorem rel_momentsOpen : (releaseFocus o s).momentsOpen = s.momentsOpen := by
+  unfold releaseFocus; split <;> rfl
+@[simp] theorem rel_restoring : (releaseFocus o s).restoring = s.restoring := by
+  unfold releaseFocus; split <;> rfl
 @[simp] theorem rel_settingsFrom : (releaseFocus o s).settingsFrom = s.settingsFrom := by
   unfold releaseFocus; split <;> rfl
 
 end fields
 
-theorem sameOpen_refl (s : State) : SameOpen s s := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+theorem sameOpen_refl (s : State) : SameOpen s s := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 @[simp] theorem isOpen_fixup (s : State) (o : Ov) : isOpen (fixup s) o = isOpen s o :=
-  isOpen_congr ⟨by simp, by simp, by simp, by simp, by simp, by simp, by simp, by simp, by simp⟩ o
+  isOpen_congr ⟨by simp, by simp, by simp, by simp, by simp, by simp, by simp, by simp, by simp, by simp⟩ o
 
 @[simp] theorem isOpen_rel (s : State) (o o' : Ov) : isOpen (releaseFocus o' s) o = isOpen s o :=
-  isOpen_congr ⟨by simp, by simp, by simp, by simp, by simp, by simp, by simp, by simp, by simp⟩ o
+  isOpen_congr ⟨by simp, by simp, by simp, by simp, by simp, by simp, by simp, by simp, by simp, by simp⟩ o
 
 @[simp] theorem classOpen_rel (s : State) (o o' : Ov) : classOpen (releaseFocus o' s) o = classOpen s o :=
-  classOpen_congr ⟨by simp, by simp, by simp, by simp, by simp, by simp, by simp, by simp, by simp⟩ o
+  classOpen_congr ⟨by simp, by simp, by simp, by simp, by simp, by simp, by simp, by simp, by simp, by simp⟩ o
 
 /-- `ownerOpen` is handled by cases on the overlay; everything else by simp + grind. -/
 syntax "inv_tac" "[" Lean.Parser.Tactic.simpLemma,* "]" : tactic
 macro_rules
   | `(tactic| inv_tac [$ls,*]) => `(tactic| (
-      obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16⟩ := ‹Inv _›
+      obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18, h19, h20, h21⟩ := ‹Inv _›
       constructor
       case ownerOpen =>
         intro o ho
@@ -824,6 +924,13 @@ theorem settleConfirm_res (s : State) : (settleConfirm s).confRes = none := by
       simp only []
       split <;> simp
 
+/-- The held resolver's promise is still waiting, so its `resolve` settles it. -/
+theorem resolve_held {P : Nat → PSt} {n : Nat} (h : P n = .pending) :
+    (fun j => if j = n then (P j).resolve else P j) = fun j => if j = n then .settled else P j := by
+  funext j; split
+  · subst_vars; rw [h]; rfl
+  · rfl
+
 section helpers
 variable {s : State} (h : Inv s)
 include h
@@ -838,15 +945,37 @@ theorem inv_closeNotAdded : Inv (closeNotAdded s) := by
   unfold closeNotAdded; split
   · inv_tac []
   · exact h
+theorem inv_closeMoments : Inv (closeMoments s) := by
+  unfold closeMoments; split
+  · inv_tac []
+  · exact h
+theorem inv_openMoments (f : El) (b : Nat) :
+    Inv (trapFocus .moments { s with restoring := b, momentsOpen := true, focus := f }) := by
+  inv_tac [trapFocus]
+theorem inv_restoring (b : Nat) : Inv { s with restoring := b } := by inv_tac []
 theorem inv_clipStart : Inv (trapFocus .progress { s with progressOpen := true }) := by
   inv_tac [trapFocus]
-theorem inv_settleRomWarn : Inv (settleRomWarn s) := by inv_tac [settleRomWarn]
+theorem inv_settleRomWarn : Inv (settleRomWarn s) := by
+  unfold settleRomWarn
+  cases hc : s.warnResolve with
+  | none => inv_tac [hc]
+  | some n =>
+    have hp := (h.warnRes n hc).1
+    simp only [rel_warnP, resolve_held hp]
+    inv_tac [hc]
 theorem inv_closeRomWarn : Inv (closeRomWarn s) := by
   unfold closeRomWarn; split
   · exact inv_settleRomWarn h
   · exact h
 theorem inv_askRomWarn : Inv (askRomWarn s) := by inv_tac [askRomWarn, trapFocus]
-theorem inv_settleClash : Inv (settleClash s) := by inv_tac [settleClash]
+theorem inv_settleClash : Inv (settleClash s) := by
+  unfold settleClash
+  cases hc : s.clashRes with
+  | none => inv_tac [hc]
+  | some n =>
+    have hp := (h.clashRes n hc).1
+    simp only [rel_clashP, resolve_held hp]
+    inv_tac [hc]
 theorem inv_askClash : Inv (askClash s) := by
   have h' : Inv (if s.clashRes.isSome then settleClash s else s) := by
     split
@@ -859,16 +988,20 @@ theorem inv_askClash : Inv (askClash s) := by
   unfold askClash
   generalize (if s.clashRes.isSome then settleClash s else s) = t at h' hn
   inv_tac [trapFocus]
+set_option maxHeartbeats 1000000 in
 theorem inv_settleConfirm : Inv (settleConfirm s) := by
   unfold settleConfirm
   cases hc : s.confRes with
   | none => exact h
   | some n =>
+    have hp := (h.confRes n hc).1
     cases hu : s.under with
-    | none => inv_tac [hc, hu]
+    | none =>
+      simp only [resolve_held hp]
+      inv_tac [hc, hu]
     | some p =>
       obtain ⟨o, r⟩ := p
-      simp only []
+      simp only [rel_confP, resolve_held hp]
       split
       · inv_tac [hc, hu]
       · inv_tac [hc, hu]
@@ -918,7 +1051,7 @@ theorem inv_escGlobal : Inv (escGlobal s) := by
   · exact inv_settleConfirm h
   · split
     · exact inv_closeRomWarn h
-    · exact inv_closeNotAdded (inv_closeRomWarn (inv_closeUpdate (inv_closeSettings h)))
+    · exact inv_closeNotAdded (inv_closeRomWarn (inv_closeMoments (inv_closeUpdate (inv_closeSettings h))))
 end helpers
 
 theorem ren_lt {s : State} {i : Nat} (h : Inv s) (hne : s.ren i ≠ {}) : i < s.nextRen := by
@@ -966,10 +1099,10 @@ theorem inv_step {s : State} {e : Event} (h : Inv s) (he : en s e = true) : Inv 
     · exact inv_fixup (inv_renameClose h' i (by simpa [setRen] using ren_lt h (by intro hc; simp [hc] at he)))
     · split
       · exact h'
-      · exact ⟨fun o ho => (ownerOK_congr ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ o).2 (h'.ownerOpen o ho),
+      · exact ⟨fun o ho => (ownerOK_congr ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ o).2 (h'.ownerOpen o ho),
           h'.renFresh, h'.tombFresh, h'.tombOnce, h'.tombWait, h'.warnFresh, h'.warnRes, h'.warnOpen,
           h'.confFresh, h'.confRes, h'.confOpen, h'.confOnly, h'.clashFresh, h'.clashRes, h'.clashOpen,
-          h'.clashOnly⟩
+          h'.clashOnly, h'.warnOnce, h'.confOnce, h'.clashOnce, h'.confAsked, h'.clashAsked⟩
   | renameCancel i =>
     simp [en] at he
     exact inv_fixup (inv_renameClose h i (ren_lt h (by intro hc; simp [hc] at he)))
@@ -985,6 +1118,14 @@ theorem inv_step {s : State} {e : Event} (h : Inv s) (he : en s e = true) : Inv 
     · exact inv_fixup (inv_batchShow h)
     · exact inv_batchQuiet h
   | notAddedDone => exact inv_fixup (inv_closeNotAdded h)
+  | openMoments => exact inv_fixup (inv_openMoments h (.opener .moments) s.restoring)
+  | closeMoments => exact inv_fixup (inv_closeMoments h)
+  | restoreStart => exact inv_fixup (inv_restoring (inv_closeMoments h) _)
+  | restoreAsk => exact inv_fixup (inv_askClash h)
+  | restoreEnd b =>
+    simp only [step]; split
+    · exact inv_fixup (inv_openMoments h s.focus _)
+    · exact inv_restoring h _
 
 theorem inv_reachable {s : State} (h : Reachable s) : Inv s := by
   induction h with
@@ -1016,12 +1157,178 @@ theorem confirm_never_orphaned {s : State} (h : Reachable s) (n : Nat) (hp : s.c
   have := hi.confOnly n hp
   exact ⟨this, hi.confOpen.2 (by simp [this])⟩
 
-/-- The same for the same-name question: a second file's answers the first null. -/
+/-- The same for Replace / Keep both: a second one answers the first null. -/
 theorem clash_never_orphaned {s : State} (h : Reachable s) (n : Nat) (hp : s.clashP n = .pending) :
     s.clashRes = some n ∧ s.clashOpen = true := by
   have hi := inv_reachable h
   have := hi.clashOnly n hp
   exact ⟨this, hi.clashOpen.2 (by simp [this])⟩
+
+/-- **Every question's promise settles exactly once**: one asked (`askConfirm`,
+`askReplaceOrBoth`) is waiting, and then it is the one on screen, whose every
+button settles it; or it has been resolved, one time. Cancel, the backdrop,
+Escape and a second question all go through the one `settle`, which lets go of
+the resolver before it calls it. Answered, it stays so (`settled_stays`), and an
+answer settles the one waiting (`settleConfirm_settles`, `settleClash_settles`). -/
+theorem asked_settles_once {s : State} (h : Reachable s) (n : Nat) :
+    (n < s.nextConf → (s.confP n = .pending ∧ s.confRes = some n ∧ s.confirmOpen = true) ∨ s.confP n = .settled) ∧
+    (n < s.nextClash → (s.clashP n = .pending ∧ s.clashRes = some n ∧ s.clashOpen = true) ∨ s.clashP n = .settled) := by
+  have hi := inv_reachable h
+  constructor
+  · intro hn
+    cases hp : s.confP n with
+    | none => exact absurd hp (hi.confAsked n hn)
+    | pending => exact Or.inl ⟨rfl, confirm_never_orphaned h n hp⟩
+    | settled => exact Or.inr rfl
+    | twice => exact absurd hp (hi.confOnce n)
+  · intro hn
+    cases hp : s.clashP n with
+    | none => exact absurd hp (hi.clashAsked n hn)
+    | pending => exact Or.inl ⟨rfl, clash_never_orphaned h n hp⟩
+    | settled => exact Or.inr rfl
+    | twice => exact absurd hp (hi.clashOnce n)
+
+section kept
+variable {s : State}
+theorem closeSettings_P : (closeSettings s).confP = s.confP ∧ (closeSettings s).clashP = s.clashP := by
+  simp [closeSettings]
+theorem closeUpdate_P : (closeUpdate s).confP = s.confP ∧ (closeUpdate s).clashP = s.clashP := by
+  simp [closeUpdate]
+theorem closeProgress_P : (closeProgress s).confP = s.confP ∧ (closeProgress s).clashP = s.clashP := by
+  unfold closeProgress; split <;> simp
+theorem closeNotAdded_P : (closeNotAdded s).confP = s.confP ∧ (closeNotAdded s).clashP = s.clashP := by
+  unfold closeNotAdded; split <;> simp
+theorem closeMoments_P : (closeMoments s).confP = s.confP ∧ (closeMoments s).clashP = s.clashP := by
+  unfold closeMoments; split <;> simp
+theorem settleRomWarn_P : (settleRomWarn s).confP = s.confP ∧ (settleRomWarn s).clashP = s.clashP := by
+  unfold settleRomWarn; cases s.warnResolve <;> simp
+theorem closeRomWarn_P : (closeRomWarn s).confP = s.confP ∧ (closeRomWarn s).clashP = s.clashP := by
+  unfold closeRomWarn; split
+  · exact settleRomWarn_P
+  · exact ⟨rfl, rfl⟩
+end kept
+
+/-- The answer settles the promise on screen and no other. -/
+theorem settleConfirm_settles {s : State} (h : Inv s) (n : Nat) :
+    (s.confP n = .pending → (settleConfirm s).confP n = .settled) ∧
+    (s.confP n = .settled → (settleConfirm s).confP n = .settled) ∧
+    (settleConfirm s).clashP = s.clashP := by
+  cases hc : s.confRes with
+  | none =>
+    simp only [settleConfirm, hc]
+    refine ⟨fun hp => ?_, fun hp => hp, trivial⟩
+    have := h.confOnly n hp; rw [hc] at this; cases this
+  | some m =>
+    have hm := (h.confRes m hc).1
+    have key : (if n = m then (s.confP n).resolve else s.confP n) = .settled ↔ (n = m ∨ s.confP n = .settled) := by
+      by_cases hn : n = m
+      · subst hn; simp [hm]
+      · simp [hn]
+    have hp' : s.confP n = .pending → n = m := fun hp => by
+      have := h.confOnly n hp; rw [hc] at this; exact (Option.some.inj this).symm
+    have cf : (settleConfirm s).confP = (fun j => if j = m then (s.confP j).resolve else s.confP j) ∧
+        (settleConfirm s).clashP = s.clashP := by
+      simp only [settleConfirm, hc]
+      cases s.under with
+      | none => simp
+      | some p => simp only []; split <;> simp
+    rw [cf.1, cf.2]
+    exact ⟨fun hp => key.2 (Or.inl (hp' hp)), fun hp => key.2 (Or.inr hp), rfl⟩
+
+theorem settleClash_settles {s : State} (h : Inv s) (n : Nat) :
+    (s.clashP n = .pending → (settleClash s).clashP n = .settled) ∧
+    (s.clashP n = .settled → (settleClash s).clashP n = .settled) ∧
+    (settleClash s).confP = s.confP := by
+  unfold settleClash
+  cases hc : s.clashRes with
+  | none =>
+    refine ⟨fun hp => ?_, fun hp => by simpa using hp, by simp⟩
+    have := h.clashOnly n hp; rw [hc] at this; cases this
+  | some m =>
+    have hm := (h.clashRes m hc).1
+    simp only [rel_confP, rel_clashP]
+    refine ⟨fun hp => ?_, fun hp => ?_, trivial⟩
+    · have := h.clashOnly n hp; rw [hc] at this
+      have e := Option.some.inj this
+      subst e; simp [hp]
+    · by_cases hn : n = m
+      · subst hn; rw [hm] at hp; cases hp
+      · simp [hn, hp]
+
+/-- An answered question's promise stays answered, whatever happens next. -/
+theorem settled_stays {s : State} {e : Event} (hi : Inv s) (n : Nat) :
+    (s.confP n = .settled → (step s e).confP n = .settled) ∧
+    (s.clashP n = .settled → (step s e).clashP n = .settled) := by
+  have c1 : s.confP n = .settled → n ≠ s.nextConf := by
+    intro h e; have := hi.confFresh n (by omega); rw [h] at this; cases this
+  have c2 : s.clashP n = .settled → n ≠ s.nextClash := by
+    intro h e; have := hi.clashFresh n (by omega); rw [h] at this; cases this
+  have same : ∀ t : State, t.confP = s.confP → t.clashP = s.clashP →
+      (s.confP n = .settled → (fixup t).confP n = .settled) ∧
+      (s.clashP n = .settled → (fixup t).clashP n = .settled) := by
+    intro t h1 h2; simp [h1, h2]
+  have clash : (s.confP n = .settled → (fixup (askClash s)).confP n = .settled) ∧
+      (s.clashP n = .settled → (fixup (askClash s)).clashP n = .settled) := by
+    have hs := settleClash_settles hi n
+    have hx : (settleClash s).nextClash = s.nextClash := by
+      unfold settleClash; cases s.clashRes <;> simp
+    constructor
+    · intro h; simp only [fixup_confP, askClash, trapFocus]; split
+      · rw [hs.2.2]; exact h
+      · exact h
+    · intro h; simp only [fixup_clashP, askClash, trapFocus]
+      split
+      · rw [hx]; simp only [c2 h, ↓reduceIte]; exact hs.2.1 h
+      · simp only [c2 h, ↓reduceIte]; exact h
+  have hsc := settleConfirm_settles hi n
+  cases e with
+  | confirmAsk =>
+    have hx : (settleConfirm s).nextConf = s.nextConf := by
+      unfold settleConfirm; cases s.confRes with
+      | none => rfl
+      | some m => cases s.under with
+        | none => simp
+        | some p => simp only []; split <;> simp
+    constructor
+    · intro h; simp only [step, fixup_confP, askConfirm, trapFocus, hx, c1 h, ↓reduceIte]; exact hsc.2.1 h
+    · intro h; simp only [step, fixup_clashP, askConfirm, trapFocus]; rw [hsc.2.2]; exact h
+  | confirmAnswer =>
+    exact ⟨fun h => by simp only [step, fixup_confP]; exact hsc.2.1 h,
+           fun h => by simp only [step, fixup_clashP]; rw [hsc.2.2]; exact h⟩
+  | clashAsk => exact clash
+  | restoreAsk => exact clash
+  | clashAnswer =>
+    have hs := settleClash_settles hi n
+    exact ⟨fun h => by simp only [step, fixup_confP]; rw [hs.2.2]; exact h,
+           fun h => by simp only [step, fixup_clashP]; exact hs.2.1 h⟩
+  | escGlobal =>
+    simp only [step, fixup_confP, fixup_clashP, escGlobal]
+    split
+    · exact ⟨hsc.2.1, fun h => by rw [hsc.2.2]; exact h⟩
+    · split
+      · rw [closeRomWarn_P.1, closeRomWarn_P.2]; exact ⟨id, id⟩
+      · rw [closeNotAdded_P.1, closeNotAdded_P.2, closeRomWarn_P.1, closeRomWarn_P.2, closeMoments_P.1,
+          closeMoments_P.2, closeUpdate_P.1, closeUpdate_P.2, closeSettings_P.1, closeSettings_P.2]
+        exact ⟨id, id⟩
+  | closeSettings => exact same _ closeSettings_P.1 closeSettings_P.2
+  | closeUpdate => exact same _ closeUpdate_P.1 closeUpdate_P.2
+  | clipEnd => exact same _ closeProgress_P.1 closeProgress_P.2
+  | notAddedDone => exact same _ closeNotAdded_P.1 closeNotAdded_P.2
+  | batchStart => exact same _ closeNotAdded_P.1 closeNotAdded_P.2
+  | closeMoments => exact same _ closeMoments_P.1 closeMoments_P.2
+  | restoreStart => exact same _ closeMoments_P.1 closeMoments_P.2
+  | romWarnLoad => exact same _ settleRomWarn_P.1 settleRomWarn_P.2
+  | romWarnCancel => exact same _ closeRomWarn_P.1 closeRomWarn_P.2
+  | escSync o =>
+    cases o <;> simp only [step] <;> first
+      | exact ⟨id, id⟩
+      | (apply same <;> simp [renameClose, tombDone, setRen, setTomb])
+  | _ =>
+    simp only [step]
+    (repeat' split) <;> first
+      | exact ⟨id, id⟩
+      | (apply same <;> simp [trapFocus, renameClose, tombDone, setRen, setTomb])
+      | simp [setRen]
 
 /-- An askRomWarn promise that is pending but not held by `romWarnResolve`
     can never be settled: no event resolves it. -/
@@ -1061,6 +1368,10 @@ theorem orph_closeNotAdded : Orphan (closeNotAdded s) n := by
   unfold closeNotAdded; split
   · exact orph_congr h (by simp) (by simp) (by simp)
   · exact h
+theorem orph_closeMoments : Orphan (closeMoments s) n := by
+  unfold closeMoments; split
+  · exact orph_congr h (by simp) (by simp) (by simp)
+  · exact h
 theorem orph_settleConfirm : Orphan (settleConfirm s) n := by
   unfold settleConfirm
   cases s.confRes with
@@ -1080,7 +1391,7 @@ theorem orph_escGlobal : Orphan (escGlobal s) n := by
   · exact orph_settleConfirm h
   · split
     · exact orph_closeRomWarn h
-    · exact orph_closeNotAdded (orph_closeRomWarn (orph_closeUpdate (orph_closeSettings h)))
+    · exact orph_closeNotAdded (orph_closeRomWarn (orph_closeMoments (orph_closeUpdate (orph_closeSettings h))))
 end orphan
 
 theorem orphan_stable {s : State} {n : Nat} (ho : Orphan s n) (e : Event) :
@@ -1127,7 +1438,7 @@ theorem orphan_stable {s : State} {n : Nat} (ho : Orphan s n) (e : Event) :
     have := orph_settleConfirm ho
     exact orph_congr this (by simp [trapFocus]) (by simp [trapFocus]) (by simp [trapFocus])
   | confirmAnswer => exact orph_fixup (orph_settleConfirm ho)
-  | clashAsk =>
+  | clashAsk | restoreAsk =>
     simp only [step]; apply orph_fixup; unfold askClash
     have : Orphan (if s.clashRes.isSome then settleClash s else s) n := by
       split
@@ -1141,6 +1452,12 @@ theorem orphan_stable {s : State} {n : Nat} (ho : Orphan s n) (e : Event) :
     · exact orph_fixup (orph_congr ho rfl rfl rfl)
     · exact orph_congr ho rfl rfl rfl
   | notAddedDone => exact orph_fixup (orph_closeNotAdded ho)
+  | closeMoments => exact orph_fixup (orph_closeMoments ho)
+  | restoreStart => exact orph_fixup (orph_congr (orph_closeMoments ho) rfl rfl rfl)
+  | restoreEnd b =>
+    simp only [step]; split
+    · exact orph_fixup (orph_congr ho rfl rfl rfl)
+    · exact orph_congr ho rfl rfl rfl
   | _ =>
     simp only [step]
     all_goals first
@@ -1162,7 +1479,7 @@ The single trap slot is correct as long as no overlay opens while another is
 up. `nests` names the events that can open an overlay over another one (a
 file's ROM check or same-name question, a sync reaching the tombstone
 prompt, a rename modal finishing its load, the question, a batch's list,
-Settings opened by its address); every other opener is only reachable with
+Settings opened by its address, a restore's question and its sheet); every other opener is only reachable with
 nothing open (the overlay covers the page). With those excluded, a modal is
 open only while it owns the trap, and closing it always returns focus to an
 element outside any modal: the one focused when it opened (for Update: its
@@ -1170,8 +1487,9 @@ opener; for Settings: `settingsFrom`). The question's own nesting, which
 keeps one level, is `confirm_round_trip` below. -/
 
 def nests (s : State) : Event → Bool
-  | .dropSuspect | .syncTomb | .renameLoaded _ | .confirmAsk | .clashAsk | .routeSettings => anyOpen s
-  | .batchEnd b => b && anyOpen s
+  | .dropSuspect | .syncTomb | .renameLoaded _ | .confirmAsk | .clashAsk | .routeSettings
+  | .restoreAsk => anyOpen s
+  | .batchEnd b | .restoreEnd b => b && anyOpen s
   | _ => false
 
 inductive Reach1 : State → Prop
@@ -1327,7 +1645,7 @@ theorem inv1_open {s t : State} (hi : Inv s) (ha : anyOpen s = false) (x : Ov)
       rw [hoth o hox, hc o] at this; cases this
   · intro o h; simp [trapFocus] at h; subst h
     exact (isOpen_congr (s := trapFocus _ { t with focus := f }) (t := t)
-      ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ _).trans hx
+      ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ _).trans hx
   · intro o _; exact ⟨f, rfl, hf⟩
   · intro h; simp [trapFocus] at h; subst h; simp [trapFocus, hS rfl]
   · intro h; simp [trapFocus] at h; subst h; simp [trapFocus, hU rfl]
@@ -1351,6 +1669,11 @@ theorem inv1_closeProgress : Inv1 (closeProgress s) := by
 theorem inv1_closeNotAdded : Inv1 (closeNotAdded s) := by
   unfold closeNotAdded; split
   · exact inv1_close i1 .notAdded (by simp [isOpen]) (by intro o ho; cases o <;> simp_all [isOpen])
+      rfl rfl rfl rfl rfl
+  · exact i1
+theorem inv1_closeMoments : Inv1 (closeMoments s) := by
+  unfold closeMoments; split
+  · exact inv1_close i1 .moments (by simp [isOpen]) (by intro o ho; cases o <;> simp_all [isOpen])
       rfl rfl rfl rfl rfl
   · exact i1
 theorem inv1_settle : Inv1 (settleRomWarn s) := by
@@ -1396,7 +1719,7 @@ theorem inv1_escGlobal : Inv1 (escGlobal s) := by
   · exact inv1_settleConfirm i1
   · split
     · exact inv1_closeRomWarn i1
-    · exact inv1_closeNotAdded (inv1_closeRomWarn (inv1_closeUpdate (inv1_closeSettings i1)))
+    · exact inv1_closeNotAdded (inv1_closeRomWarn (inv1_closeMoments (inv1_closeUpdate (inv1_closeSettings i1))))
 end single
 
 theorem fx {u : State} (b : Inv1 u) : Inv1 (fixup u) := by rw [fixup_id b]; exact b
@@ -1462,7 +1785,7 @@ theorem inv1_step {s : State} {e : Event} (hi : Inv s) (i1 : Inv1 s) (he : en s 
     simp only [step]; rw [e1]
     exact fx (inv1_open hi hn .confirm s.focus hc.2 (by simp [isOpen])
       (by intro o ho; cases o <;> simp_all [isOpen]) (by intro h; cases h) (by intro h; cases h) rfl)
-  | clashAsk =>
+  | clashAsk | restoreAsk =>
     simp [nests] at hn
     have hc := closed_facts hi i1 hn
     have hco : s.clashOpen = false := anyOpen_false hi hn .romClash
@@ -1488,7 +1811,7 @@ theorem inv1_step {s : State} {e : Event} (hi : Inv s) (i1 : Inv1 s) (he : en s 
         (t := { s with batchBusy := false, notAddedOpen := true })
         (by simp [isOpen]) (by intro o ho; cases o <;> simp_all [isOpen]) (by intro h; cases h) (by intro h; cases h)
         i1.underNone)
-    · exact inv1_congr i1 rfl rfl rfl rfl rfl (fun o => isOpen_congr ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ o)
+    · exact inv1_congr i1 rfl rfl rfl rfl rfl (fun o => isOpen_congr ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ o)
   | closeSettings => exact fx (inv1_closeSettings i1)
   | closeUpdate => exact fx (inv1_closeUpdate i1)
   | romWarnLoad => exact fx (inv1_settle i1)
@@ -1534,7 +1857,7 @@ theorem inv1_step {s : State} {e : Event} (hi : Inv s) (i1 : Inv1 s) (he : en s 
     · exact fx (inv1_renameClose hs' i)
     · split
       · exact hs'
-      · exact inv1_congr hs' rfl rfl rfl rfl rfl (fun o => isOpen_congr ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ o)
+      · exact inv1_congr hs' rfl rfl rfl rfl rfl (fun o => isOpen_congr ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ o)
   | renameCancel i => exact fx (inv1_renameClose i1 i)
   | clipStart =>
     simp [en] at he
@@ -1547,8 +1870,29 @@ theorem inv1_step {s : State} {e : Event} (hi : Inv s) (i1 : Inv1 s) (he : en s 
   | clashAnswer => exact fx (inv1_settleClash i1)
   | batchStart =>
     exact fx (inv1_congr (inv1_closeNotAdded i1) rfl rfl rfl rfl rfl
-      (fun o => isOpen_congr ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ o))
+      (fun o => isOpen_congr ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ o))
   | notAddedDone => exact fx (inv1_closeNotAdded i1)
+  | openMoments =>
+    simp [en] at he
+    exact fx (inv1_open hi he .moments (.opener .moments) rfl (t := { s with momentsOpen := true })
+      (by simp [isOpen]) (by intro o ho; cases o <;> simp_all [isOpen]) (by intro h; cases h) (by intro h; cases h)
+      i1.underNone)
+  | closeMoments => exact fx (inv1_closeMoments i1)
+  | restoreStart =>
+    exact fx (inv1_congr (inv1_closeMoments i1) rfl rfl rfl rfl rfl
+      (fun o => isOpen_congr ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ o))
+  | restoreEnd b =>
+    simp only [step]
+    split
+    · rename_i hb
+      simp [nests, hb] at hn
+      have hc := closed_facts hi i1 hn
+      exact fx (inv1_open hi hn .moments s.focus hc.2
+        (t := { s with restoring := s.restoring - 1, momentsOpen := true })
+        (by simp [isOpen]) (by intro o ho; cases o <;> simp_all [isOpen]) (by intro h; cases h) (by intro h; cases h)
+        i1.underNone)
+    · exact inv1_congr i1 rfl rfl rfl rfl rfl
+        (fun o => isOpen_congr ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ o)
 
 theorem inv1_reach {s : State} (h : Reach1 s) : Inv s ∧ Inv1 s := by
   induction h with
@@ -1616,6 +1960,61 @@ theorem confirm_round_trip {s : State} (hi : Inv s) (i1 : Inv1 s) (hc : s.confir
       refine ⟨?_, ?_, ?_, ?_⟩ <;> (try intro o') <;> (try cases o') <;>
       simp [step, askConfirm, settleConfirm, hcr, hown, hfi, trapFocus, fixup, releaseFocus, visible,
         isOpen, classOpen, hoo, hc]
+
+/-! ## Restoring an export over the Save Center
+
+`#rom-clash-modal` sits below the sheets in the page and gives no trap back, so
+the restore flow closes the Save Center before it asks (`restoreExport`). -/
+
+/-- **From the Save Center, a restore's question has the page to itself**: with no
+modal nested, the picked ZIP closes the sheet, the question then opens over
+nothing and holds the trap, and its answer leaves nothing open and focus where
+it was before the sheet opened. -/
+theorem restore_asks_alone {s : State} (h : Reach1 s) (ho : s.momentsOpen = true) :
+    anyOpen (step s .restoreStart) = false ∧
+    (step (step s .restoreStart) .restoreAsk).owner = some .romClash ∧
+    anyOpen (step (step (step s .restoreStart) .restoreAsk) .clashAnswer) = false ∧
+    s.ret = some (step (step (step s .restoreStart) .restoreAsk) .clashAnswer).focus := by
+  have ⟨hi, i1⟩ := inv1_reach h
+  have hown : s.owner = some .moments := i1.openOwns .moments (by simp [ho])
+  obtain ⟨e, he, heo⟩ := i1.retOut .moments hown
+  have hcl : ∀ o, o ≠ .moments → isOpen s o = false := by
+    intro o hne
+    cases hb : isOpen s o with
+    | false => rfl
+    | true => have := i1.openOwns o hb; rw [hown] at this; cases this; exact absurd rfl hne
+  have a1 := hcl .settings (by simp)
+  have a2 := hcl .update (by simp)
+  have a3 := hcl .romWarn (by simp)
+  have a4 := hcl .progress (by simp)
+  have a5 := hcl .confirm (by simp)
+  have a6 := hcl .romClash (by simp)
+  have a7 := hcl .notAdded (by simp)
+  have a8 : anySync s = false := by
+    simp only [anySync, Bool.or_eq_false_iff, List.any_eq_false]
+    exact ⟨fun i _ => by simpa [isOpen] using hcl (.rename i) (by simp),
+           fun i _ => by simpa [isOpen] using hcl (.tomb i) (by simp)⟩
+  simp only [isOpen] at a1 a2 a3 a4 a5 a6 a7
+  have hcr : s.clashRes = none := by
+    cases h : s.clashRes with
+    | none => rfl
+    | some n => have := hi.clashOpen.2 (by simp [h]); rw [a6] at this; cases this
+  have sy : ∀ t : State, t.ren = s.ren → t.nextRen = s.nextRen → t.tomb = s.tomb → t.nextTomb = s.nextTomb →
+      anySync t = false := by
+    intro t h1 h2 h3 h4; unfold anySync at a8 ⊢; rw [h1, h2, h3, h4]; exact a8
+  cases e <;> simp [outside] at heo <;>
+    refine ⟨?_, ?_, ?_, ?_⟩ <;>
+    simp [step, closeMoments, ho, releaseFocus, hown, he, visible, fixup, askClash, settleClash, hcr, trapFocus,
+      isOpen, anyOpen, a1, a2, a3, a4, a5, a6, a7] <;>
+    exact sy _ rfl rfl rfl rfl
+
+/-- What that buys: the sheet opened again while the export's game is looked for
+(`findRom` reads and digests ROMs) is under the question, which gives no trap
+back: closing both then loses focus to `<body>`, the known nested-trap class. -/
+theorem obs_sheet_reopened_under_restore_question :
+    witnesses [.openMoments, .restoreStart, .openMoments, .restoreAsk, .clashAnswer, .closeMoments]
+      (fun s => s.focus == .body && !anyOpen s) = true := by
+  decide
 
 /-! ## The clip export's progress panel (fa62cc6b) -/
 
@@ -1821,5 +2220,253 @@ theorem keepBoth_name_free (s : KS) (f : Nat) (hc : free s f 0 = true ∨ claim 
     · exact claim_spec s f hc
 
 end KeepBoth
+
+/-! ## Leaving a game whose session will not store (`flushOutgoingSession`)
+
+A close or a load takes a load token (`nextLoadGen`), tries twice to store the
+outgoing game's session, and, both refused, asks "Leave without saving your
+place?". Only Leave, with the token still the latest, lets the game go; Stay
+(Cancel, the backdrop, Escape, or another question taking the screen) keeps it;
+a later close or load drops the earlier one whatever is answered. -/
+
+namespace Leave
+
+inductive Out where
+  | stored   -- the session went in: the game goes, nothing asked
+  | left     -- the player's Leave: the game goes without it
+  | stayed   -- unloadGame null
+  | dropped  -- a later close or load has the token: unloadGame false
+  deriving DecidableEq, Repr
+
+structure LS where
+  gen    : Nat                -- loadGen
+  trying : List Nat           -- attempts storing the session, by their token
+  asked  : Option Nat         -- the attempt whose question is up
+  out    : List (Nat × Out)   -- what each attempt came to
+  deriving DecidableEq, Repr
+
+def linit : LS := ⟨0, [], none, []⟩
+
+inductive LE where
+  | tap              -- a close or a load begins: nextLoadGen()
+  | stored (g : Nat)   -- one of attempt g's two stores went in
+  | refused (g : Nat)  -- attempt g's second store refused (or the first, its token gone)
+  | answer (leave : Bool)
+  | other            -- another askConfirm opens: this one is answered no
+  deriving DecidableEq, Repr
+
+/-- `settleConfirm(yes)` and the attempt's `leave && gen === loadGen`. -/
+def settle (s : LS) (leave : Bool) : LS :=
+  match s.asked with
+  | none => s
+  | some g => { s with asked := none,
+                       out := s.out ++ [(g, if g ≠ s.gen then .dropped else if leave then .left else .stayed)] }
+
+/-- Attempt `g`, still storing, comes to `o`. -/
+def finish (s : LS) (g : Nat) (o : Out) : LS :=
+  { s with trying := s.trying.filter (· != g), out := s.out ++ [(g, o)] }
+
+def lstep (s : LS) : LE → LS
+  | .tap => { s with gen := s.gen + 1, trying := s.trying ++ [s.gen + 1] }
+  | .stored g =>
+    if g ∈ s.trying then finish s g (if g ≠ s.gen then .dropped else .stored) else s
+  | .refused g =>
+    if g ∈ s.trying then
+      if g ≠ s.gen then finish s g .dropped   -- gen !== loadGen: no question
+      else { settle { s with trying := s.trying.filter (· != g) } false with asked := some g }
+    else s
+  | .answer b => settle s b
+  | .other => settle s false
+
+inductive LReach : LS → Prop
+  | init : LReach linit
+  | step {s : LS} (e : LE) : LReach s → LReach (lstep s e)
+
+/-- An attempt is storing, asked about, or done, in one of the three only. -/
+structure LInv (s : LS) : Prop where
+  tryLe   : ∀ g ∈ s.trying, g ≤ s.gen
+  tryND   : s.trying.Nodup
+  askLe   : ∀ g, s.asked = some g → g ≤ s.gen ∧ g ∉ s.trying
+  outLe   : ∀ p ∈ s.out, p.1 ≤ s.gen ∧ p.1 ∉ s.trying ∧ s.asked ≠ some p.1
+  outND   : (s.out.map (·.1)).Nodup
+
+theorem linv_settle {s : LS} (h : LInv s) (b : Bool) : LInv (settle s b) := by
+  unfold settle
+  cases ha : s.asked with
+  | none => exact h
+  | some g =>
+    have hg := h.askLe g ha
+    refine ⟨h.tryLe, h.tryND, (by intro g h; cases h), ?_, ?_⟩
+    · intro p hp
+      simp only [List.mem_append, List.mem_singleton] at hp
+      rcases hp with hp | rfl
+      · exact ⟨(h.outLe p hp).1, (h.outLe p hp).2.1, by simp⟩
+      · exact ⟨hg.1, hg.2, by simp⟩
+    · simp only [List.map_append, List.map_cons, List.map_nil]
+      rw [List.nodup_append]
+      refine ⟨h.outND, by simp, ?_⟩
+      intro a ha' c hc
+      simp only [List.mem_singleton] at hc
+      obtain ⟨p, hp, rfl⟩ := List.mem_map.1 ha'
+      intro e; exact (h.outLe p hp).2.2 (by rw [ha, e, hc])
+
+theorem settle_same (s : LS) (b : Bool) : (settle s b).gen = s.gen ∧ (settle s b).trying = s.trying ∧
+    (settle s b).asked = none := by
+  unfold settle; cases h : s.asked <;> simp [h]
+
+theorem linv_untry {s : LS} (h : LInv s) (g : Nat) :
+    LInv { s with trying := s.trying.filter (· != g) } := by
+  refine ⟨fun x hx => h.tryLe x (List.mem_filter.1 hx).1, h.tryND.filter _, ?_, ?_, h.outND⟩
+  · intro x hx; exact ⟨(h.askLe x hx).1, fun hm => (h.askLe x hx).2 (List.mem_filter.1 hm).1⟩
+  · intro p hp
+    exact ⟨(h.outLe p hp).1, fun hm => (h.outLe p hp).2.1 (List.mem_filter.1 hm).1, (h.outLe p hp).2.2⟩
+
+theorem linv_finish {s : LS} (h : LInv s) (g : Nat) (o : Out) (hg : g ∈ s.trying) : LInv (finish s g o) := by
+  have h1 := linv_untry h g
+  have hout : g ∉ s.out.map (·.1) := by
+    intro hm; obtain ⟨p, hp, e⟩ := List.mem_map.1 hm; exact (h.outLe p hp).2.1 (e ▸ hg)
+  refine ⟨h1.tryLe, h1.tryND, h1.askLe, ?_, ?_⟩
+  · intro p hp
+    simp only [finish, List.mem_append, List.mem_singleton] at hp
+    rcases hp with hp | rfl
+    · exact h1.outLe p hp
+    · refine ⟨h.tryLe g hg, by simp [finish], ?_⟩
+      intro e; exact (h.askLe g e).2 hg
+  · simp only [finish, List.map_append, List.map_cons, List.map_nil]
+    rw [List.nodup_append]
+    refine ⟨h.outND, by simp, ?_⟩
+    intro a ha c hc e
+    simp only [List.mem_singleton] at hc
+    exact hout (hc ▸ e ▸ ha)
+
+theorem linv_step {s : LS} (h : LInv s) (e : LE) : LInv (lstep s e) := by
+  cases e with
+  | tap =>
+    refine ⟨?_, ?_, ?_, ?_, h.outND⟩
+    · intro g hg
+      simp only [lstep, List.mem_append, List.mem_singleton] at hg ⊢
+      rcases hg with hg | rfl
+      · have := h.tryLe g hg; omega
+      · omega
+    · simp only [lstep]
+      rw [List.nodup_append]
+      refine ⟨h.tryND, by simp, ?_⟩
+      intro a ha b hb e
+      simp only [List.mem_singleton] at hb
+      have := h.tryLe a ha; omega
+    · intro g hg
+      have := h.askLe g hg
+      simp only [lstep, List.mem_append, List.mem_singleton, not_or]
+      exact ⟨by omega, this.2, by omega⟩
+    · intro p hp
+      have := h.outLe p hp
+      simp only [lstep, List.mem_append, List.mem_singleton, not_or]
+      exact ⟨by omega, ⟨this.2.1, by omega⟩, this.2.2⟩
+  | stored g =>
+    simp only [lstep]
+    split
+    · rename_i hg; exact linv_finish h g _ hg
+    · exact h
+  | refused g =>
+    simp only [lstep]
+    split
+    · rename_i hg
+      have hout : g ∉ s.out.map (·.1) := by
+        intro hm; obtain ⟨p, hp, e⟩ := List.mem_map.1 hm; exact (h.outLe p hp).2.1 (e ▸ hg)
+      split
+      · exact linv_finish h g _ hg
+      · have h2 := linv_settle (linv_untry h g) false
+        obtain ⟨sg, st, _⟩ := settle_same { s with trying := s.trying.filter (· != g) } false
+        refine ⟨h2.tryLe, h2.tryND, ?_, ?_, h2.outND⟩
+        · intro x hx
+          cases hx
+          refine ⟨by show g ≤ (settle _ false).gen; rw [sg]; exact h.tryLe g hg, ?_⟩
+          show g ∉ (settle _ false).trying
+          rw [st]; simp
+        · intro p hp
+          refine ⟨(h2.outLe p hp).1, (h2.outLe p hp).2.1, ?_⟩
+          intro e
+          have e' : g = p.1 := by simpa using e
+          have hp' : p ∈ (settle { s with trying := s.trying.filter (· != g) } false).out := hp
+          unfold settle at hp'
+          cases ha : s.asked with
+          | none => simp only [ha] at hp'; exact hout (List.mem_map.2 ⟨p, hp', e'.symm⟩)
+          | some k =>
+            simp only [ha, List.mem_append, List.mem_singleton] at hp'
+            rcases hp' with hp' | hp'
+            · exact hout (List.mem_map.2 ⟨p, hp', e'.symm⟩)
+            · have : p.1 = k := by rw [hp']
+              exact (h.askLe k ha).2 (by rw [← this, ← e']; exact hg)
+    · exact h
+  | answer b => exact linv_settle h b
+  | other => exact linv_settle h false
+
+theorem linv_reach {s : LS} (h : LReach s) : LInv s := by
+  induction h with
+  | init => constructor <;> simp [linit]
+  | step e _ ih => exact linv_step ih e
+
+/-- **Each close or load is told once what became of it**, and none waits behind
+another's question: the one asked about has no outcome yet, and the next
+question gives it one. -/
+theorem leave_told_once {s : LS} (h : LReach s) :
+    (s.out.map (·.1)).Nodup ∧ ∀ g, s.asked = some g → g ∉ s.out.map (·.1) := by
+  have hi := linv_reach h
+  refine ⟨hi.outND, fun g hg hm => ?_⟩
+  obtain ⟨p, hp, e⟩ := List.mem_map.1 hm
+  exact (hi.outLe p hp).2.2 (by rw [hg, e])
+
+/-- **A game whose place could not be stored goes only on Leave**: the step that
+lets it go is the player's yes, to the question of the latest close or load. -/
+theorem left_only_on_yes (s : LS) (e : LE) (g : Nat) (h : (g, Out.left) ∈ (lstep s e).out)
+    (h' : (g, Out.left) ∉ s.out) : e = .answer true ∧ s.asked = some g ∧ g = s.gen := by
+  have no : ∀ t : LS, (g, Out.left) ∈ (settle t false).out → (g, Out.left) ∈ t.out := by
+    intro t ht; unfold settle at ht; split at ht
+    · exact ht
+    · simp only [List.mem_append, List.mem_singleton, Prod.mk.injEq] at ht
+      rcases ht with ht | ⟨_, ht⟩
+      · exact ht
+      · split at ht <;> simp at ht
+  cases e with
+  | tap => exact absurd h h'
+  | stored k =>
+    simp only [lstep] at h
+    split at h
+    · simp only [finish, List.mem_append, List.mem_singleton, Prod.mk.injEq] at h
+      rcases h with h | ⟨_, h⟩
+      · exact absurd h h'
+      · split at h <;> cases h
+    · exact absurd h h'
+  | refused k =>
+    simp only [lstep] at h
+    split at h
+    · split at h
+      · simp [finish] at h; exact absurd h h'
+      · exact absurd (no { s with trying := s.trying.filter (· != k) } h) h'
+    · exact absurd h h'
+  | other => exact absurd (no s h) h'
+  | answer b =>
+    cases b with
+    | false => exact absurd (no s h) h'
+    | true =>
+      simp only [lstep, settle] at h
+      cases ha : s.asked with
+      | none => simp only [ha] at h; exact absurd h h'
+      | some k =>
+        simp only [ha, List.mem_append, List.mem_singleton, Prod.mk.injEq] at h
+        rcases h with h | ⟨rfl, h⟩
+        · exact absurd h h'
+        · by_cases hk : g = s.gen
+          · exact ⟨rfl, rfl, hk⟩
+          · simp [hk] at h
+
+/-- Leave, answered after another tap took the token, lets nothing go: the later
+tap asks for itself. -/
+theorem leave_after_a_second_tap :
+    ([.tap, .refused 1, .tap, .answer true, .refused 2, .answer false] : List LE).foldl lstep linit =
+      ⟨2, [], none, [(1, .dropped), (2, .stayed)]⟩ := by
+  decide
+
+end Leave
 
 end WebState.Modals

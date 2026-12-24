@@ -1,5 +1,6 @@
 -- What this models, for tools/formal/anchors.mjs (which lists stale models):
--- @models web/index.js: addRecentRom allPerGameKeys applyRemoteRename settleRomClashes romDiffers moveClashAside bumpRecentIndex confirmTombstones convertStaleGame dbMoveKeys deleteGameAction deleteGameEverywhere deletedIn downloadGame downloadGameAction driveListAll driveListMap driveUploadFile fileGen flushSyncInner genBound genOf getRecentMeta hasAnyLocalRecord keepOldSave libGen libraryUnchanged localLibrary markUpload mergeLibrary pendingCount pullSyncInner readDriveLibrary renameGame restoreKeptSave runExclusive runFullSync runPool touchRecent updateRecent withGen writeDriveLibrary storeKeptRecord readSyncBytes writeSyncBytes keepReplacedSave
+-- @models web/index.js: addRecentRom allPerGameKeys applyRemoteRename settleRomClashes romDiffers moveClashAside bumpRecentIndex confirmTombstones convertStaleGame deleteGameAction deleteGameEverywhere deletedIn downloadGame downloadGameAction driveListAll driveListMap driveUploadFile fileGen flushSyncInner genBound genOf getRecentMeta hasAnyLocalRecord keepOldSave libGen libraryUnchanged localLibrary markUpload mergeLibrary pendingCount pullSyncInner readDriveLibrary renameGame restoreKeptSave runExclusive runFullSync runPool touchRecent updateRecent withGen writeDriveLibrary storeKeptRecord readSyncBytes writeSyncBytes keepReplacedSave hasDriveProgress restoreKey resetGameSaves queueSaveDataDeletes syncListing
+-- @models web/index.js: dbMoveKeys restoreProgress
 
 /-
 # The cross-device library on Google Drive (web/index.js)
@@ -113,6 +114,35 @@ Results in one place:
   `regress_keep_refused_still_writes`, `regress_keep_without_write_drops_first`;
   open: `bug_second_replace_drops_first`, `bug_open_during_keep_drops_first`,
   `bug_restore_then_pull_drops_switch_back`, `bug_restore_during_pull_lost`.
+* saves on Drive this device has never had (9b4be01fb): `unseen_stays` (no flush
+  replaces or deletes one, whatever is queued, but by a delete or a rename queued of
+  the file itself), `step_unseen_stays`, `flush_unseen_stays`,
+  `renamed_unseen_stays`; traces `regress_added_file_takes_drive_save`,
+  `obs_restored_where_a_second_rename_lands`; outside it,
+  `obs_reset_before_pull_takes_drive_save`.
+* a game restored from an export (0b731986b, 2e59bd5e6, fcf0c77cd, 9b4be01fb):
+  `settle_restored` (after either sync's settling it is clear of Drive's, or
+  held), `restored_never_over_drive`, `flush_spares_drive_copy` (a flush leaves
+  Drive's files of its old name as they were), `held_blocks_no_other`,
+  `own_uploads_not_anothers`, `commit_drops_marker`, `marker_goes_when_sent`,
+  `marks_only_leave`; traces `restored_moves_aside`, `restored_keeps_name`,
+  `restored_held_alone`, `restored_aside_from_later_write`,
+  `regress_half_failed_flush`, `regress_saved_during_first_sync`,
+  `regress_held_delete_takes_drive_copy`,
+  `regress_restored_after_delete_moves_aside`,
+  `regress_restored_after_rom_flush_takes_drive_copy`,
+  `regress_restored_where_a_rename_lands`,
+  `regress_moved_aside_onto_deleted_name`, `regress_clash_moved_onto_deleted_name`,
+  `regress_renamed_onto_drives_name`; observed:
+  `obs_restore_over_pulled_save_replaces`, `obs_restored_after_rename_moves_aside`.
+* a rename of a game that never synced (fcf0c77cd, 1d3a4f36c):
+  `rename_unsynced_spares_drive`, `rename_unsynced_no_marker`,
+  `rename_unsynced_forgets`; traces `regress_sig_left_by_rename_hides_clash`, `regress_rename_restored_takes_drive_copy`,
+  `regress_rename_restored_after_pull_takes_drive_copy`,
+  `regress_rename_held_after_pull_takes_drive_copy`, `rename_during_flush`.
+* open at 1d3a4f36c: a save lost, `bug_tile_renamed_onto_new_name_takes_save`,
+  `bug_renamed_onto_new_name_takes_save`; a name left over,
+  `bug_rename_leaves_listed_name`, `bug_second_rename_leaves_first_name`.
 * the findings' traces, fixed: `regress_delete_during_flush`,
   `regress_delete_during_pull`, `regress_import_during_pull`,
   `regress_rename_during_pull`, `regress_rename_undo_settles` (a sync cycle is
@@ -128,7 +158,8 @@ Results in one place:
   every modelled record is well formed.
 * All devices share one clock `now` (Date.now()); real skew only adds cases.
 * Per-game keys are two Drive kinds: 0 = `rom:`, 1 = `save:` (the saves,
-  state and statemeta keys all behave like `save:` in every modelled branch;
+  state and statemeta keys all behave like `save:` in every modelled branch but
+  the upload pass's guard, 9b4be01fb below;
   `art:`/`frame:`/`stateauto:` (the session)/cheats are not needed for any
   stated property). The flush's hold-back of a session another device wrote
   unseen (3951-3963) is `WebState/Handoff`'s: it only leaves a session key
@@ -188,16 +219,17 @@ Results in one place:
 Line numbers above are be44ad4c's; what follows cites function names. Since
 the last stamp:
 
-* ROM name clashes (27c92fa0). `settleRomClashes` runs in both syncs right
-  after the listing (the pull after `syncSaveHook`), before the library is
-  read: a ROM here whose key is not in `syncState.sigs` (never synced by this
+* ROM name clashes (27c92fa0). `settleRomClashes` runs in both syncs once the
+  listing and the library are read (the pull after `syncSaveHook`), before the
+  merge: a ROM here whose key is not in `syncState.sigs` (never synced by this
   device), under a name Drive lists a ROM of another size or SHA-256 by
   (`driveListAll` now asks for `sha256Checksum`), is another game. It moves
-  (`applyRemoteRename`) to the first numbered name no Drive ROM, "recent"
-  entry or local record holds, its "recent" entries renamed, its sigs
+  (`applyRemoteRename`) to the first numbered name no Drive ROM or progress,
+  "recent" entry, local record or `restore:` marker holds, its "recent" entries renamed, its sigs
   dropped, and `markGameUpload` queues it; a refused move leaves it in
   `romClashHeld` for the round. The flush leaves a held game's keys queued
-  and unsent; the pull neither downloads into it nor queues it as missing.
+  and unsent, and since fcf0c77cd its deletes too; the pull neither downloads
+  into it nor queues it as missing.
   Modelled: `settleDev`, `moveAside`, fields `sigs`, `held`, `blocked`
   (the environment refusing moves: `blockMoves`), the skips in
   `flushFilesDev`, `pullSaveDev`, `pullCommitDev`; sigs are kept where the
@@ -324,6 +356,103 @@ the last stamp:
   modelled: they run in other iterations or syncs, and a record they leave
   is one more record the next keep stamps past. Play in the window
   (`touched`) needs the game loaded and let go within the keep's requests.
+
+## Followed to 0b731986b (Save Center restores), 2e59bd5e6 (`hasDriveProgress`'s `rmt`) and 62a2953bf
+
+* `restoreProgress` puts an export's progress into a game whose ROM is here, and
+  when this device has never synced that ROM (`rom:` not in `sigs`) a
+  `restore:<game>` marker with it, in the same transaction. An export says
+  nothing of the account, so the same ROM is no proof that Drive's progress is
+  this game's. Events `restore`, and `reset` for the deletes a restore (or Reset
+  Save Data) queues; field `marks`.
+* `settleRomClashes` settles the marked games first. One whose name Drive holds
+  progress by, or the library deletes, renames away or holds at a newer
+  generation, or Drive holds another ROM by, moves aside as a clash does, its marker with it. One that cannot
+  move is held for the round like any clash (`romClashHeld`), with a toast, and
+  nothing else waits: the flush goes on.
+* "Drive holds progress" leaves out a file whose `modifiedTime` is the one this
+  device recorded (`syncState.rmt`): this device put it there, or took it from
+  there and then asked the player before a restore replaced it. Without that, a
+  flush that got the save up and not the state (`flushHalf`), or a save made
+  while the first sync ran, left the marker up beside this game's own upload, and
+  the next sync moved the game away from it. A numbered name is asked for without
+  `rmt`: any file there takes it.
+* The marker goes in the flush's commit, for a game the settling left clear, with
+  something queued when the uploads began and nothing after (`rest`, `queued`).
+  Never in a pull. `downloadGame` refuses a marked game.
+* Proved, of Drive's files `j` of a marked game's name: one this device did not
+  leave there is still there, bytes and all, after the flush's passes, whether
+  the game moved, was held or kept its name (`restored_never_over_drive`,
+  `flush_spares_drive_copy`). Premises: no queued rename names `j`, and, `j` a
+  ROM, no queued delete.
+* Abstractions: the generation test (`libGen`) is left out, as generations are
+  Layer 3's; the restore is one event (it runs on the `runExclusive` chain, its
+  put retried for room); a reset or restore over a game stands for a single
+  delete of the save (`gone` are states, which behave like it here); a restore's
+  kept save is `Keep`'s kind of record, no kind here; a queued save goes up
+  whatever its `sigs` (`upFile`), where the code skips one it has sent before; a
+  file renamed on Drive keeps its place in `rmt`, where the code records its new
+  stamp.
+* Both renames also end a session still being stored under the old name
+  (`retireSession`, 62a2953bf): sessions are no kind here.
+
+## Followed to fcf0c77cd (a game that never synced and the account's of its name)
+
+* `renameGame` asks whether Drive's files of the old name are this game's (`ours`),
+  as its transaction starts. If not, nothing of the rename goes to Drive: no
+  `queueRen`, no marker, the tombstone of the old name kept; the queued uploads take
+  the new name, the queued deletes of the old one go unless it is tombstoned here,
+  and the old name leaves `renamedAway`. Modelled in `renameDev`, field `listing`.
+  Proved: a rename that is not `ours` leaves every Drive file of the old name as it
+  was (`rename_unsynced_spares_drive`) and raises no marker.
+* The flush's delete pass passes by a held game's keys, which stay queued
+  (`delNow`, `delKept`).
+* `settleRomClashes` asks `stale` of the library read merged with this device's
+  own, made once before the first game: an entry added since the delete or the
+  rename overrules it.
+* Abstractions: `listing` keeps the names alone, and takes on the flush's own
+  changes once its passes are done (one event here).
+
+## Followed to 9b4be01fb (no save on Drive is replaced by one that never saw it)
+
+* `restoreProgress` sets the marker always (`restoreDev`).
+* `ours` is that the device holds no record of the game, or `sigs` has its ROM and no
+  marker stands, or `sigs` has some of its progress, or the listing of a sync under
+  way has none of its names. `rmt` is not asked: a pull writes one for every ROM
+  listed. Nor are pictures, which a pull brings down for games not here (no kind).
+* `settleRomClashes` looks for progress in the listing as the queued renames will leave
+  it (`renamedFiles`), and every move asks the merged library for its free name, the
+  pull's own (`pullRename`) that pull's. The account's entry of the old name is added
+  here by the move (`theirs`), so `renameGame` refuses the name before the next pull.
+* `uploadOne` leaves queued a save under a key Drive has and neither `sigs` nor `rmt`
+  knows (`unseen`), and a pull follows the flush (`DriveSession`'s `saveHeld`).
+* Proved: `unseen_stays` and what follows it, above. Its premises are the exceptions:
+  a delete queued of the file, a rename queued of it, a key `sigs` or `rmt` has.
+* Open, both replayed: a name another device added since this one's last pull is no
+  name for `renameGame`, which works offline, to refuse, and the flush's rename pass
+  takes two names on Drive for the same rename made elsewhere and deletes the files of
+  the old one: `bug_tile_renamed_onto_new_name_takes_save`,
+  `bug_renamed_onto_new_name_takes_save`.
+* Open: a reset is of the name, so one made before the first pull deletes the account's
+  save, unseen here (`obs_reset_before_pull_takes_drive_save`): a delete asked for.
+* Open: a rename that is not `ours` raises no marker, so a name the library had from
+  here stays as a tile with no file (`bug_rename_leaves_listed_name`,
+  `bug_second_rename_leaves_first_name`): nothing is lost.
+* A save state is not held back. The guard asks of `save` and `save2`; `kind` 1 here
+  stands for states too, so `unseen_stays` says more of a state than the code does.
+  Replayed: the file of a game only on Drive is added, a state saved in a slot the
+  account has one in, and the flush writes over the account's. Open: a pull keeps no
+  copy of a state it replaces, so a state held back would only be lost here instead.
+* Abstractions: `theirs`' generation is not kept (Layer 3's); the pull after the flush
+  is the ordinary pull, free to come at any time; what it does with the save held
+  (kept aside, or Switch offered in a game being played) is `Keep`'s and `Handoff`'s.
+
+## Followed to 1d3a4f36c
+
+* A rename that is not `ours` drops `sigs` and `rmt` of every key of the old name
+  (`rename_unsynced_forgets`): they were of the account's game, and hid the clash with
+  the next ROM added under that name (`regress_sig_left_by_rename_hides_clash`,
+  replayed).
 -/
 
 namespace WebState.DriveLibrary
@@ -2325,8 +2454,9 @@ structure Dev where
   its download pass listed the local keys; `none` until it has -/
   scan : Option (List Nat)
   /-- the keys of `syncState.sigs`: what this device has synced (a flush
-  sent it, or found it on Drive; a pull or a download wrote it). Only the
-  ROM keys are read (`settleRomClashes`) -/
+  sent it, or found it on Drive; a pull or a download wrote it). The settling
+  reads the ROM keys, `renameGame` all of a game's (`ours`), the upload pass the
+  progress keys (`unseen`) -/
   sigs : List Key
   /-- `romClashHeld` (27c92fa0): the games the last clash settling could not
   move aside, kept out of the sync round -/
@@ -2335,9 +2465,26 @@ structure Dev where
   returns null: the game open in a link, loading, or its IndexedDB
   transaction aborting) -/
   blocked : Bool
+  /-- the `restore:` keys: the games whose progress came from an export and has
+  not been sent whole to Drive yet -/
+  marks : List Nat
+  /-- `restored` of the running flush: the marked games its settling left clear
+  of Drive's, by the names they then had -/
+  rest : List Nat
+  /-- `queued` of the running flush: the queue as its upload pass took it up -/
+  queued : List Key
+  /-- `syncState.rmt`, of the progress files: each as this device last left it on
+  Drive or took it from there. The file stands for its `modifiedTime`: one
+  another device wrote again with the same bytes counts as seen here, not in the
+  code, which only makes the code move more games aside -/
+  rmt : List Item
+  /-- `syncListing`: the names Drive has files of, as the sync under way found
+  them and has changed them since; `none` with no sync under way -/
+  listing : Option (List Nat)
 deriving DecidableEq, Repr
 
-def Dev.empty : Dev := ⟨[], [], [], [], [], [], [], .idle, 0, Lib.empty, [], none, [], [], false⟩
+def Dev.empty : Dev :=
+  ⟨[], [], [], [], [], [], [], .idle, 0, Lib.empty, [], none, [], [], false, [], [], [], [], none⟩
 
 structure St where
   d0 : Dev
@@ -2384,6 +2531,9 @@ inductive Ev where
   | flushRead (d : Bool)
   | flushMerge (d : Bool)
   | flushFiles (d : Bool)
+  /-- the upload pass fails (a request refused, the connection gone, the page
+  closed) with these keys sent: the flush ends there, the rest still queued -/
+  | flushHalf (d : Bool) (sent : List Key)
   | flushWrite (d : Bool)
   /-- `libraryUnchanged(lib, remote)` (4003): the merge is the library read,
   and neither the second listing nor the write is sent -/
@@ -2413,6 +2563,12 @@ inductive Ev where
   /-- the environment: from now on a clash move on `d` is refused (`on`) or
   goes through -/
   | blockMoves (d : Bool) (on : Bool)
+  /-- `restoreProgress`: an export's save into game `g`, whose ROM is here -/
+  | restore (d : Bool) (g blob : Nat)
+  /-- `resetGameSaves`: the save dropped here, its delete queued. It stands for
+  every single-file delete `markDelete` queues for a game that stays: a state's,
+  and those of the states a restore over a game leaves out (`gone`) -/
+  | reset (d : Bool) (g : Nat)
 deriving DecidableEq, Repr
 
 /-! ### settleRomClashes (27c92fa0)
@@ -2432,20 +2588,42 @@ def clashing (dv : Dev) (remote : List Item) (i : Item) : Bool :=
 
 def maxName (l : List Nat) : Nat := l.foldl max 0
 
-/-- The name a clashing game moves to: no ROM on Drive, no "recent" entry
-and no record here holds it (the code takes the first free "Game (n)"; any
-name free by the same tests serves). -/
-def freshName (dv : Dev) (remote : List Item) : Nat :=
-  maxName ((remote.filter (·.kind == 0)).map (·.game) ++ dv.recent.map (·.name) ++
-    dv.store.map (·.game)) + 1
+/-- `files` of the settling: Drive's listing as the renames queued here will leave
+it, the file under both names until they have run. A queued rename is looked up in
+the listing itself, so the second of two in a chain adds nothing. -/
+def renamedFiles (qRen : List (Key × Key)) (remote : List Item) : List Item :=
+  qRen.foldl (fun fs q => match remote.find? (fun i => i.key == q.1) with
+    | some i => if hasKey fs q.2 then fs else fs ++ [{ i with game := q.2.1, kind := q.2.2 }]
+    | none => fs) remote
+
+/-- Every name `moveClashAside` passes over: a game of Drive's (its ROM or any
+progress), a "recent" entry, a record or a `restore:` marker here
+(`hasAnyLocalRecord`), and a name the merged library (`M`) deletes, renames from
+or to, or lists. -/
+def takenNames (M : Lib) (dv : Dev) (files : List Item) : List Nat :=
+  files.map (·.game) ++ (dv.recent.map (·.name) ++ (dv.store.map (·.game) ++ (dv.marks ++
+    (M.tomb.map (·.name) ++ (M.ren.map (·.src) ++ (M.ren.map (·.dst) ++ M.recents.map (·.name)))))))
+
+/-- The name a clashing game moves to (the code takes the first free
+"Game (n)"; any name free by the same tests serves). -/
+def freshName (M : Lib) (dv : Dev) (files : List Item) : Nat := maxName (takenNames M dv files) + 1
+
+/-- `theirs(game)`: the account's game of the name as this device's library will
+have it, the entry the library read (`D`) has or, with only files of it on Drive,
+one of no age. -/
+def theirs (D : Lib) (files : List Item) (g : Nat) : Option Entry :=
+  match D.recents.find? (fun r => r.name == g) with
+  | some r => some r
+  | none => if files.any (fun i => i.game == g) then some ⟨g, 1, 0⟩ else none
 
 /-- One game moved aside: `applyRemoteRename(game, to)` (records, queues,
-sigs moved; `renamedAway.delete(to)`), then settleRomClashes' own
-bookkeeping: no sig of the moved game kept, its "recent" entries renamed,
-`markGameUpload(to)`. Refused: held. -/
-def moveAside (remote : List Item) (dv : Dev) (g : Nat) : Dev :=
+sigs and the marker moved; `renamedAway.delete(to)`), then `moveClashAside`'s own
+bookkeeping: no sig of the moved game kept, its "recent" entries renamed and the
+account's game of the old name (`th`) listed at once, `markGameUpload(to)`.
+Refused: held. -/
+def moveAside (M : Lib) (files : List Item) (th : Option Entry) (dv : Dev) (g : Nat) : Dev :=
   if dv.blocked then { dv with held := addUniq dv.held g } else
-  let t := freshName dv remote
+  let t := freshName M dv files
   let mapKey : Key → Key := fun k => if k.1 == g then (t, k.2) else k
   let st := dv.store.map (fun i => if i.game == g then { i with game := t } else i)
   { dv with store := st,
@@ -2454,13 +2632,60 @@ def moveAside (remote : List Item) (dv : Dev) (g : Nat) : Dev :=
             qDel := dedup (dv.qDel.map mapKey),
             qRen := dv.qRen.map (fun q => (mapKey q.1, q.2)),
             sigs := dv.sigs.filter (fun k => k.1 != g && k.1 != t),
-            recent := dv.recent.map (fun r => if r.name == g then { r with name := t } else r),
-            away := dv.away.filter (· != t) }
+            recent := dv.recent.map (fun r => if r.name == g then { r with name := t } else r) ++ th.toList,
+            away := dv.away.filter (· != t),
+            marks := dv.marks.map (fun m => if m == g then t else m),
+            rmt := dv.rmt.filter (fun i => i.game != g && i.game != t) }
 
-/-- `settleRomClashes(remote, live)`: `romClashHeld` cleared, then every
-clashing game moved aside or held. -/
-def settleDev (remote : List Item) (dv : Dev) : Dev :=
-  ((dv.store.filter (clashing dv remote)).map (·.game)).foldl (moveAside remote) { dv with held := [] }
+/-- `hasDriveProgress(game, files, seen)`: Drive holds a save of the game (or a
+session, a state, a kept save: kind 1 here), other than one still as this device
+last left it. `moveClashAside` asks with no `seen`: any file takes the name. -/
+def driveProgress (files seen : List Item) (g : Nat) : Bool :=
+  files.any (fun j => j.game == g && j.kind != 0 && !seen.contains j)
+
+/-- `stale`: a library deletes the game or renames it away. Asked of the library
+read merged with this device's own (`M`), where an entry added after the delete
+or the rename has overruled it. Its third test, a newer generation, is not here,
+Layer 2 having none. -/
+def stale (M : Lib) (g : Nat) : Bool :=
+  M.tomb.any (fun t => t.name == g) || M.ren.any (fun r => r.src == g)
+
+/-- Drive has the name for another game: progress of it that is not this
+device's own, there now or once the queued renames have run (`files`), or another
+ROM. An export carries no sync history, so the same ROM proves nothing about the
+save. -/
+def driveHolds (remote files : List Item) (dv : Dev) (g : Nat) : Bool :=
+  driveProgress files dv.rmt g ||
+  dv.store.any (fun i => i.key == (g, 0) && remote.any (fun j => j.key == (g, 0) && j.blob != i.blob))
+
+/-- What makes a restored game another than the account's of that name. -/
+def restConflict (M : Lib) (remote files : List Item) (dv : Dev) (g : Nat) : Bool :=
+  stale M g || driveHolds remote files dv g
+
+/-- One `restore:` marker of the settling: a conflict moves the game aside, or
+holds it; the names left clear are `restored`. -/
+def settleMark (D M : Lib) (remote files : List Item) (dv : Dev) (g : Nat) : Dev :=
+  if restConflict M remote files dv g then
+    if dv.blocked then moveAside M files (theirs D files g) dv g
+    else { moveAside M files (theirs D files g) dv g with rest := addUniq dv.rest (freshName M dv files) }
+  else { dv with rest := addUniq dv.rest g }
+
+/-- The settling's first pass: `romClashHeld` cleared, then every marked game.
+The merge and `files` are made once, before the first of them. -/
+def settleMarks (D M : Lib) (remote files : List Item) (dv : Dev) : Dev :=
+  dv.marks.foldl (settleMark D M remote files) { dv with held := [], rest := [] }
+
+/-- The second pass's move of one clashing ROM. -/
+def settleClash (D M : Lib) (files : List Item) (dv : Dev) (g : Nat) : Dev :=
+  moveAside M files (theirs D files g) dv g
+
+/-- `settleRomClashes(remote, live, library)`: the restored games, then every
+other clashing ROM moved aside or held. -/
+def settleDev (remote : List Item) (D : Lib) (dv : Dev) : Dev :=
+  let M := mergeLibrary D (localLib dv)
+  let files := renamedFiles dv.qRen remote
+  let x := settleMarks D M remote files dv
+  ((x.store.filter (clashing x remote)).map (·.game)).foldl (settleClash D M files) x
 
 /-! ### flushSyncInner (3812-4040) -/
 
@@ -2496,33 +2721,82 @@ play), or renamed and not yet migrated here. -/
 def tombed (lib : Lib) (k : Key) : Bool := lib.tomb.any (fun t => t.name == k.1)
 def renamedAway (lib : Lib) (k : Key) : Bool := lib.ren.any (fun r => r.src == k.1)
 
+/-- A progress file sent is remembered as this device left it (`rmt`). -/
+def noteSent (dv : Dev) (seen : List Item) (k : Key) : List Item :=
+  match dv.store.find? (fun i => i.key == k) with
+  | none => seen
+  | some it => if k.2 == 0 then seen else putItem seen it
+
+/-- The queued deletes the delete pass carries out, and those it passes by: of a
+held game, whose files are waiting to move aside, Drive's of that name being
+another's. -/
+def delNow (dv1 : Dev) : List Key := dv1.qDel.filter (fun k => !dv1.held.contains k.1)
+def delKept (dv1 : Dev) : List Key := dv1.qDel.filter (fun k => dv1.held.contains k.1)
+
+/-- What `rmt` and `sigs` still know once the delete pass has run. -/
+def rmtLeft (dv1 : Dev) : List Item := dv1.rmt.filter (fun i => !(delNow dv1).contains i.key)
+def sigsLeft (dv1 : Dev) : List Key := dv1.sigs.filter (fun k => !(delNow dv1).contains k)
+
+/-- `uploadOne`'s guard: progress queued under a key Drive has (`files`, after the
+two passes before) and this device has never had, neither sent nor brought down.
+It stays queued, and a pull follows the flush (`pullAfterFlush`: a pull's events,
+which are free to come at any time here) and settles it. -/
+def unseen (dv1 : Dev) (files : List Item) (k : Key) : Bool :=
+  k.2 != 0 && hasKey dv1.store k && hasKey files k &&
+    !(sigsLeft dv1).contains k && !(rmtLeft dv1).any (fun i => i.key == k)
+
+/-- The queued keys an upload pass sends. -/
+def goes (dv1 : Dev) (lib : Lib) (files : List Item) : List Key :=
+  dv1.qUp.filter (fun k => !tombed lib k && !renamedAway lib k && !dv1.held.contains k.1 &&
+                           !unseen dv1 files k)
+
 /-- The rename and delete passes. -/
 def flushPrePass (dv : Dev) (files : List Item) : Dev × List Item :=
   let (dv1, f1) := dv.qRen.foldl renFile (dv, files)
-  (dv1, f1.filter (fun i => !dv1.qDel.contains i.key))
+  (dv1, f1.filter (fun i => !(delNow dv1).contains i.key))
 
 /-- 3862-4001 as one event: renames, then deletes, then uploads. The upload
 pass asks the library the flush merged (`lib`): a deleted game's keys leave
-the queue unsent, a renamed game's wait in it for the pull to move them. -/
+the queue unsent, a renamed game's wait in it for the pull to move them, as does
+progress Drive has that this device has never had for the pull to bring it down. -/
 def flushFilesDev (dv : Dev) (files : List Item) (lib : Lib) : Dev × List Item :=
   let (dv1, f2) := flushPrePass dv files
-  let go := dv1.qUp.filter (fun k => !tombed lib k && !renamedAway lib k && !dv1.held.contains k.1)
+  let go := goes dv1 lib f2
   let f3 := go.foldl (upFile dv1) f2
-  ({ dv1 with qRen := [], qDel := [],
-              qUp := dv1.qUp.filter (fun k => !tombed lib k && (renamedAway lib k || dv1.held.contains k.1)),
+  ({ dv1 with qRen := [], qDel := delKept dv1, queued := dv1.qUp,
+              qUp := dv1.qUp.filter (fun k => !tombed lib k && (renamedAway lib k || dv1.held.contains k.1 ||
+                                                                  unseen dv1 f2 k)),
               -- "Either way Drive now holds these bytes, so record it"
-              sigs := (go.filter (fun k => hasKey dv1.store k)).foldl addUniq dv1.sigs }, f3)
+              sigs := (go.filter (fun k => hasKey dv1.store k)).foldl addUniq (sigsLeft dv1),
+              rmt := go.foldl (noteSent dv1) (rmtLeft dv1),
+              listing := some (f3.map (·.game)) }, f3)
+
+/-- The same pass failing once `sent` have gone up: their bookkeeping is done,
+the rest stay queued, and nothing after the pass runs. (A deleted game's keys
+that it had reached would be off the queue too; the next flush drops them.) -/
+def flushHalfDev (dv : Dev) (files : List Item) (lib : Lib) (sent : List Key) : Dev × List Item :=
+  let (dv1, f2) := flushPrePass dv files
+  let go := (goes dv1 lib f2).filter (fun k => sent.contains k)
+  ({ dv1 with qRen := [], qDel := delKept dv1, qUp := dv1.qUp.filter (fun k => !go.contains k),
+              sigs := (go.filter (fun k => hasKey dv1.store k)).foldl addUniq (sigsLeft dv1),
+              rmt := go.foldl (noteSent dv1) (rmtLeft dv1),
+              listing := none, pend := .idle }, go.foldl (upFile dv1) f2)
 
 /-- The commit (under `updateRecent`): merge the library the flush wrote with
 this device's library *as it is now*, adopt that merge's tombstones and
-markers, and put revived games back, all in one segment. -/
+markers, and put revived games back, all in one segment; then drop the
+`restore:` marker of each game of `restored` that this flush took up and that has
+nothing queued now. -/
 def flushCommitDev (dv : Dev) (lib : Lib) (revived : List Nat) : Dev :=
   let L := mergeLibrary lib (localLib dv)
   let add := L.recents.filter (fun r => revived.contains r.name &&
                                         !dv.recent.any (fun h => h.name == r.name))
   { dv with tomb := L.tomb, ren := L.ren,
             recent := if revived.isEmpty || add.isEmpty then dv.recent else sortDesc (dv.recent ++ add),
-            pend := .idle }
+            pend := .idle, listing := none,
+            marks := dv.marks.filter (fun g => !(dv.rest.contains g && !dv.qUp.any (fun k => k.1 == g) &&
+                                                 dv.queued.any (fun k => k.1 == g))),
+            rest := [], queued := [] }
 
 /-! ### pullSyncInner (4251-4599) -/
 
@@ -2554,6 +2828,10 @@ def remoteRename (remote : List Item) (dv : Dev) (r : Ren) : Dev :=
   { dv with store := st2, qUp := dedup (dv.qUp.map mapKey), qDel := dedup (dv.qDel.map mapKey),
             qRen := qRen2, toasts := dv.toasts + (if moved > 0 then 1 else 0),
             sigs := dedup (dv.sigs.map mapKey),
+            -- the `restore:` record is a per-game key: it moves unless the target has one
+            marks := if dv.marks.contains r.dst then dv.marks
+                     else dv.marks.map (fun m => if m == r.src then r.dst else m),
+            rmt := dv.rmt.map (fun i => if i.game == r.src then { i with game := r.dst } else i),
             -- `renamedAway.delete(to)`, before its first await (be44ad4c)
             away := dv.away.filter (· != r.dst) }
 
@@ -2567,10 +2845,12 @@ def renClash (dv : Dev) (remote : List Item) (r : Ren) : Bool :=
   | _, _ => false
 
 /-- One marker of the pull's rename pass: a clash moves the game here aside,
-as `settleRomClashes` does (`moveClashAside`; refused: held), and the rename
-passes it by; anything else is `applyRemoteRename`. -/
-def pullRename (remote : List Item) (dv : Dev) (r : Ren) : Dev :=
-  if renClash dv remote r then moveAside remote dv r.src else remoteRename remote dv r
+as `settleRomClashes` does (`moveClashAside`, with the pull's merged library;
+refused: held), and the rename passes it by; anything else is
+`applyRemoteRename`. The old name is the account's no more, so none is listed for
+it. -/
+def pullRename (lib : Lib) (remote : List Item) (dv : Dev) (r : Ren) : Dev :=
+  if renClash dv remote r then moveAside lib remote none dv r.src else remoteRename remote dv r
 
 /-- 4301-4331: "Games removed on another device". -/
 def pullTombsDev (dv : Dev) (lib : Lib) (remote : List Item) (restore : Bool) (now : Nat) : Dev :=
@@ -2583,7 +2863,8 @@ def pullTombsDev (dv : Dev) (lib : Lib) (remote : List Item) (restore : Bool) (n
     let ups := (dv.store.filter (fun i => pending.contains i.game)).map Item.key
     { dv with qUp := ups.foldl addUniq dv.qUp, pend := .pTombed lib' remote }
   else
-    { dv with store := dv.store.filter (fun i => !pending.contains i.game), pend := .pTombed lib remote }
+    { dv with store := dv.store.filter (fun i => !pending.contains i.game),
+              marks := dv.marks.filter (fun g => !pending.contains g), pend := .pTombed lib remote }
 
 /-- Reconcile upward (a held game's files are not queued, 27c92fa0), then
 (under `updateRecent`) merge the pull's library
@@ -2598,7 +2879,7 @@ def pullCommitDev (dv : Dev) (lib : Lib) (remote : List Item) : Dev :=
   let orphans := (remote.filter (fun i => tombed L i.key)).map Item.key
   { dv with qUp := (missing.foldl addUniq dv.qUp).filter (fun k => !orphans.contains k),
             qDel := orphans.foldl addUniq dv.qDel, tomb := L.tomb, ren := L.ren,
-            recent := L.recents, pend := .pCommitted L }
+            recent := L.recents, pend := .pCommitted L, rest := [] }
 
 /-! ### The user's actions -/
 
@@ -2608,6 +2889,7 @@ def deleteDev (dv : Dev) (g now : Nat) : Dev :=
             recent := dv.recent.filter (fun r => r.name != g),
             qDel := (keysOf g).foldl addUniq dv.qDel,
             qUp := dv.qUp.filter (fun k => k.1 != g),
+            marks := dv.marks.filter (· != g),
             tomb := dv.tomb.filter (fun t => t.name != g) ++ [⟨g, now⟩] }
 
 /-- `renameGame` (4843-4977) past its checks: one `dbMoveKeys` transaction
@@ -2615,22 +2897,50 @@ moves every record, writes "recent" and the new sync state. -/
 def renameOk (dv : Dev) (a b : Nat) : Bool :=
   a != b && !dv.recent.any (fun r => r.name == b) && !dv.store.any (fun i => i.game == b)
 
+/-- `ours`: Drive's files of the name are this game's to rename. The device holds
+no record of it (a tile of the account's), or has synced its ROM and settled any
+restore, or has synced some of its progress, or a sync is under way that found
+none of its names on Drive. Asked as the move's transaction starts; false is a
+game added here that has never synced, and Drive's of that name is another. -/
+def ours (dv : Dev) (a : Nat) : Bool :=
+  !dv.store.any (fun i => i.game == a) ||
+  (dv.sigs.contains (a, 0) && !dv.marks.contains a) ||
+  dv.sigs.any (fun k => k.1 == a && k.2 != 0) ||
+  (match dv.listing with
+   | some L => !L.contains a
+   | none => false)
+
+/-- Not `ours`: the queued uploads follow the game, the queued deletes of its old
+name go (they were a reset of this game, unless the name is tombstoned here: then
+the account's was deleted before this one was added), and Drive hears of no
+rename: no file to rename, no marker, and no tombstone taken back. `sigs` and `rmt`
+forget the old name: what synced under it is the account's game, not here now, and
+the next file added under it has never synced. -/
 def renameDev (dv : Dev) (a b now : Nat) : Dev :=
   let mirrored := (keysOf a).filter (fun k => !dv.qDel.contains k)
   let newOf : Key → Key := fun k => if mirrored.contains k then (b, k.2) else k
+  let deleted := dv.tomb.any (fun t => t.name == a)
   { dv with
     store := dv.store.map (fun i => if i.game == a then { i with game := b } else i),
     -- the new entry claims its name at the rename's moment (`imp: ts`)
     recent := if dv.recent.any (fun r => r.name == a)
               then ⟨b, now, now⟩ :: dv.recent.filter (fun r => r.name != a) else dv.recent,
-    qUp := dedup (dv.qUp.map newOf),
-    qDel := dv.qDel.filter (fun k => !(mirrored.map newOf).contains k),
-    qRen := dv.qRen ++ mirrored.map (fun k => (k, (b, k.2))),
-    sigs := dedup (dv.sigs.map (fun k => if k.1 == a then (b, k.2) else k)),
-    tomb := dv.tomb.filter (fun t => t.name != a && t.name != b),
-    ren := dv.ren.filter (fun r => r.src != a && r.src != b) ++ [⟨a, b, now⟩],
-    -- `renamedAway.add(oldName); renamedAway.delete(newName)` (bfe5d5c5)
-    away := addUniq (dv.away.filter (· != b)) a }
+    qUp := dedup (dv.qUp.map (if ours dv a then newOf else fun k => if k.1 == a then (b, k.2) else k)),
+    qDel := dv.qDel.filter (fun k => if ours dv a then !(mirrored.map newOf).contains k
+                                     else k.1 != b && (deleted || k.1 != a)),
+    qRen := dv.qRen ++ (if ours dv a then mirrored.map (fun k => (k, (b, k.2))) else []),
+    sigs := if ours dv a then dedup (dv.sigs.map newOf) else dv.sigs.filter (fun k => k.1 != a),
+    rmt := if ours dv a then dv.rmt.map (fun i => if mirrored.contains i.key then { i with game := b } else i)
+           else dv.rmt.filter (fun i => i.game != a),
+    tomb := dv.tomb.filter (fun t => (t.name != a || !ours dv a) && t.name != b),
+    ren := dv.ren.filter (fun r => (r.src != a || !ours dv a) && r.src != b) ++
+           (if ours dv a then [⟨a, b, now⟩] else []),
+    marks := dv.marks.map (fun m => if m == a then b else m),
+    -- `renamedAway.add(oldName); renamedAway.delete(newName)` (bfe5d5c5), and
+    -- `delete(oldName)` as the transaction ends when it is not `ours`: the
+    -- account's game of that name may come down
+    away := if ours dv a then addUniq (dv.away.filter (· != b)) a
+            else (dv.away.filter (· != b)).filter (· != a) }
 
 /-- `bumpRecentIndex` (6448-6480). -/
 def bump (dv : Dev) (g now : Nat) (fresh : Bool) : List Entry :=
@@ -2656,13 +2966,16 @@ def playDev (dv : Dev) (g blob now : Nat) : Dev :=
             qUp := addUniq dv.qUp (g, 1), away := dv.away.filter (· != g) }
 
 /-- `downloadGame` (4619-4679). Its `bumpRecentIndex(game, { gen })` (4666)
-releases the name from `away` since be44ad4c, on every call, `fresh` or not. -/
+releases the name from `away` since be44ad4c, on every call, `fresh` or not. A
+game with a `restore:` marker refuses it: Drive's files would land on the
+restored ones. -/
 def downloadDev (dv : Dev) (files : List Item) (g now : Nat) : Dev :=
   let fs := files.filter (fun f => f.game == g)
-  if fs.isEmpty then dv
+  if fs.isEmpty || dv.marks.contains g then dv
   else { dv with store := fs.foldl putItem dv.store, recent := bump dv g now false,
                  away := dv.away.filter (· != g),
-                 sigs := (fs.map Item.key).foldl addUniq dv.sigs }
+                 sigs := (fs.map Item.key).foldl addUniq dv.sigs,
+                 rmt := (fs.filter (·.kind != 0)).foldl putItem dv.rmt }
 
 /-- `romsHere` (4416): the games whose ROM key is here. -/
 def romsHere (dv : Dev) : List Nat := dv.store.filterMap (fun i => if i.kind == 0 then some i.game else none)
@@ -2688,29 +3001,49 @@ def pullSaveDev (fix : Bool) (dv : Dev) (g : Nat) : Dev :=
     | some i =>
       if here.contains g && !dv.qDel.contains (g, 1) && !(fix && dv.away.contains g) &&
          !dv.held.contains g
-      then { dv with store := putItem dv.store i, sigs := addUniq dv.sigs (g, 1) } else dv
+      then { dv with store := putItem dv.store i, sigs := addUniq dv.sigs (g, 1), rmt := putItem dv.rmt i } else dv
     | none => dv
   | _, _ => dv
 
 /-- `runFullSync`'s queueing: every key this device holds. -/
 def syncTapDev (dv : Dev) : Dev := { dv with qUp := (dv.store.map Item.key).foldl addUniq dv.qUp }
 
+/-- `restoreProgress`: the export's save over the game's, the game's files
+queued, and the marker that says the progress is not known to Drive, whether or
+not the game's ROM is. -/
+def restoreDev (dv : Dev) (g blob : Nat) : Dev :=
+  let st := putItem dv.store ⟨g, 1, blob⟩
+  { dv with store := st, marks := addUniq dv.marks g,
+            qUp := ((st.filter (fun i => i.game == g)).map Item.key).foldl addUniq dv.qUp }
+
+/-- `resetGameSaves`: `markDelete` of the save (which unqueues it), then the wipe. -/
+def resetDev (dv : Dev) (g : Nat) : Dev :=
+  { dv with store := dv.store.filter (fun i => i.key != (g, 1)), qDel := addUniq dv.qDel (g, 1),
+            qUp := dv.qUp.filter (· != (g, 1)) }
+
 /-! ### The step function -/
 
 def step (s : St) : Ev → St
   | .flushRead d =>
     match (s.dev d).pend with
-    | .idle => s.setDev d { s.dev d with pend := .fRead s.lib, seen := s.lib }
+    | .idle => s.setDev d { s.dev d with pend := .fRead s.lib, seen := s.lib,
+                                         listing := some (s.files.map (·.game)) }
     | _ => s
   | .flushMerge d =>
     match (s.dev d).pend with
-    | .fRead D => s.setDev d (flushMergeDev (settleDev s.files (s.dev d)) D)
+    | .fRead D => s.setDev d (flushMergeDev (settleDev s.files D (s.dev d)) D)
     | _ => s
   | .flushFiles d =>
     match (s.dev d).pend with
     | .fMerged lib rv =>
       let r := flushFilesDev (s.dev d) s.files lib
       { s.setDev d { r.1 with pend := .fFiles lib rv } with files := r.2 }
+    | _ => s
+  | .flushHalf d sent =>
+    match (s.dev d).pend with
+    | .fMerged lib _ =>
+      let r := flushHalfDev (s.dev d) s.files lib sent
+      { s.setDev d r.1 with files := r.2 }
     | _ => s
   | .flushWrite d =>
     match (s.dev d).pend with
@@ -2727,18 +3060,19 @@ def step (s : St) : Ev → St
     | _ => s
   | .pullRead d =>
     match (s.dev d).pend with
-    | .idle => s.setDev d { s.dev d with pend := .pRead s.lib s.files, seen := s.lib, scan := none }
+    | .idle => s.setDev d { s.dev d with pend := .pRead s.lib s.files, seen := s.lib, scan := none,
+                                         listing := some (s.files.map (·.game)) }
     | _ => s
   | .pullMerge d =>
     match (s.dev d).pend with
     | .pRead D remote =>
-      let dv := settleDev remote (s.dev d)
+      let dv := settleDev remote D (s.dev d)
       s.setDev d { dv with pend := .pMerged (mergeLibrary D (localLib dv)) remote }
     | _ => s
   | .pullRenames d =>
     match (s.dev d).pend with
     | .pMerged lib remote =>
-      s.setDev d { (sortAsc lib.ren).foldl (pullRename remote) (s.dev d) with pend := .pRenamed lib remote }
+      s.setDev d { (sortAsc lib.ren).foldl (pullRename lib remote) (s.dev d) with pend := .pRenamed lib remote }
     | _ => s
   | .pullTombs d restore =>
     match (s.dev d).pend with
@@ -2750,11 +3084,11 @@ def step (s : St) : Ev → St
     | _ => s
   | .pullWrite d =>
     match (s.dev d).pend with
-    | .pCommitted lib => { s.setDev d { s.dev d with pend := .idle } with lib := lib }
+    | .pCommitted lib => { s.setDev d { s.dev d with pend := .idle, listing := none } with lib := lib }
     | _ => s
   | .pullKeep d =>
     match (s.dev d).pend with
-    | .pCommitted lib => if lib = (s.dev d).seen then s.setDev d { s.dev d with pend := .idle } else s
+    | .pCommitted lib => if lib = (s.dev d).seen then s.setDev d { s.dev d with pend := .idle, listing := none } else s
     | _ => s
   | .delete d g =>
     { s.setDev d (deleteDev (s.dev d) g s.now) with
@@ -2773,6 +3107,11 @@ def step (s : St) : Ev → St
   | .pullScan d => s.setDev d (pullScanDev (s.dev d))
   | .pullSave d g => s.setDev d (pullSaveDev true (s.dev d) g)
   | .blockMoves d on => s.setDev d { s.dev d with blocked := on }
+  | .restore d g blob =>
+    -- `runExclusive`: never while a sync runs
+    if (s.dev d).pend = .idle ∧ hasKey (s.dev d).store (g, 0) = true then
+      s.setDev d (restoreDev (s.dev d) g blob) else s
+  | .reset d g => s.setDev d (resetDev (s.dev d) g)
 
 def run (s : St) (es : List Ev) : St := es.foldl step s
 
@@ -2855,6 +3194,11 @@ theorem flushFilesDev_tomb (dv : Dev) (files : List Item) (lib : Lib) :
   unfold flushFilesDev flushPrePass
   exact foldl_renFile_tomb dv.qRen (dv, files)
 
+theorem flushHalfDev_tp (dv : Dev) (files : List Item) (lib : Lib) (sent : List Key) :
+    (flushHalfDev dv files lib sent).1.tomb = dv.tomb ∧ (flushHalfDev dv files lib sent).1.pend = .idle := by
+  unfold flushHalfDev flushPrePass
+  exact ⟨foldl_renFile_tomb dv.qRen (dv, files), rfl⟩
+
 /-- The file passes leave the device's library alone. -/
 theorem renFile_lib (acc : Dev × List Item) (q : Key × Key) :
     localLib (renFile acc q).1 = localLib acc.1 := by
@@ -2882,15 +3226,15 @@ theorem remoteRename_tomb (remote : List Item) (dv : Dev) (r : Ren) :
   · rfl
   · rfl
 
-theorem pullRename_tomb (remote : List Item) (dv : Dev) (r : Ren) :
-    (pullRename remote dv r).tomb = dv.tomb := by
+theorem pullRename_tomb (lib : Lib) (remote : List Item) (dv : Dev) (r : Ren) :
+    (pullRename lib remote dv r).tomb = dv.tomb := by
   unfold pullRename
   split
   · unfold moveAside; split <;> rfl
   · exact remoteRename_tomb remote dv r
 
-theorem foldl_pullRename_tomb (remote : List Item) (L : List Ren) :
-    ∀ dv : Dev, (L.foldl (pullRename remote) dv).tomb = dv.tomb := by
+theorem foldl_pullRename_tomb (lib : Lib) (remote : List Item) (L : List Ren) :
+    ∀ dv : Dev, (L.foldl (pullRename lib remote) dv).tomb = dv.tomb := by
   induction L with
   | nil => intro dv; rfl
   | cons r rs ih => intro dv; simp only [List.foldl]; rw [ih, pullRename_tomb]
@@ -2912,7 +3256,7 @@ theorem foldl_pullRename_tomb (remote : List Item) (L : List Ren) :
     (deleteDev dv g n).tomb = dv.tomb.filter (fun t => t.name != g) ++ [⟨g, n⟩] := rfl
 @[simp] theorem deleteDev_pend (dv : Dev) (g n : Nat) : (deleteDev dv g n).pend = dv.pend := rfl
 @[simp] theorem renameDev_tomb (dv : Dev) (a b n : Nat) :
-    (renameDev dv a b n).tomb = dv.tomb.filter (fun t => t.name != a && t.name != b) := rfl
+    (renameDev dv a b n).tomb = dv.tomb.filter (fun t => (t.name != a || !ours dv a) && t.name != b) := rfl
 @[simp] theorem renameDev_pend (dv : Dev) (a b n : Nat) : (renameDev dv a b n).pend = dv.pend := rfl
 @[simp] theorem importDev_tomb (dv : Dev) (g b n : Nat) : (importDev dv g b n).tomb = dv.tomb := rfl
 @[simp] theorem importDev_pend (dv : Dev) (g b n : Nat) : (importDev dv g b n).pend = dv.pend := rfl
@@ -2989,6 +3333,11 @@ theorem dsub_flushFiles (dv : Dev) (F : List Item) (lib : Lib) (rv : List Nat)
   · exact tomb_sub h
   · exact pend_sub (by rw [hp]; exact h)
 
+theorem dsub_idle (dv : Dev) (l : Option (List Nat)) : DSub { dv with pend := .idle, listing := l } dv := by
+  intro t ht
+  simp only [devTombs, pendTombs, List.append_nil] at ht
+  exact tomb_sub ht
+
 theorem dsub_pend (dv : Dev) (p : Pend) (hp : ∀ t ∈ pendTombs p, t ∈ devTombs dv) :
     DSub { dv with pend := p } dv := by
   intro t ht
@@ -3023,7 +3372,7 @@ theorem dsub_pullMerge (dv : Dev) (D : Lib) (R : List Item) (hp : dv.pend = .pRe
   · exact tomb_sub h'
 
 theorem dsub_pullRenames (dv : Dev) (lib : Lib) (R : List Item) (hp : dv.pend = .pMerged lib R) :
-    DSub { (sortAsc lib.ren).foldl (pullRename R) dv with pend := .pRenamed lib R } dv := by
+    DSub { (sortAsc lib.ren).foldl (pullRename lib R) dv with pend := .pRenamed lib R } dv := by
   intro t ht
   simp only [devTombs, List.mem_append, foldl_pullRename_tomb, pendTombs] at ht
   rcases ht with h | h
@@ -3057,29 +3406,63 @@ theorem dsub_trans {a b c : Dev} (h1 : DSub a b) (h2 : DSub b c) : DSub a c :=
   fun t ht => h2 t (h1 t ht)
 
 /-- The clash settling touches no tombstone, marker or continuation. -/
-theorem moveAside_fields (R : List Item) (dv : Dev) (g : Nat) :
-    (moveAside R dv g).tomb = dv.tomb ∧ (moveAside R dv g).ren = dv.ren ∧
-    (moveAside R dv g).pend = dv.pend ∧ (moveAside R dv g).blocked = dv.blocked := by
+theorem moveAside_fields (M : Lib) (F : List Item) (th : Option Entry) (dv : Dev) (g : Nat) :
+    (moveAside M F th dv g).tomb = dv.tomb ∧ (moveAside M F th dv g).ren = dv.ren ∧
+    (moveAside M F th dv g).pend = dv.pend ∧ (moveAside M F th dv g).blocked = dv.blocked := by
   unfold moveAside; split <;> exact ⟨rfl, rfl, rfl, rfl⟩
 
-theorem foldl_moveAside_fields (R : List Item) : ∀ (L : List Nat) (dv : Dev),
-    (L.foldl (moveAside R) dv).tomb = dv.tomb ∧ (L.foldl (moveAside R) dv).ren = dv.ren ∧
-    (L.foldl (moveAside R) dv).pend = dv.pend ∧ (L.foldl (moveAside R) dv).blocked = dv.blocked := by
+theorem foldl_settleClash_fields (D M : Lib) (F : List Item) : ∀ (L : List Nat) (dv : Dev),
+    (L.foldl (settleClash D M F) dv).tomb = dv.tomb ∧ (L.foldl (settleClash D M F) dv).ren = dv.ren ∧
+    (L.foldl (settleClash D M F) dv).pend = dv.pend ∧ (L.foldl (settleClash D M F) dv).blocked = dv.blocked := by
   intro L
   induction L with
   | nil => intro dv; exact ⟨rfl, rfl, rfl, rfl⟩
   | cons g gs ih =>
     intro dv
-    obtain ⟨a, b, c, e⟩ := ih (moveAside R dv g)
-    obtain ⟨a', b', c', e'⟩ := moveAside_fields R dv g
+    obtain ⟨a, b, c, e⟩ := ih (settleClash D M F dv g)
+    obtain ⟨a', b', c', e'⟩ := moveAside_fields M F (theirs D F g) dv g
     exact ⟨a.trans a', b.trans b', c.trans c', e.trans e'⟩
 
-@[simp] theorem settleDev_tomb (R : List Item) (dv : Dev) : (settleDev R dv).tomb = dv.tomb :=
-  (foldl_moveAside_fields R _ _).1
-@[simp] theorem settleDev_ren (R : List Item) (dv : Dev) : (settleDev R dv).ren = dv.ren :=
-  (foldl_moveAside_fields R _ _).2.1
-@[simp] theorem settleDev_pend (R : List Item) (dv : Dev) : (settleDev R dv).pend = dv.pend :=
-  (foldl_moveAside_fields R _ _).2.2.1
+theorem settleMark_fields (D M : Lib) (R F : List Item) (dv : Dev) (g : Nat) :
+    (settleMark D M R F dv g).tomb = dv.tomb ∧ (settleMark D M R F dv g).ren = dv.ren ∧
+    (settleMark D M R F dv g).pend = dv.pend ∧ (settleMark D M R F dv g).blocked = dv.blocked := by
+  unfold settleMark
+  split
+  · split
+    · exact moveAside_fields M F _ dv g
+    · exact moveAside_fields M F (theirs D F g) dv g
+  · exact ⟨rfl, rfl, rfl, rfl⟩
+
+theorem foldl_settleMark_fields (D M : Lib) (R F : List Item) : ∀ (L : List Nat) (dv : Dev),
+    (L.foldl (settleMark D M R F) dv).tomb = dv.tomb ∧ (L.foldl (settleMark D M R F) dv).ren = dv.ren ∧
+    (L.foldl (settleMark D M R F) dv).pend = dv.pend ∧
+    (L.foldl (settleMark D M R F) dv).blocked = dv.blocked := by
+  intro L
+  induction L with
+  | nil => intro dv; exact ⟨rfl, rfl, rfl, rfl⟩
+  | cons g gs ih =>
+    intro dv
+    obtain ⟨a, b, c, e⟩ := ih (settleMark D M R F dv g)
+    obtain ⟨a', b', c', e'⟩ := settleMark_fields D M R F dv g
+    exact ⟨a.trans a', b.trans b', c.trans c', e.trans e'⟩
+
+theorem settleDev_fields (R : List Item) (D : Lib) (dv : Dev) :
+    (settleDev R D dv).tomb = dv.tomb ∧ (settleDev R D dv).ren = dv.ren ∧
+    (settleDev R D dv).pend = dv.pend ∧ (settleDev R D dv).blocked = dv.blocked := by
+  obtain ⟨a, b, c, e⟩ := foldl_settleClash_fields D (mergeLibrary D (localLib dv)) (renamedFiles dv.qRen R)
+    (((settleMarks D (mergeLibrary D (localLib dv)) R (renamedFiles dv.qRen R) dv).store.filter
+      (clashing (settleMarks D (mergeLibrary D (localLib dv)) R (renamedFiles dv.qRen R) dv) R)).map (·.game))
+    (settleMarks D (mergeLibrary D (localLib dv)) R (renamedFiles dv.qRen R) dv)
+  obtain ⟨a', b', c', e'⟩ := foldl_settleMark_fields D (mergeLibrary D (localLib dv)) R (renamedFiles dv.qRen R)
+    dv.marks { dv with held := [], rest := [] }
+  exact ⟨a.trans a', b.trans b', c.trans c', e.trans e'⟩
+
+@[simp] theorem settleDev_tomb (R : List Item) (D : Lib) (dv : Dev) :
+    (settleDev R D dv).tomb = dv.tomb := (settleDev_fields R D dv).1
+@[simp] theorem settleDev_ren (R : List Item) (D : Lib) (dv : Dev) :
+    (settleDev R D dv).ren = dv.ren := (settleDev_fields R D dv).2.1
+@[simp] theorem settleDev_pend (R : List Item) (D : Lib) (dv : Dev) :
+    (settleDev R D dv).pend = dv.pend := (settleDev_fields R D dv).2.2.1
 
 /-- **Where tombstones come from.** One step never produces a tombstone that
 was not already somewhere, except the one `deleteGameEverywhere` raises. -/
@@ -3099,13 +3482,21 @@ theorem step_tombs (s : St) (e : Ev) :
   | flushMerge d =>
     left; dsimp only [step] at ht; split at ht
     · rename_i D hp
-      have hp' : (settleDev s.files (s.dev d)).pend = .fRead D := by rw [settleDev_pend, hp]
+      have hp' : (settleDev s.files D (s.dev d)).pend = .fRead D := by rw [settleDev_pend, hp]
       exact setDev_sub s d _ (dsub_trans (dsub_flushMerge _ _ hp')
-        (dsub_same _ _ (settleDev_tomb _ _) (settleDev_pend _ _))) ht
+        (dsub_same _ _ (settleDev_tomb _ _ _) (settleDev_pend _ _ _))) ht
     · exact ht
   | flushFiles d =>
     left; dsimp only [step] at ht; split at ht
     · rename_i lib rv hp; exact setDev_sub s d _ (dsub_flushFiles _ _ _ _ hp) ht
+    · exact ht
+  | flushHalf d sent =>
+    left; dsimp only [step] at ht; split at ht
+    · refine setDev_sub s d _ ?_ ht
+      intro t h
+      simp only [devTombs, (flushHalfDev_tp _ _ _ _).1, (flushHalfDev_tp _ _ _ _).2, pendTombs,
+        List.append_nil] at h
+      exact tomb_sub h
     · exact ht
   | flushWrite d =>
     left; dsimp only [step] at ht; split at ht
@@ -3137,9 +3528,9 @@ theorem step_tombs (s : St) (e : Ev) :
   | pullMerge d =>
     left; dsimp only [step] at ht; split at ht
     · rename_i D R hp
-      have hp' : (settleDev R (s.dev d)).pend = .pRead D R := by rw [settleDev_pend, hp]
+      have hp' : (settleDev R D (s.dev d)).pend = .pRead D R := by rw [settleDev_pend, hp]
       exact setDev_sub s d _ (dsub_trans (dsub_pullMerge _ _ _ hp')
-        (dsub_same _ _ (settleDev_tomb _ _) (settleDev_pend _ _))) ht
+        (dsub_same _ _ (settleDev_tomb _ _ _) (settleDev_pend _ _ _))) ht
     · exact ht
   | pullRenames d =>
     left; dsimp only [step] at ht; split at ht
@@ -3157,13 +3548,13 @@ theorem step_tombs (s : St) (e : Ev) :
     left; dsimp only [step] at ht; split at ht
     · rename_i lib hp
       rcases mem_allTombs_lib _ _ ht with h | h
-      · exact setDev_sub s d _ (dsub_pend _ _ (fun t h => by simp [pendTombs] at h)) h
+      · exact setDev_sub s d _ (dsub_idle _ _) h
       · exact devTombs_sub s d (pend_sub (by rw [hp]; exact h))
     · exact ht
   | pullKeep d =>
     left; dsimp only [step] at ht; split at ht
     · split at ht
-      · exact setDev_sub s d _ (dsub_pend _ _ (fun t h => by simp [pendTombs] at h)) ht
+      · exact setDev_sub s d _ (dsub_idle _ _) ht
       · exact ht
     · exact ht
   | delete d g =>
@@ -3203,6 +3594,13 @@ theorem step_tombs (s : St) (e : Ev) :
   | blockMoves d on =>
     left; dsimp only [step] at ht
     exact setDev_sub s d { s.dev d with blocked := on } (dsub_same _ _ rfl rfl) ht
+  | restore d g blob =>
+    left; dsimp only [step] at ht; split at ht
+    · exact setDev_sub s d (restoreDev (s.dev d) g blob) (dsub_same _ _ rfl rfl) ht
+    · exact ht
+  | reset d g =>
+    left; dsimp only [step] at ht
+    exact setDev_sub s d (resetDev (s.dev d) g) (dsub_same _ _ rfl rfl) ht
 
 theorem step_deleted_sub (s : St) (e : Ev) : ∀ t ∈ s.deleted, t ∈ (step s e).deleted := by
   intro t ht
@@ -3239,13 +3637,14 @@ theorem tomb_lost_forever (g : Nat) : ∀ (es : List Ev) (s : St), noTombFor g s
 
 /-- The device an event runs on. -/
 def Ev.dev : Ev → Bool
-  | .flushRead d | .flushMerge d | .flushFiles d | .flushWrite d | .flushKeep d | .flushCommit d => d
+  | .flushRead d | .flushMerge d | .flushFiles d | .flushHalf d _ | .flushWrite d | .flushKeep d | .flushCommit d => d
   | .pullRead d | .pullMerge d | .pullRenames d | .pullTombs d _ | .pullCommit d | .pullWrite d
   | .pullKeep d => d
   | .delete d _ | .rename d _ _ | .importRom d _ _ | .play d _ _ | .download d _ => d
   | .syncTap d => d
   | .pullScan d | .pullSave d _ => d
   | .blockMoves d _ => d
+  | .restore d _ _ | .reset d _ => d
 
 /-- **The other device cannot touch this one's sync state**: in particular a
 Drive lost update can take a tombstone or marker off Drive, never out of the
@@ -3304,6 +3703,10 @@ theorem step_keeps_tomb (s : St) (e : Ev) (d : Bool) (t : Tomb) (ht : t ∈ (s.d
   | flushFiles d' =>
     simp only [Ev.dev] at hd; subst hd
     exact Or.inl (keep (by simp only [step]; split <;> first | rfl | (cases d' <;> simp [St.setDev, St.dev, flushFilesDev_tomb])))
+  | flushHalf d' sent =>
+    simp only [Ev.dev] at hd; subst hd
+    exact Or.inl (keep (by
+      simp only [step]; split <;> first | rfl | (cases d' <;> simp [St.setDev, St.dev, (flushHalfDev_tp _ _ _ _).1])))
   | flushWrite d' =>
     simp only [Ev.dev] at hd; subst hd
     exact Or.inl (keep (by simp only [step]; split <;> first | rfl | (cases d' <;> simp [St.setDev, St.dev])))
@@ -3375,8 +3778,8 @@ theorem step_keeps_tomb (s : St) (e : Ev) (d : Bool) (t : Tomb) (ht : t ∈ (s.d
           renameDev (s.dev d') a b s.now := by cases d' <;> rfl
       rw [this, renameDev_tomb, List.mem_filter]
       refine ⟨ht, ?_⟩
-      simp only [Bool.and_eq_true, bne_iff_ne, ne_eq]
-      exact ⟨fun h => ha h.symm, fun h => hb h.symm⟩
+      simp only [Bool.and_eq_true, Bool.or_eq_true, bne_iff_ne, ne_eq]
+      exact ⟨Or.inl fun h => ha h.symm, fun h => hb h.symm⟩
     · exact ht
   | importRom d' g blob =>
     simp only [Ev.dev] at hd; subst hd
@@ -3416,14 +3819,21 @@ theorem step_keeps_tomb (s : St) (e : Ev) (d : Bool) (t : Tomb) (ht : t ∈ (s.d
   | blockMoves d' on =>
     simp only [Ev.dev] at hd; subst hd
     exact Or.inl (keep (by cases d' <;> rfl))
+  | restore d' g blob =>
+    simp only [Ev.dev] at hd; subst hd
+    exact Or.inl (keep (by simp only [step]; split <;> cases d' <;> rfl))
+  | reset d' g =>
+    simp only [Ev.dev] at hd; subst hd
+    exact Or.inl (keep (by cases d' <;> rfl))
 
 
 theorem step_flushRead_of (s : St) (d : Bool) (h : (s.dev d).pend = .idle) :
-    (step s (.flushRead d)).dev d = { s.dev d with pend := .fRead s.lib, seen := s.lib } ∧
+    (step s (.flushRead d)).dev d =
+      { s.dev d with pend := .fRead s.lib, seen := s.lib, listing := some (s.files.map (·.game)) } ∧
     (step s (.flushRead d)).lib = s.lib ∧ (step s (.flushRead d)).files = s.files := by
   simp only [step, h]; exact ⟨by simp, by simp, by simp⟩
 theorem step_flushMerge_of (s : St) (d : Bool) (D : Lib) (h : (s.dev d).pend = .fRead D) :
-    (step s (.flushMerge d)).dev d = flushMergeDev (settleDev s.files (s.dev d)) D ∧
+    (step s (.flushMerge d)).dev d = flushMergeDev (settleDev s.files D (s.dev d)) D ∧
     (step s (.flushMerge d)).lib = s.lib := by
   simp only [step, h]; exact ⟨by simp, by simp⟩
 theorem step_flushFiles_of (s : St) (d : Bool) (lib : Lib) (rv : List Nat)
@@ -3442,34 +3852,60 @@ theorem step_flushCommit_of (s : St) (d : Bool) (lib : Lib) (rv : List Nat)
     (step s (.flushCommit d)).lib = s.lib := by
   simp only [step, h]; exact ⟨by simp, by simp⟩
 
-/-- **An uninterrupted flush** writes the merge of Drive's library and the
-device's, then commits it into a device whose library is the one it started
-with (the file passes do not touch it). -/
-theorem moveAside_ps (R : List Item) (dv : Dev) (g : Nat) (p : Pend) (x : Lib) :
-    moveAside R { dv with pend := p, seen := x } g = { moveAside R dv g with pend := p, seen := x } := by
-  unfold moveAside freshName; split <;> rfl
+theorem moveAside_ps (M : Lib) (F : List Item) (th : Option Entry) (dv : Dev) (g : Nat) (p : Pend) (x : Lib)
+    (l : Option (List Nat)) :
+    moveAside M F th { dv with pend := p, seen := x, listing := l } g =
+      { moveAside M F th dv g with pend := p, seen := x, listing := l } := by
+  unfold moveAside freshName takenNames; split <;> rfl
 
-theorem foldl_moveAside_ps (R : List Item) (p : Pend) (x : Lib) : ∀ (L : List Nat) (dv : Dev),
-    L.foldl (moveAside R) { dv with pend := p, seen := x } =
-      { L.foldl (moveAside R) dv with pend := p, seen := x } := by
+theorem foldl_settleClash_ps (D M : Lib) (F : List Item) (p : Pend) (x : Lib) (l : Option (List Nat)) :
+    ∀ (L : List Nat) (dv : Dev), L.foldl (settleClash D M F) { dv with pend := p, seen := x, listing := l } =
+      { L.foldl (settleClash D M F) dv with pend := p, seen := x, listing := l } := by
   intro L
   induction L with
   | nil => intro dv; rfl
-  | cons g gs ih => intro dv; simp only [List.foldl]; rw [moveAside_ps, ih]
+  | cons g gs ih => intro dv; simp only [List.foldl]; unfold settleClash at ih ⊢; rw [moveAside_ps, ih]
 
-/-- The settling reads neither the continuation nor the library read. -/
-theorem settleDev_ps (R : List Item) (dv : Dev) (p : Pend) (x : Lib) :
-    settleDev R { dv with pend := p, seen := x } = { settleDev R dv with pend := p, seen := x } :=
-  foldl_moveAside_ps R p x _ { dv with held := [] }
+theorem settleMark_ps (D M : Lib) (R F : List Item) (dv : Dev) (g : Nat) (p : Pend) (x : Lib)
+    (l : Option (List Nat)) :
+    settleMark D M R F { dv with pend := p, seen := x, listing := l } g =
+      { settleMark D M R F dv g with pend := p, seen := x, listing := l } := by
+  have hc : restConflict M R F { dv with pend := p, seen := x, listing := l } g = restConflict M R F dv g := rfl
+  unfold settleMark
+  rw [hc, moveAside_ps]
+  by_cases h : restConflict M R F dv g = true <;> by_cases hb : dv.blocked = true <;> simp only [h, hb] <;> rfl
+
+theorem foldl_settleMark_ps (D M : Lib) (R F : List Item) (p : Pend) (x : Lib) (l : Option (List Nat)) :
+    ∀ (L : List Nat) (dv : Dev), L.foldl (settleMark D M R F) { dv with pend := p, seen := x, listing := l } =
+      { L.foldl (settleMark D M R F) dv with pend := p, seen := x, listing := l } := by
+  intro L
+  induction L with
+  | nil => intro dv; rfl
+  | cons g gs ih => intro dv; simp only [List.foldl]; rw [settleMark_ps, ih]
+
+/-- The settling reads neither the continuation nor what the sync read (`seen`, `listing`). -/
+theorem settleDev_ps (R : List Item) (D : Lib) (dv : Dev) (p : Pend) (x : Lib) (l : Option (List Nat)) :
+    settleDev R D { dv with pend := p, seen := x, listing := l } =
+      { settleDev R D dv with pend := p, seen := x, listing := l } := by
+  have h : settleMarks D (mergeLibrary D (localLib dv)) R (renamedFiles dv.qRen R)
+      { dv with pend := p, seen := x, listing := l } =
+      { settleMarks D (mergeLibrary D (localLib dv)) R (renamedFiles dv.qRen R) dv with
+        pend := p, seen := x, listing := l } :=
+    foldl_settleMark_ps D _ R _ p x l dv.marks { dv with held := [], rest := [] }
+  have h' : localLib { dv with pend := p, seen := x, listing := l } = localLib dv := rfl
+  unfold settleDev
+  simp only [h']
+  rw [h]
+  exact foldl_settleClash_ps D _ _ p x l _ (settleMarks D _ R _ dv)
 
 /-- **An uninterrupted flush** writes the merge of Drive's library and the
 device's (its ROM name clashes settled first), then commits it into a device
 whose library is the settled one (the file passes do not touch it). -/
 theorem run_flush (s : St) (d : Bool) (hidle : (s.dev d).pend = .idle) :
-    (run s (flush d)).lib = mergeLibrary s.lib (localLib (settleDev s.files (s.dev d))) ∧
+    (run s (flush d)).lib = mergeLibrary s.lib (localLib (settleDev s.files s.lib (s.dev d))) ∧
     ∃ dv' rv, (run s (flush d)).dev d =
-        flushCommitDev dv' (mergeLibrary s.lib (localLib (settleDev s.files (s.dev d)))) rv ∧
-      localLib dv' = localLib (settleDev s.files (s.dev d)) := by
+        flushCommitDev dv' (mergeLibrary s.lib (localLib (settleDev s.files s.lib (s.dev d)))) rv ∧
+      localLib dv' = localLib (settleDev s.files s.lib (s.dev d)) := by
   have e : run s (flush d) = step (step (step (step (step s (.flushRead d)) (.flushMerge d))
       (.flushFiles d)) (.flushWrite d)) (.flushCommit d) := rfl
   rw [e]
@@ -3478,9 +3914,9 @@ theorem run_flush (s : St) (d : Bool) (hidle : (s.dev d).pend = .idle) :
   obtain ⟨d2, l2⟩ := step_flushMerge_of s1 d s.lib (by rw [d1])
   generalize step s1 (.flushMerge d) = s2 at d2 l2
   obtain ⟨rv, hrv⟩ : ∃ rv, (s2.dev d).pend =
-      .fMerged (mergeLibrary s.lib (localLib (settleDev s.files (s.dev d)))) rv := by
+      .fMerged (mergeLibrary s.lib (localLib (settleDev s.files s.lib (s.dev d)))) rv := by
     rw [d2, d1, f1, settleDev_ps]; exact ⟨_, rfl⟩
-  have loc2 : localLib (s2.dev d) = localLib (settleDev s.files (s.dev d)) := by
+  have loc2 : localLib (s2.dev d) = localLib (settleDev s.files s.lib (s.dev d)) := by
     rw [d2, d1, f1, settleDev_ps]; rfl
   obtain ⟨d3, l3⟩ := step_flushFiles_of s2 d _ rv hrv
   generalize step s2 (.flushFiles d) = s3 at d3 l3
@@ -3500,10 +3936,10 @@ theorem resync_reasserts_tomb (s : St) (d : Bool) (hidle : (s.dev d).pend = .idl
     ((∃ t' ∈ (run s (flush d)).lib.tomb, t'.name = t.name ∧ t.ts ≤ t'.ts) ∨
      (∃ e ∈ (run s (flush d)).lib.recents, e.name = t.name ∧ t.ts < e.ts)) ∧
     ((∃ t' ∈ ((run s (flush d)).dev d).tomb, t'.name = t.name ∧ t.ts ≤ t'.ts) ∨
-     (∃ e ∈ (mergeLibrary (run s (flush d)).lib (localLib (settleDev s.files (s.dev d)))).recents,
+     (∃ e ∈ (mergeLibrary (run s (flush d)).lib (localLib (settleDev s.files s.lib (s.dev d)))).recents,
         e.name = t.name ∧ t.ts < e.ts)) := by
   obtain ⟨hlib, dv', rv, hdev, hloc⟩ := run_flush s d hidle
-  have hmem : t ∈ (localLib (settleDev s.files (s.dev d))).tomb := by simp [localLib, ht]
+  have hmem : t ∈ (localLib (settleDev s.files s.lib (s.dev d))).tomb := by simp [localLib, ht]
   refine ⟨?_, ?_⟩
   · rw [hlib]; exact merge_tomb_survives _ _ t (List.mem_append_right _ hmem)
   · rw [hdev, hlib, flushCommitDev_tomb, hloc]
@@ -3967,17 +4403,20 @@ theorem av_delete {dv : Dev} (h : AwayVacant dv) (g n : Nat) : AwayVacant (delet
 theorem av_rename {dv : Dev} (h : AwayVacant dv) (a b n : Nat) (hab : a ≠ b) :
     AwayVacant (renameDev dv a b n) := by
   intro g hg i hi
-  simp only [renameDev] at hg hi
-  simp only [List.mem_map] at hi
+  have hg' : (g ∈ dv.away ∧ g ≠ b) ∨ g = a := by
+    simp only [renameDev] at hg
+    split at hg
+    · rcases mem_addUniq hg with hg | hg
+      · exact Or.inl (by simpa using hg)
+      · exact Or.inr hg
+    · exact Or.inl (by simpa using (List.mem_filter.1 hg).1)
+  simp only [renameDev, List.mem_map] at hi
   obtain ⟨j, hj, rfl⟩ := hi
-  rcases mem_addUniq hg with hg | hg
-  · rw [List.mem_filter] at hg
-    have hgb : g ≠ b := by simpa using hg.2
-    split
+  rcases hg' with ⟨hg, hgb⟩ | rfl
+  · split
     · exact fun e => hgb e.symm
-    · exact h g hg.1 j hj
-  · subst hg
-    split
+    · exact h g hg j hj
+  · split
     · exact fun e => hab e.symm
     · rename_i hja; simpa using hja
 
@@ -4005,8 +4444,8 @@ theorem av_download {dv : Dev} (h : AwayVacant dv) (F : List Item) (g n : Nat) :
     · exact Or.inl hi
     · right; simp only [List.mem_filter, beq_iff_eq] at hi; exact hi.2
 
-theorem av_moveAside (R : List Item) {dv : Dev} (h : AwayVacant dv) (g : Nat) :
-    AwayVacant (moveAside R dv g) := by
+theorem av_moveAside (M : Lib) (F : List Item) (th : Option Entry) {dv : Dev} (h : AwayVacant dv) (g : Nat) :
+    AwayVacant (moveAside M F th dv g) := by
   unfold moveAside
   split
   · exact av_of h rfl rfl
@@ -4018,29 +4457,44 @@ theorem av_moveAside (R : List Item) {dv : Dev} (h : AwayVacant dv) (g : Nat) :
     · exact fun e => ha.2 e.symm
     · exact h a ha.1 j hj
 
-theorem av_foldl_moveAside (R : List Item) : ∀ (L : List Nat) (dv : Dev), AwayVacant dv →
-    AwayVacant (L.foldl (moveAside R) dv) := by
+theorem av_foldl_settleClash (D M : Lib) (F : List Item) : ∀ (L : List Nat) (dv : Dev), AwayVacant dv →
+    AwayVacant (L.foldl (settleClash D M F) dv) := by
   intro L
   induction L with
   | nil => intro dv h; exact h
-  | cons g gs ih => intro dv h; exact ih _ (av_moveAside R h g)
+  | cons g gs ih => intro dv h; exact ih _ (av_moveAside M F _ h g)
 
-theorem av_pullRename (R : List Item) {dv : Dev} (h : AwayVacant dv) (r : Ren) :
-    AwayVacant (pullRename R dv r) := by
-  unfold pullRename
-  split
-  · exact av_moveAside R h _
-  · exact av_remoteRename R h r
-
-theorem av_foldl_pullRename (R : List Item) (L : List Ren) :
-    ∀ dv : Dev, AwayVacant dv → AwayVacant (L.foldl (pullRename R) dv) := by
+theorem av_foldl_settleMark (D M : Lib) (R F : List Item) : ∀ (L : List Nat) (dv : Dev), AwayVacant dv →
+    AwayVacant (L.foldl (settleMark D M R F) dv) := by
+  intro L
   induction L with
   | nil => intro dv h; exact h
-  | cons r rs ih => intro dv h; exact ih _ (av_pullRename R h r)
+  | cons g gs ih =>
+    intro dv h
+    apply ih
+    unfold settleMark
+    split
+    · split
+      · exact av_moveAside M F _ h g
+      · exact av_of (av_moveAside M F (theirs D F g) h g) rfl rfl
+    · exact av_of h rfl rfl
+
+theorem av_pullRename (lib : Lib) (R : List Item) {dv : Dev} (h : AwayVacant dv) (r : Ren) :
+    AwayVacant (pullRename lib R dv r) := by
+  unfold pullRename
+  split
+  · exact av_moveAside lib R none h _
+  · exact av_remoteRename R h r
+
+theorem av_foldl_pullRename (lib : Lib) (R : List Item) (L : List Ren) :
+    ∀ dv : Dev, AwayVacant dv → AwayVacant (L.foldl (pullRename lib R) dv) := by
+  induction L with
+  | nil => intro dv h; exact h
+  | cons r rs ih => intro dv h; exact ih _ (av_pullRename lib R h r)
 
 /-- The clash settling moves records only to a name it takes out of `away`. -/
-theorem av_settle (R : List Item) {dv : Dev} (h : AwayVacant dv) : AwayVacant (settleDev R dv) :=
-  av_foldl_moveAside R _ _ (av_of h rfl rfl)
+theorem av_settle (R : List Item) (D : Lib) {dv : Dev} (h : AwayVacant dv) : AwayVacant (settleDev R D dv) :=
+  av_foldl_settleClash D _ _ _ _ (av_foldl_settleMark D _ R _ dv.marks _ (av_of h rfl rfl))
 
 /-- One step keeps `AwayVacant` on every device. -/
 theorem step_av (s : St) (e : Ev) (d : Bool) (h : AwayVacant (s.dev d)) :
@@ -4062,11 +4516,18 @@ theorem step_av (s : St) (e : Ev) (d : Bool) (h : AwayVacant (s.dev d)) :
     split
     · cases d <;> exact av_flushFiles h _ _ _
     · exact h
+  | flushHalf d sent =>
+    simp only [Ev.dev] at h ⊢
+    simp only [step]
+    split
+    · have hf := foldl_renFile_sa (s.dev d).qRen (s.dev d, s.files)
+      cases d <;> exact av_of h hf.1 hf.2
+    · exact h
   | pullRenames d =>
     simp only [Ev.dev] at h ⊢
     simp only [step]
     split
-    · cases d <;> exact av_foldl_pullRename _ _ _ h
+    · cases d <;> exact av_foldl_pullRename _ _ _ _ h
     · exact h
   | pullTombs d restore =>
     simp only [Ev.dev] at h ⊢
@@ -4098,15 +4559,34 @@ theorem step_av (s : St) (e : Ev) (d : Bool) (h : AwayVacant (s.dev d)) :
     simp only [Ev.dev] at h ⊢
     simp only [step]
     split
-    · cases d <;> exact av_of (av_settle _ h) rfl rfl
+    · cases d <;> exact av_of (av_settle _ _ h) rfl rfl
     · exact h
   | pullMerge d =>
     simp only [Ev.dev] at h ⊢
     simp only [step]
     split
-    · cases d <;> exact av_of (av_settle _ h) rfl rfl
+    · cases d <;> exact av_of (av_settle _ _ h) rfl rfl
     · exact h
   | blockMoves d on => simp only [Ev.dev] at h ⊢; cases d <;> exact av_of h rfl rfl
+  | restore d g blob =>
+    simp only [Ev.dev] at h ⊢
+    simp only [step]
+    split
+    · rename_i hc
+      have hv : AwayVacant (restoreDev (s.dev d) g blob) := by
+        intro g' hg' i hi
+        rcases mem_putItem hi with hi | hi
+        · exact h g' hg' i hi
+        · -- the game's ROM is here, so its name is not one renamed away from
+          obtain ⟨j, hj, hk⟩ := List.any_eq_true.1 hc.2
+          simp only [Item.key, beq_iff_eq, Prod.mk.injEq] at hk
+          rw [hi]; intro e; exact h g' hg' j hj (hk.1.trans e)
+      cases d <;> exact hv
+    · exact h
+  | reset d g =>
+    simp only [Ev.dev] at h ⊢
+    have hv : AwayVacant (resetDev (s.dev d) g) := fun g' hg' i hi => h g' hg' i (List.mem_filter.1 hi).1
+    cases d <;> exact hv
 
 /-- **A name renamed away from never holds a record on this device**, in
 every reachable state (be44ad4c). -/
@@ -4226,9 +4706,9 @@ theorem flush_uploads_only_live (dv : Dev) (files : List Item) (lib : Lib) :
       k.1 ∉ dv.held) _ _
       (by
         intro k hk
-        simp only [List.mem_filter, Bool.and_eq_true, Bool.not_eq_true'] at hk
-        refine ⟨hk.2.1.1, hk.2.1.2, ?_⟩
-        have h3 := hk.2.2
+        simp only [goes, List.mem_filter, Bool.and_eq_true, Bool.not_eq_true'] at hk
+        refine ⟨hk.2.1.1.1, hk.2.1.1.2, ?_⟩
+        have h3 := hk.2.1.2
         rw [flushPrePass_held] at h3
         simpa using h3)
       i hi with h | h
@@ -4342,24 +4822,45 @@ theorem le_foldl_max (l : List Nat) : ∀ acc : Nat, acc ≤ l.foldl max acc ∧
 
 theorem le_maxName {l : List Nat} {x : Nat} (h : x ∈ l) : x ≤ maxName l := (le_foldl_max l 0).2 x h
 
-/-- The free name is no ROM's on Drive and no record's here. -/
-theorem freshName_free (dv : Dev) (R : List Item) :
-    (∀ j ∈ R, j.kind = 0 → j.game ≠ freshName dv R) ∧ (∀ i ∈ dv.store, i.game ≠ freshName dv R) := by
-  constructor
-  · intro j hj hk e
-    have hm : j.game ∈ (R.filter (·.kind == 0)).map (·.game) ++ dv.recent.map (·.name) ++
-        dv.store.map (·.game) := by
-      apply List.mem_append_left; apply List.mem_append_left
-      exact List.mem_map.2 ⟨j, List.mem_filter.2 ⟨hj, by simp [hk]⟩, rfl⟩
-    have := le_maxName hm
-    unfold freshName at e; omega
-  · intro i hi e
-    have hm : i.game ∈ (R.filter (·.kind == 0)).map (·.game) ++ dv.recent.map (·.name) ++
-        dv.store.map (·.game) := by
-      apply List.mem_append_right
-      exact List.mem_map.2 ⟨i, hi, rfl⟩
-    have := le_maxName hm
-    unfold freshName at e; omega
+theorem fresh_ne {M : Lib} {dv : Dev} {F : List Item} {x : Nat} (h : x ∈ takenNames M dv F) :
+    x ≠ freshName M dv F := by
+  have := le_maxName h
+  unfold freshName; omega
+
+/-- The free name is no file's on Drive, there now or once the queued renames have
+run, no record's here, and none the merged library deletes or renames away. -/
+theorem freshName_free (M : Lib) (dv : Dev) (F : List Item) :
+    (∀ j ∈ F, j.game ≠ freshName M dv F) ∧ (∀ i ∈ dv.store, i.game ≠ freshName M dv F) ∧
+    (∀ m ∈ dv.marks, m ≠ freshName M dv F) ∧ stale M (freshName M dv F) = false := by
+  refine ⟨fun j hj => fresh_ne ?_, fun i hi => fresh_ne ?_, fun m hm => fresh_ne ?_, ?_⟩
+  · exact List.mem_append_left _ (List.mem_map_of_mem hj)
+  · exact List.mem_append_right _ (List.mem_append_right _ (List.mem_append_left _ (List.mem_map_of_mem hi)))
+  · exact List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_left _ hm)))
+  · have hM : ∀ y, y ∈ M.tomb.map (·.name) ∨ y ∈ M.ren.map (·.src) → y ≠ freshName M dv F := by
+      intro y hy; apply fresh_ne; unfold takenNames; simp only [List.mem_append]; grind
+    simp only [stale, Bool.or_eq_false_iff, List.any_eq_false, beq_iff_eq]
+    exact ⟨fun t ht => hM _ (Or.inl (List.mem_map_of_mem ht)), fun r hr => hM _ (Or.inr (List.mem_map_of_mem hr))⟩
+
+/-- `files` has all the listing has. -/
+theorem renamedFiles_sub (R : List Item) : ∀ (L : List (Key × Key)), ∀ j ∈ R, j ∈ renamedFiles L R := by
+  intro L j hj
+  have : ∀ (L : List (Key × Key)) (fs : List Item), j ∈ fs → j ∈ L.foldl (fun fs q =>
+      match R.find? (fun i => i.key == q.1) with
+      | some i => if hasKey fs q.2 then fs else fs ++ [{ i with game := q.2.1, kind := q.2.2 }]
+      | none => fs) fs := by
+    intro L
+    induction L with
+    | nil => intro fs h; exact h
+    | cons q qs ih =>
+      intro fs h
+      apply ih
+      simp only
+      split
+      · split
+        · exact h
+        · exact List.mem_append_left _ h
+      · exact h
+  exact this L R hj
 
 theorem clashing_iff (x : Dev) (R : List Item) (i : Item) :
     clashing x R i = true ↔ (i.kind = 0 ∧ i.key ∉ x.sigs) ∧ ∃ j ∈ R, j.key = i.key ∧ j.blob ≠ i.blob := by
@@ -4370,8 +4871,8 @@ or is still to be settled (`L`). -/
 def ClashOk (R : List Item) (L : List Nat) (x : Dev) : Prop :=
   ∀ i ∈ x.store, clashing x R i = true → i.game ∈ x.held ∨ i.game ∈ L
 
-theorem clashOk_moveAside (R : List Item) (g : Nat) (gs : List Nat) (x : Dev)
-    (h : ClashOk R (g :: gs) x) : ClashOk R gs (moveAside R x g) := by
+theorem clashOk_moveAside (M : Lib) (R F : List Item) (hF : ∀ j ∈ R, j ∈ F) (th : Option Entry) (g : Nat)
+    (gs : List Nat) (x : Dev) (h : ClashOk R (g :: gs) x) : ClashOk R gs (moveAside M F th x g) := by
   unfold moveAside
   split
   · intro i hi hc
@@ -4386,7 +4887,7 @@ theorem clashOk_moveAside (R : List Item) (g : Nat) (gs : List Nat) (x : Dev)
         · simp
       · exact Or.inr h1
   · rename_i hb
-    obtain ⟨fR, fS⟩ := freshName_free x R
+    obtain ⟨fR, fS, _⟩ := freshName_free M x F
     intro i hi hc
     simp only [List.mem_map] at hi
     obtain ⟨j, hj, rfl⟩ := hi
@@ -4398,7 +4899,7 @@ theorem clashOk_moveAside (R : List Item) (g : Nat) (gs : List Nat) (x : Dev)
       rw [clashing_iff] at hc
       obtain ⟨⟨hk, _⟩, k, hk1, hk2, _⟩ := hc
       simp only [Item.key, Prod.mk.injEq] at hk2
-      exact fR k hk1 (by rw [hk2.2, hk]) hk2.1
+      exact fR k (hF k hk1) hk2.1
     · have hgb : (j.game == g) = false := by simpa using hg
       simp only [hgb, Bool.false_eq_true, ↓reduceIte] at hc ⊢
       have hc' : clashing x R j = true := by
@@ -4415,25 +4916,26 @@ theorem clashOk_moveAside (R : List Item) (g : Nat) (gs : List Nat) (x : Dev)
         · exact absurd h1 hg
         · exact Or.inr h1
 
-theorem clashOk_foldl (R : List Item) : ∀ (L : List Nat) (x : Dev), ClashOk R L x →
-    ClashOk R [] (L.foldl (moveAside R) x) := by
+theorem clashOk_foldl (D M : Lib) (R F : List Item) (hF : ∀ j ∈ R, j ∈ F) : ∀ (L : List Nat) (x : Dev),
+    ClashOk R L x → ClashOk R [] (L.foldl (settleClash D M F) x) := by
   intro L
   induction L with
   | nil => intro x h; exact h
-  | cons g gs ih => intro x h; exact ih _ (clashOk_moveAside R g gs x h)
+  | cons g gs ih => intro x h; exact ih _ (clashOk_moveAside M R F hF _ g gs x h)
 
 /-- **Right after the settling, no ROM here that this device never synced
 sits under a name Drive holds other ROM bytes by**, unless the game is held
 out of the round. -/
-theorem settle_leaves_no_clash (R : List Item) (dv : Dev) :
-    ∀ i ∈ (settleDev R dv).store, clashing (settleDev R dv) R i = true →
-      i.game ∈ (settleDev R dv).held := by
+theorem settle_leaves_no_clash (R : List Item) (D : Lib) (dv : Dev) :
+    ∀ i ∈ (settleDev R D dv).store, clashing (settleDev R D dv) R i = true →
+      i.game ∈ (settleDev R D dv).held := by
   intro i hi hc
-  have h0 : ClashOk R ((dv.store.filter (clashing dv R)).map (·.game)) { dv with held := [] } := by
-    intro j hj hcj
-    right
-    exact List.mem_map.2 ⟨j, List.mem_filter.2 ⟨hj, hcj⟩, rfl⟩
-  rcases clashOk_foldl R _ _ h0 i hi hc with h | h
+  unfold settleDev at hi hc ⊢
+  simp only at hi hc ⊢
+  generalize settleMarks D (mergeLibrary D (localLib dv)) R (renamedFiles dv.qRen R) dv = x at *
+  have h0 : ClashOk R ((x.store.filter (clashing x R)).map (·.game)) x := fun j hj hcj =>
+    Or.inr (List.mem_map.2 ⟨j, List.mem_filter.2 ⟨hj, hcj⟩, rfl⟩)
+  rcases clashOk_foldl D _ R _ (renamedFiles_sub R dv.qRen) _ _ h0 i hi hc with h | h
   · exact h
   · simp at h
 
@@ -4512,6 +5014,1359 @@ theorem remote_rename_same_rom_unsynced :
     let s1 := run init ([.importRom false 1 10, .play false 1 11] ++ flush false ++
       [.importRom true 1 10, .rename false 1 2] ++ flush false ++ pullS true [2])
     s1.d1.store = [⟨2, 0, 10⟩, ⟨2, 1, 11⟩] ∧ names s1.d1.recent = [2] := by
+  decide
+
+/-! ### Restored games (`restore:`, `settleRomClashes`' first pass)
+
+An export says nothing of what Drive holds, so a game restored from one is
+marked, and the account's own copy of that name comes first: with progress of
+that name on Drive that this device did not leave there (or a library that
+deletes or renames it, or another ROM) the restored game moves aside with its
+marker, or is held alone until it can. The marker goes in the flush that has
+sent all the game had queued. -/
+
+theorem mem_addUniq_of {α : Type} [DecidableEq α] {l : List α} {x y : α} (h : y ∈ l) : y ∈ addUniq l x := by
+  unfold addUniq; split
+  · exact h
+  · exact List.mem_append_left _ h
+
+theorem mem_dedup {α : Type} [DecidableEq α] {l : List α} {y : α} (h : y ∈ dedup l) : y ∈ l := by
+  have : ∀ (l acc : List α), y ∈ l.foldl addUniq acc → y ∈ acc ∨ y ∈ l := by
+    intro l
+    induction l with
+    | nil => intro acc h; exact Or.inl h
+    | cons x xs ih =>
+      intro acc h
+      rcases ih _ h with h | h
+      · unfold addUniq at h
+        split at h
+        · exact Or.inl h
+        · rcases List.mem_append.1 h with h | h
+          · exact Or.inl h
+          · exact Or.inr (by simp only [List.mem_singleton] at h; simp [h])
+      · exact Or.inr (List.mem_cons_of_mem _ h)
+  exact (this l [] h).resolve_left (by simp)
+
+theorem mem_addUniq_self {α : Type} [DecidableEq α] (l : List α) (x : α) : x ∈ addUniq l x := by
+  unfold addUniq; split
+  · assumption
+  · simp
+
+theorem progress_false_iff (F seen : List Item) (g : Nat) :
+    driveProgress F seen g = false ↔ ∀ j ∈ F, j.game = g → j.kind ≠ 0 → j ∈ seen := by
+  simp [driveProgress]
+
+/-- What a name free of Drive's other games is: `driveHolds` false, spelled out. -/
+theorem holds_false_iff (R F : List Item) (dv : Dev) (g : Nat) :
+    driveHolds R F dv g = false ↔
+      (∀ j ∈ F, j.game = g → j.kind ≠ 0 → j ∈ dv.rmt) ∧
+      (∀ i ∈ dv.store, i.key = (g, 0) → ∀ j ∈ R, j.key = (g, 0) → j.blob = i.blob) := by
+  rw [← progress_false_iff]
+  simp only [driveHolds, Bool.or_eq_false_iff]
+  have h4 : dv.store.any (fun i => i.key == (g, 0) && R.any (fun j => j.key == (g, 0) && j.blob != i.blob)) = false ↔
+      ∀ i ∈ dv.store, i.key = (g, 0) → ∀ j ∈ R, j.key = (g, 0) → j.blob = i.blob := by
+    simp
+  rw [h4]
+
+/-- A marked game a settling leaves to sync: Drive has its name for no other game,
+now or once the queued renames have run, and the merged library keeps it. -/
+def ClearOf (M : Lib) (R F : List Item) (x : Dev) (m : Nat) : Prop := restConflict M R F x m = false
+
+/-- The free name is clear of Drive's. -/
+theorem fresh_clear (M : Lib) (R F : List Item) (hF : ∀ j ∈ R, j ∈ F) (x v : Dev) :
+    ClearOf M R F v (freshName M x F) := by
+  obtain ⟨fF, _, _, fs⟩ := freshName_free M x F
+  simp only [ClearOf, restConflict, fs, Bool.false_or]
+  rw [holds_false_iff]
+  refine ⟨fun j hj e => absurd e (fF j hj), fun i _ _ j hj e => ?_⟩
+  simp only [Item.key, Prod.mk.injEq] at e
+  exact absurd e.1 (fF j (hF j hj))
+
+/-- Moving one game aside leaves another clear game clear. -/
+theorem clear_moveAside (M : Lib) (R F : List Item) (th : Option Entry) (x : Dev) (g m : Nat) (hm : m ≠ g)
+    (ht : m ≠ freshName M x F) (h : ClearOf M R F x m) : ClearOf M R F (moveAside M F th x g) m := by
+  simp only [ClearOf, restConflict, Bool.or_eq_false_iff] at h ⊢
+  refine ⟨h.1, ?_⟩
+  have h := h.2
+  unfold moveAside
+  split
+  · exact h
+  · rw [holds_false_iff] at h ⊢
+    refine ⟨fun j hj e hk => List.mem_filter.2 ⟨h.1 j hj e hk, by simp [e, hm, ht]⟩, ?_⟩
+    intro i hi hk
+    simp only [List.mem_map] at hi
+    obtain ⟨j, hj, rfl⟩ := hi
+    by_cases hg : (j.game == g) = true
+    · simp only [hg, ↓reduceIte, Item.key, Prod.mk.injEq] at hk
+      exact absurd hk.1.symm ht
+    · simp only [hg] at hk ⊢
+      exact h.2 j hj hk
+
+/-- What `settleMarks` leaves: a marked game is held, clear, or still to come. -/
+def MarkOk (M : Lib) (R F : List Item) (L : List Nat) (x : Dev) : Prop :=
+  ∀ m ∈ x.marks, m ∈ x.held ∨ m ∈ L ∨ ClearOf M R F x m
+
+theorem moveAside_marks (M : Lib) (F : List Item) (th : Option Entry) (x : Dev) (g : Nat)
+    (hb : ¬ x.blocked = true) :
+    (moveAside M F th x g).marks = x.marks.map (fun k => if k == g then freshName M x F else k) ∧
+    (moveAside M F th x g).held = x.held := by
+  unfold moveAside; rw [ite_eq_right hb]; exact ⟨rfl, rfl⟩
+
+theorem markOk_settleMark (D M : Lib) (R F : List Item) (hF : ∀ j ∈ R, j ∈ F) (g : Nat) (gs : List Nat)
+    (x : Dev) (h : MarkOk M R F (g :: gs) x) : MarkOk M R F gs (settleMark D M R F x g) := by
+  unfold settleMark
+  split
+  · split
+    · rename_i hb
+      unfold moveAside; rw [ite_eq_left hb]
+      intro m hm
+      rcases h m hm with h1 | h1 | h1
+      · exact Or.inl (mem_addUniq_of h1)
+      · rcases List.mem_cons.1 h1 with rfl | h1
+        · exact Or.inl (mem_addUniq_self _ _)
+        · exact Or.inr (Or.inl h1)
+      · exact Or.inr (Or.inr h1)
+    · rename_i hc hb
+      obtain ⟨hmv, hh⟩ := moveAside_marks M F (theirs D F g) x g hb
+      intro m hm
+      have hm' : m ∈ (moveAside M F (theirs D F g) x g).marks := hm
+      rw [hmv, List.mem_map] at hm'
+      obtain ⟨k, hk, rfl⟩ := hm'
+      by_cases hg : k = g
+      · right; right
+        have e : (if (k == g) = true then freshName M x F else k) = freshName M x F := by simp [hg]
+        rw [e]; exact fresh_clear M R F hF x _
+      · have e : (if (k == g) = true then freshName M x F else k) = k := by simp [hg]
+        rw [e]
+        rcases h k hk with h1 | h1 | h1
+        · exact Or.inl (by show k ∈ (moveAside M F (theirs D F g) x g).held; rw [hh]; exact h1)
+        · rcases List.mem_cons.1 h1 with h1 | h1
+          · exact absurd h1 hg
+          · exact Or.inr (Or.inl h1)
+        · exact Or.inr (Or.inr (clear_moveAside M R F _ x g k hg ((freshName_free M x F).2.2.1 k hk) h1))
+  · rename_i hc
+    intro m hm
+    rcases h m hm with h1 | h1 | h1
+    · exact Or.inl h1
+    · rcases List.mem_cons.1 h1 with rfl | h1
+      · exact Or.inr (Or.inr ((Bool.not_eq_true _).mp hc))
+      · exact Or.inr (Or.inl h1)
+    · exact Or.inr (Or.inr h1)
+
+theorem markOk_foldl (D M : Lib) (R F : List Item) (hF : ∀ j ∈ R, j ∈ F) : ∀ (L : List Nat) (x : Dev),
+    MarkOk M R F L x → MarkOk M R F [] (L.foldl (settleMark D M R F) x) := by
+  intro L
+  induction L with
+  | nil => intro x h; exact h
+  | cons g gs ih => intro x h; exact ih _ (markOk_settleMark D M R F hF g gs x h)
+
+/-- While moves go through, nothing is held. -/
+theorem foldl_settleMark_held (D M : Lib) (R F : List Item) : ∀ (L : List Nat) (x : Dev), x.blocked = false →
+    (L.foldl (settleMark D M R F) x).held = x.held := by
+  intro L
+  induction L with
+  | nil => intro x _; rfl
+  | cons g gs ih =>
+    intro x hb
+    have hb' : ¬ x.blocked = true := by simp [hb]
+    have e : (settleMark D M R F x g).held = x.held := by
+      unfold settleMark; rw [ite_eq_right hb']; split
+      · exact (moveAside_marks M F (theirs D F g) x g hb').2
+      · rfl
+    simp only [List.foldl]
+    rw [ih _ ((settleMark_fields D M R F x g).2.2.2.trans hb), e]
+
+/-- The second pass (games never restored) keeps the first one's work. -/
+theorem second_pass_clear (D M : Lib) (R F : List Item) : ∀ (L : List Nat) (x : Dev),
+    (∀ m ∈ x.marks, m ∈ x.held ∨ ClearOf M R F x m) →
+    (x.blocked = true ∨ ∀ g ∈ L, g ∉ x.marks) →
+    ∀ m ∈ (L.foldl (settleClash D M F) x).marks,
+      m ∈ (L.foldl (settleClash D M F) x).held ∨ ClearOf M R F (L.foldl (settleClash D M F) x) m := by
+  intro L
+  induction L with
+  | nil => intro x h _; exact h
+  | cons g gs ih =>
+    intro x h hL
+    by_cases hb : x.blocked = true
+    · apply ih
+      · unfold settleClash moveAside; rw [ite_eq_left hb]
+        intro m hm
+        rcases h m hm with h1 | h1
+        · exact Or.inl (mem_addUniq_of h1)
+        · exact Or.inr h1
+      · left; exact (moveAside_fields M F (theirs D F g) x g).2.2.2.trans hb
+    · have hL' := hL.resolve_left hb
+      have hg : g ∉ x.marks := hL' g List.mem_cons_self
+      obtain ⟨hmv, hh⟩ := moveAside_marks M F (theirs D F g) x g hb
+      have hid : (settleClash D M F x g).marks = x.marks := by
+        unfold settleClash
+        rw [hmv]
+        conv => rhs; rw [← List.map_id x.marks]
+        apply List.map_congr_left
+        intro k hk
+        have : k ≠ g := fun e => hg (e ▸ hk)
+        simp [this]
+      apply ih
+      · intro m hm
+        rw [hid] at hm
+        rcases h m hm with h1 | h1
+        · exact Or.inl (by unfold settleClash; rw [hh]; exact h1)
+        · exact Or.inr (clear_moveAside M R F _ x g m (fun e => hg (e ▸ hm))
+            ((freshName_free _ x F).2.2.1 m hm) h1)
+      · right; intro k hk; rw [hid]; exact hL' k (List.mem_cons_of_mem _ hk)
+
+/-- **After either sync's settling, a restored game is held out of the round or
+is clear of Drive's**, moved or not: no progress of its name on Drive but what this
+device left there, none about to be renamed to it, no other ROM, and a merged
+library that neither deletes the name nor renames it away. -/
+theorem settle_restored (R : List Item) (D : Lib) (dv : Dev) :
+    ∀ m ∈ (settleDev R D dv).marks,
+      m ∈ (settleDev R D dv).held ∨
+      ClearOf (mergeLibrary D (localLib dv)) R (renamedFiles dv.qRen R) (settleDev R D dv) m := by
+  have hF := renamedFiles_sub R dv.qRen
+  have hb1 := (foldl_settleMark_fields D (mergeLibrary D (localLib dv)) R (renamedFiles dv.qRen R) dv.marks
+    { dv with held := [], rest := [] }).2.2.2
+  have hh1 := foldl_settleMark_held D (mergeLibrary D (localLib dv)) R (renamedFiles dv.qRen R) dv.marks
+    { dv with held := [], rest := [] }
+  have h1 : MarkOk (mergeLibrary D (localLib dv)) R (renamedFiles dv.qRen R) []
+      (settleMarks D (mergeLibrary D (localLib dv)) R (renamedFiles dv.qRen R) dv) :=
+    markOk_foldl D _ R _ hF dv.marks { dv with held := [], rest := [] } (fun k hk => Or.inr (Or.inl hk))
+  unfold settleDev
+  simp only
+  change (settleMarks D _ R _ dv).blocked = _ at hb1
+  change _ → (settleMarks D _ R _ dv).held = _ at hh1
+  generalize renamedFiles dv.qRen R = F at *
+  generalize mergeLibrary D (localLib dv) = M at *
+  generalize settleMarks D M R F dv = x at *
+  have h1 : ∀ m ∈ x.marks, m ∈ x.held ∨ ClearOf M R F x m := fun m hm => by
+    rcases h1 m hm with h | h | h
+    · exact Or.inl h
+    · simp at h
+    · exact Or.inr h
+  apply second_pass_clear D M R F _ _ h1
+  by_cases hb : x.blocked = true
+  · exact Or.inl hb
+  · right
+    intro g hg hm
+    have hh : x.held = [] := hh1 (by rw [hb1] at hb; simpa using hb)
+    simp only [List.mem_map, List.mem_filter] at hg
+    obtain ⟨i, ⟨hi, hc⟩, rfl⟩ := hg
+    rcases h1 _ hm with h | h
+    · rw [hh] at h; simp at h
+    · rw [clashing_iff] at hc
+      obtain ⟨⟨hk, _⟩, j, hj, hjk, hjb⟩ := hc
+      have hik : i.key = (i.game, 0) := by simp [Item.key, hk]
+      simp only [ClearOf, restConflict, Bool.or_eq_false_iff] at h
+      exact hjb (((holds_false_iff _ _ _ _).1 h.2).2 i hi hik j hj (hjk.trans hik))
+
+/-- A name Drive has a file of: once a marked game has moved off it, no record
+here goes by it, no queued delete names it, and no later move lands on it. -/
+def OffName (g : Nat) (x : Dev) : Prop :=
+  g ∈ x.marks ∨ ((∀ i ∈ x.store, i.game ≠ g) ∧ ∀ k ∈ x.qDel, k.1 ≠ g)
+
+theorem offName_moveAside (M : Lib) (F : List Item) (th : Option Entry) (g k : Nat) (x : Dev)
+    (hR : ∃ j ∈ F, j.game = g) (h : OffName g x) : OffName g (moveAside M F th x k) := by
+  obtain ⟨j, hj, hjg⟩ := hR
+  have ht : freshName M x F ≠ g := fun e => (freshName_free M x F).1 j hj (hjg.trans e.symm)
+  unfold moveAside
+  split
+  · exact h
+  · by_cases hk : g ∈ x.marks ∧ g ≠ k
+    · exact Or.inl (List.mem_map.2 ⟨g, hk.1, by simp [hk.2]⟩)
+    · right
+      -- `g` is the one that moves, or was off its name before
+      have hoff : ∀ n, (n = g → n = k) ∨ (∀ i ∈ x.store, i.game ≠ g) ∧ ∀ q ∈ x.qDel, q.1 ≠ g := by
+        intro n
+        rcases h with h | h
+        · exact Or.inl fun e => e.trans (Decidable.byContradiction fun hne => hk ⟨h, hne⟩)
+        · exact Or.inr h
+      constructor
+      · intro i hi
+        simp only [List.mem_map] at hi
+        obtain ⟨i0, hi0, rfl⟩ := hi
+        by_cases e : i0.game = k
+        · simpa [e] using ht
+        · have e' : (i0.game == k) = false := by simpa using e
+          simp only [e', Bool.false_eq_true, ↓reduceIte]
+          rcases hoff i0.game with h1 | h1
+          · exact fun h2 => e (h1 h2)
+          · exact h1.1 i0 hi0
+      · intro q hq
+        obtain ⟨q0, hq0, rfl⟩ := List.mem_map.1 (mem_dedup hq)
+        by_cases e : q0.1 = k
+        · simpa [e] using ht
+        · have e' : (q0.1 == k) = false := by simpa using e
+          simp only [e', Bool.false_eq_true, ↓reduceIte]
+          rcases hoff q0.1 with h1 | h1
+          · exact fun h2 => e (h1 h2)
+          · exact h1.2 q0 hq0
+
+theorem offName_settle (R : List Item) (D : Lib) (dv : Dev) (g : Nat) (hg : g ∈ dv.marks)
+    (hR : ∃ j ∈ R, j.game = g) : OffName g (settleDev R D dv) := by
+  have hR : ∃ j ∈ renamedFiles dv.qRen R, j.game = g :=
+    hR.imp fun j h => ⟨renamedFiles_sub R dv.qRen j h.1, h.2⟩
+  have f1 : ∀ (M : Lib) (F : List Item), (∃ j ∈ F, j.game = g) → ∀ (L : List Nat) (x : Dev), OffName g x →
+      OffName g (L.foldl (settleMark D M R F) x) := by
+    intro M F hF L
+    induction L with
+    | nil => intro x h; exact h
+    | cons k ks ih =>
+      intro x h
+      apply ih
+      unfold settleMark
+      split
+      · split
+        · exact offName_moveAside M F _ g k x hF h
+        · exact offName_moveAside M F (theirs D F k) g k x hF h
+      · exact h
+  have f2 : ∀ (M : Lib) (F : List Item), (∃ j ∈ F, j.game = g) → ∀ (L : List Nat) (x : Dev), OffName g x →
+      OffName g (L.foldl (settleClash D M F) x) := by
+    intro M F hF L
+    induction L with
+    | nil => intro x h; exact h
+    | cons k ks ih => intro x h; exact ih _ (offName_moveAside M F _ g k x hF h)
+  exact f2 _ _ hR _ _ (f1 _ _ hR dv.marks { dv with held := [], rest := [] } (Or.inl hg))
+
+/-- What a settling may leave under a name Drive has a file of: records, queued
+deletes and queued Drive renames that were there before it. `rmt` and `sigs` only
+lose files. -/
+def AddsNone (R : List Item) (v x : Dev) : Prop :=
+  (∀ i ∈ v.store, (∃ j ∈ R, j.game = i.game) → i ∈ x.store) ∧
+  (∀ k ∈ v.qDel, (∃ j ∈ R, j.game = k.1) → k ∈ x.qDel) ∧
+  (∀ q ∈ v.qRen, (∃ j ∈ R, j.game = q.1.1) → ∃ q0 ∈ x.qRen, q0.1 = q.1) ∧
+  (∀ j ∈ v.rmt, j ∈ x.rmt) ∧ (∀ k ∈ v.sigs, k ∈ x.sigs)
+
+theorem addsNone_moveAside (M : Lib) (R F : List Item) (hF : ∀ j ∈ R, j ∈ F) (th : Option Entry) (x : Dev)
+    (g : Nat) : AddsNone R (moveAside M F th x g) x := by
+  have hf : ¬ ∃ j ∈ R, j.game = freshName M x F := fun ⟨j, hj, e⟩ => (freshName_free M x F).1 j (hF j hj) e
+  unfold moveAside
+  split
+  · exact ⟨fun _ h _ => h, fun _ h _ => h, fun q h _ => ⟨q, h, rfl⟩, fun _ h => h, fun _ h => h⟩
+  · refine ⟨fun i hi hR => ?_, fun k hk hR => ?_, fun q hq hR => ?_, fun j hj => (List.mem_filter.1 hj).1,
+      fun k hk => (List.mem_filter.1 hk).1⟩
+    · simp only [List.mem_map] at hi
+      obtain ⟨i0, hi0, rfl⟩ := hi
+      by_cases e : i0.game = g
+      · exact absurd (by simpa [e] using hR) hf
+      · have e' : (i0.game == g) = false := by simpa using e
+        simpa only [e', Bool.false_eq_true, ↓reduceIte] using hi0
+    · obtain ⟨k0, hk0, rfl⟩ := List.mem_map.1 (mem_dedup hk)
+      by_cases e : k0.1 = g
+      · exact absurd (by simpa [e] using hR) hf
+      · have e' : (k0.1 == g) = false := by simpa using e
+        simpa only [e', Bool.false_eq_true, ↓reduceIte] using hk0
+    · simp only [List.mem_map] at hq
+      obtain ⟨q0, hq0, rfl⟩ := hq
+      by_cases e : q0.1.1 = g
+      · exact absurd (by simpa [e] using hR) hf
+      · have e' : (q0.1.1 == g) = false := by simpa using e
+        exact ⟨q0, hq0, by simp [e']⟩
+
+theorem addsNone_trans {R : List Item} {v w x : Dev} (h1 : AddsNone R v w) (h2 : AddsNone R w x) :
+    AddsNone R v x :=
+  ⟨fun i hi hR => h2.1 i (h1.1 i hi hR) hR, fun k hk hR => h2.2.1 k (h1.2.1 k hk hR) hR,
+   fun q hq hR => by
+     obtain ⟨q1, hq1, e1⟩ := h1.2.2.1 q hq hR
+     obtain ⟨q2, hq2, e2⟩ := h2.2.2.1 q1 hq1 (by rw [e1]; exact hR)
+     exact ⟨q2, hq2, e2.trans e1⟩,
+   fun j hj => h2.2.2.2.1 j (h1.2.2.2.1 j hj), fun k hk => h2.2.2.2.2 k (h1.2.2.2.2 k hk)⟩
+
+theorem addsNone_settle (R : List Item) (D : Lib) (dv : Dev) : AddsNone R (settleDev R D dv) dv := by
+  have refl : ∀ x : Dev, AddsNone R x x :=
+    fun x => ⟨fun _ h _ => h, fun _ h _ => h, fun q h _ => ⟨q, h, rfl⟩, fun _ h => h, fun _ h => h⟩
+  have f1 : ∀ (M : Lib) (F : List Item), (∀ j ∈ R, j ∈ F) → ∀ (L : List Nat) (x : Dev),
+      AddsNone R (L.foldl (settleMark D M R F) x) x := by
+    intro M F hF L
+    induction L with
+    | nil => exact refl
+    | cons k ks ih =>
+      intro x
+      refine addsNone_trans (ih _) ?_
+      unfold settleMark
+      split
+      · split
+        · exact addsNone_moveAside M R F hF _ x k
+        · exact addsNone_moveAside M R F hF (theirs D F k) x k
+      · exact refl x
+  have f2 : ∀ (M : Lib) (F : List Item), (∀ j ∈ R, j ∈ F) → ∀ (L : List Nat) (x : Dev),
+      AddsNone R (L.foldl (settleClash D M F) x) x := by
+    intro M F hF L
+    induction L with
+    | nil => exact refl
+    | cons k ks ih => intro x; exact addsNone_trans (ih _) (addsNone_moveAside M R F hF _ x k)
+  have hF := renamedFiles_sub R dv.qRen
+  exact addsNone_trans (f2 _ _ hF _ _) (f1 _ _ hF dv.marks { dv with held := [], rest := [] })
+
+theorem renFile_queues (acc : Dev × List Item) (q : Key × Key) :
+    (renFile acc q).1.qDel = acc.1.qDel ∧ (renFile acc q).1.store = acc.1.store ∧
+    (renFile acc q).1.marks = acc.1.marks ∧ ∀ k ∈ acc.1.qUp, k ∈ (renFile acc q).1.qUp := by
+  unfold renFile
+  repeat' split
+  all_goals first
+    | exact ⟨rfl, rfl, rfl, fun k h => h⟩
+    | exact ⟨rfl, rfl, rfl, fun k h => List.mem_append_left _ h⟩
+
+theorem prePass_queues (dv : Dev) (F : List Item) :
+    (flushPrePass dv F).1.qDel = dv.qDel ∧ (flushPrePass dv F).1.store = dv.store ∧
+    (flushPrePass dv F).1.marks = dv.marks ∧ ∀ k ∈ dv.qUp, k ∈ (flushPrePass dv F).1.qUp := by
+  have : ∀ (L : List (Key × Key)) (acc : Dev × List Item),
+      (L.foldl renFile acc).1.qDel = acc.1.qDel ∧ (L.foldl renFile acc).1.store = acc.1.store ∧
+      (L.foldl renFile acc).1.marks = acc.1.marks ∧ ∀ k ∈ acc.1.qUp, k ∈ (L.foldl renFile acc).1.qUp := by
+    intro L
+    induction L with
+    | nil => intro acc; exact ⟨rfl, rfl, rfl, fun k h => h⟩
+    | cons q qs ih =>
+      intro acc
+      obtain ⟨a, b, e, c⟩ := ih (renFile acc q)
+      obtain ⟨a', b', e', c'⟩ := renFile_queues acc q
+      exact ⟨a.trans a', b.trans b', e.trans e', fun k h => c k (c' k h)⟩
+  exact this dv.qRen (dv, F)
+
+/-- The rename and delete passes leave a file no queued rename names, nor any
+queued delete but a held game's. -/
+theorem prePass_keeps (dv : Dev) (F : List Item) (j : Item) (hj : j ∈ F) (hd : j.key ∉ delNow dv)
+    (hr : ∀ q ∈ dv.qRen, q.1 ≠ j.key) : j ∈ (flushPrePass dv F).2 := by
+  have : ∀ (L : List (Key × Key)) (acc : Dev × List Item), (∀ q ∈ L, q.1 ≠ j.key) → j ∈ acc.2 →
+      j ∈ (L.foldl renFile acc).2 := by
+    intro L
+    induction L with
+    | nil => intro acc _ h; exact h
+    | cons q qs ih =>
+      intro acc hL h
+      apply ih _ (fun q' hq' => hL q' (List.mem_cons_of_mem _ hq'))
+      have hq : j.key ≠ q.1 := fun e => hL q List.mem_cons_self e.symm
+      unfold renFile
+      repeat' split
+      · exact List.mem_filter.2 ⟨h, by simpa using hq⟩
+      · exact List.mem_map.2 ⟨j, h, by simp [hq]⟩
+      · exact h
+      · exact h
+  have hq : delNow (flushPrePass dv F).1 = delNow dv := by
+    unfold delNow; rw [(prePass_queues dv F).1, flushPrePass_held]
+  unfold flushPrePass at hq ⊢
+  simp only at hq ⊢
+  refine List.mem_filter.2 ⟨this _ _ hr hj, ?_⟩
+  rw [hq]; simpa using hd
+
+theorem foldl_upFile_keeps (dv : Dev) (j : Item) : ∀ (ks : List Key) (f : List Item), j ∈ f →
+    (∀ k ∈ ks, j.key = k → k.2 = 0 ∨ dv.store.find? (fun i => i.key == k) = none) →
+    j ∈ ks.foldl (upFile dv) f := by
+  intro ks
+  induction ks with
+  | nil => intro f h _; exact h
+  | cons k ks ih =>
+    intro f h hk
+    apply ih _ _ (fun k' hk' => hk k' (List.mem_cons_of_mem _ hk'))
+    unfold upFile
+    split
+    · exact h
+    · rename_i it hit
+      have hik : it.key = k := by simpa using List.find?_some (p := fun (i : Item) => i.key == k) hit
+      split
+      · exact h
+      · rename_i hn
+        refine List.mem_append_left _ (List.mem_filter.2 ⟨h, ?_⟩)
+        simp only [bne_iff_ne, ne_eq]
+        intro e
+        rcases hk k List.mem_cons_self (e.trans hik) with h0 | h0
+        · apply hn
+          have : hasKey f k = true := List.any_eq_true.2 ⟨j, h, by simp [e, hik]⟩
+          simp [this, h0]
+        · rw [hit] at h0; cases h0
+
+theorem run_merge_files (s : St) (d : Bool) (D : Lib) (hp : (s.dev d).pend = .fRead D) :
+    (run s [.flushMerge d, .flushFiles d]).files =
+      (flushFilesDev (flushMergeDev (settleDev s.files D (s.dev d)) D) s.files
+        (mergeLibrary D (localLib (settleDev s.files D (s.dev d))))).2 := by
+  have h1 := (step_flushMerge_of s d D hp).1
+  have hf : (step s (.flushMerge d)).files = s.files := by simp [step, hp]
+  show (step (step s (.flushMerge d)) (.flushFiles d)).files = _
+  generalize step s (.flushMerge d) = s1 at h1 hf
+  rw [← hf]; rw [← hf] at h1
+  simp only [step, h1]
+  rfl
+
+theorem renFile_known (acc : Dev × List Item) (q : Key × Key) :
+    (renFile acc q).1.sigs = acc.1.sigs ∧ (renFile acc q).1.rmt = acc.1.rmt := by
+  unfold renFile
+  repeat' split
+  all_goals exact ⟨rfl, rfl⟩
+
+theorem prePass_known (dv : Dev) (F : List Item) :
+    (flushPrePass dv F).1.sigs = dv.sigs ∧ (flushPrePass dv F).1.rmt = dv.rmt := by
+  have : ∀ (L : List (Key × Key)) (acc : Dev × List Item),
+      (L.foldl renFile acc).1.sigs = acc.1.sigs ∧ (L.foldl renFile acc).1.rmt = acc.1.rmt := by
+    intro L
+    induction L with
+    | nil => intro acc; exact ⟨rfl, rfl⟩
+    | cons q qs ih =>
+      intro acc
+      exact ⟨(ih _).1.trans (renFile_known acc q).1, (ih _).2.trans (renFile_known acc q).2⟩
+  exact this dv.qRen (dv, F)
+
+/-- The upload pass leaves progress it finds on Drive under a key this device does
+not know: with a record of its own under the key it is `unseen`, and stays queued;
+with none there is nothing to send. -/
+theorem unseen_not_sent (dv : Dev) (F : List Item) (lib : Lib) (j : Item) (hpre : j ∈ (flushPrePass dv F).2)
+    (hk : j.kind ≠ 0) (hs : j.key ∉ dv.sigs) (hr : ∀ i ∈ dv.rmt, i.key ≠ j.key) :
+    j ∈ (flushFilesDev dv F lib).2 ∧ ∀ sent, j ∈ (flushHalfDev dv F lib sent).2 := by
+  obtain ⟨es, er⟩ := prePass_known dv F
+  have hold : ∀ k ∈ goes (flushPrePass dv F).1 lib (flushPrePass dv F).2, j.key = k →
+      k.2 = 0 ∨ (flushPrePass dv F).1.store.find? (fun i => i.key == k) = none := by
+    intro k hkg e
+    subst e
+    right
+    have hu := (List.mem_filter.1 hkg).2
+    simp only [Bool.and_eq_true, Bool.not_eq_true'] at hu
+    have hu := hu.2
+    have h1 : hasKey (flushPrePass dv F).2 j.key = true := List.any_eq_true.2 ⟨j, hpre, by simp⟩
+    have h2 : (sigsLeft (flushPrePass dv F).1).contains j.key = false := by
+      simp only [sigsLeft, es, List.contains_eq_mem, decide_eq_false_iff_not]
+      exact fun h => hs (List.mem_filter.1 h).1
+    have h3 : (rmtLeft (flushPrePass dv F).1).any (fun i => i.key == j.key) = false := by
+      simp only [rmtLeft, er, List.any_eq_false, beq_iff_eq]
+      exact fun i hi => hr i (List.mem_filter.1 hi).1
+    have h4 : (j.key.2 != 0) = true := by simpa [Item.key] using hk
+    unfold unseen at hu
+    rw [h1, h2, h3, h4] at hu
+    have h5 : hasKey (flushPrePass dv F).1.store j.key = false := by simpa using hu
+    rw [List.find?_eq_none]
+    exact fun i hi hik => List.any_eq_false.1 h5 i hi hik
+  constructor
+  · exact foldl_upFile_keeps _ _ _ _ hpre hold
+  · exact fun sent => foldl_upFile_keeps _ _ _ _ hpre fun k hk e => hold k (List.mem_filter.1 hk).1 e
+
+/-- **Drive's copy of a game is never replaced by a restored one of its name**:
+a flush that settles and sends against one listing leaves every Drive file of a
+game marked here as it was, whether the restored game moved aside, was held or
+had nothing to fear, and whatever of its own save is queued to go. Excepted is a
+file still as this device last left or took it (`hown`): its own upload, or a
+save the player saw here and chose to replace. A queued delete of the ROM
+(`hdel`) is a delete of the whole game, made here before it was added again; a
+queued rename of the file (`hren`) is one `renameGame` found to be of this
+device's game: `rename_unsynced_spares_drive` is the other half. -/
+theorem restored_never_over_drive (dv : Dev) (D lib : Lib) (F : List Item) (j : Item)
+    (hg : j.game ∈ dv.marks) (hj : j ∈ F) (hown : j ∉ dv.rmt) (hdel : j.kind = 0 → j.key ∉ dv.qDel)
+    (hren : ∀ q ∈ dv.qRen, q.1 ≠ j.key) :
+    j ∈ (flushFilesDev (flushMergeDev (settleDev F D dv) D) F lib).2 := by
+  have hR : ∃ i ∈ F, i.game = j.game := ⟨j, hj, rfl⟩
+  have hoff := offName_settle F D dv j.game hg hR
+  have hset := settle_restored F D dv
+  obtain ⟨_, hqd, hqr, hrm, _⟩ := addsNone_settle F D dv
+  have hown' : j ∉ (settleDev F D dv).rmt := fun h => hown (hrm j h)
+  have hdel' : j.kind = 0 → j.key ∉ (settleDev F D dv).qDel := fun h0 h => hdel h0 (hqd _ h hR)
+  have hren' : ∀ q ∈ (settleDev F D dv).qRen, q.1 ≠ j.key := by
+    intro q hq e
+    obtain ⟨q0, hq0, e0⟩ := hqr q hq (by rw [e]; exact hR)
+    exact hren q0 hq0 (e0.trans e)
+  have hjF := renamedFiles_sub F dv.qRen j hj
+  generalize settleDev F D dv = x at *
+  -- a marked game not held has nothing on Drive but a ROM and what is in `rmt`
+  have hrom : j.game ∈ x.marks → j.game ∉ x.held → j.kind = 0 := fun hm hh =>
+    Decidable.byContradiction fun hk0 => by
+      have h := (hset _ hm).resolve_left hh
+      simp only [ClearOf, restConflict, Bool.or_eq_false_iff] at h
+      exact hown' (((holds_false_iff _ _ _ _).1 h.2).1 j hjF rfl hk0)
+  have hpre : j ∈ (flushPrePass (flushMergeDev x D) F).2 := by
+    apply prePass_keeps _ _ _ hj
+    · intro h
+      obtain ⟨hq, hh⟩ := List.mem_filter.1 h
+      have hq : j.key ∈ x.qDel := (List.mem_filter.1 hq).1
+      have hh : j.game ∉ x.held := by simpa [flushMergeDev, Item.key] using hh
+      rcases hoff with hm | hm
+      · exact hdel' (hrom hm hh) hq
+      · exact hm.2 _ hq rfl
+    · exact fun q hq => hren' q (List.mem_filter.1 hq).1
+  unfold flushFilesDev
+  simp only
+  apply foldl_upFile_keeps _ _ _ _ hpre
+  intro k hk e
+  simp only [goes, List.mem_filter, Bool.and_eq_true, Bool.not_eq_true'] at hk
+  have hnh : k.1 ∉ x.held := by
+    have := hk.2.1.2; rw [flushPrePass_held] at this; simpa [flushMergeDev] using this
+  have hkg : k.1 = j.game := by rw [← e]; rfl
+  rw [(prePass_queues _ _).2.1]
+  rcases hoff with hm | hm
+  · left; rw [← e]; exact hrom hm (hkg ▸ hnh)
+  · right
+    rw [List.find?_eq_none]
+    intro i hi hik
+    simp only [beq_iff_eq] at hik
+    exact hm.1 i hi (by rw [← hkg, ← hik]; rfl)
+
+/-- ...in the protocol: the flush's merge and files pass, run together. -/
+theorem flush_spares_drive_copy (s : St) (d : Bool) (D : Lib) (hp : (s.dev d).pend = .fRead D) (j : Item)
+    (hg : j.game ∈ (s.dev d).marks) (hj : j ∈ s.files) (hown : j ∉ (s.dev d).rmt)
+    (hdel : j.kind = 0 → j.key ∉ (s.dev d).qDel) (hren : ∀ q ∈ (s.dev d).qRen, q.1 ≠ j.key) :
+    j ∈ (run s [.flushMerge d, .flushFiles d]).files := by
+  rw [run_merge_files s d D hp]
+  exact restored_never_over_drive _ _ _ _ _ hg hj hown hdel hren
+
+/-- **A flush neither replaces nor deletes progress on Drive that this device has
+never had.** A file whose key is in neither `sigs` nor `rmt` here is on Drive, bytes
+and all, after the passes, those that fail half-way included, whatever is queued:
+restored or not, marked or not, held or not. Excepted are a delete queued of the
+file (`hd`: a delete or a reset asked for here, a delete another device made, or the
+reset of a game that has since moved to the name) and a rename queued of it (`hq`),
+which carries it to the new name unless that is taken (`renamed_unseen_stays`). -/
+theorem unseen_stays (dv : Dev) (F : List Item) (lib : Lib) (j : Item) (hj : j ∈ F) (hk : j.kind ≠ 0)
+    (hs : j.key ∉ dv.sigs) (hr : ∀ i ∈ dv.rmt, i.key ≠ j.key) (hd : j.key ∉ delNow dv)
+    (hq : ∀ q ∈ dv.qRen, q.1 ≠ j.key) :
+    j ∈ (flushFilesDev dv F lib).2 ∧ ∀ sent, j ∈ (flushHalfDev dv F lib sent).2 := by
+  have hpre := prePass_keeps dv F j hj hd hq
+  refine unseen_not_sent dv F lib j hpre hk hs hr
+
+/-- ...in the protocol, of any step at all: only a flush's files pass touches the
+files, and it leaves that one. -/
+theorem step_unseen_stays (s : St) (e : Ev) (j : Item) (hj : j ∈ s.files) (hk : j.kind ≠ 0)
+    (hs : j.key ∉ (s.dev e.dev).sigs) (hr : ∀ i ∈ (s.dev e.dev).rmt, i.key ≠ j.key)
+    (hd : j.key ∉ delNow (s.dev e.dev)) (hq : ∀ q ∈ (s.dev e.dev).qRen, q.1 ≠ j.key) :
+    j ∈ (step s e).files := by
+  have h := fun lib => unseen_stays (s.dev e.dev) s.files lib j hj hk hs hr hd hq
+  cases e with
+  | flushFiles d =>
+    simp only [step]; split
+    · exact (h _).1
+    · exact hj
+  | flushHalf d sent =>
+    simp only [step]; split
+    · exact (h _).2 sent
+    · exact hj
+  | _ =>
+    simp only [step]
+    repeat' split
+    all_goals simpa using hj
+
+/-- ...and of a flush's settling and files pass together, asked of the device as it
+was before them: the settling queues nothing for a name Drive has. -/
+theorem flush_unseen_stays (s : St) (d : Bool) (D : Lib) (hp : (s.dev d).pend = .fRead D) (j : Item)
+    (hj : j ∈ s.files) (hk : j.kind ≠ 0) (hs : j.key ∉ (s.dev d).sigs)
+    (hr : ∀ i ∈ (s.dev d).rmt, i.key ≠ j.key) (hd : j.key ∉ (s.dev d).qDel)
+    (hq : ∀ q ∈ (s.dev d).qRen, q.1 ≠ j.key) :
+    j ∈ (run s [.flushMerge d, .flushFiles d]).files := by
+  rw [run_merge_files s d D hp]
+  have hR : ∃ i ∈ s.files, i.game = j.game := ⟨j, hj, rfl⟩
+  obtain ⟨_, hqd, hqr, hrm, hsg⟩ := addsNone_settle s.files D (s.dev d)
+  refine (unseen_stays (flushMergeDev (settleDev s.files D (s.dev d)) D) s.files _ j hj hk (fun h => hs (hsg _ h)) (fun i hi => hr i (hrm i hi)) ?_ ?_).1
+  · exact fun h => hd (hqd _ (List.mem_filter.1 (List.mem_filter.1 h).1).1 hR)
+  · intro q hq' e
+    obtain ⟨q0, hq0, e0⟩ := hqr q (List.mem_filter.1 hq').1 (by rw [e]; exact hR)
+    exact hq q0 hq0 (e0.trans e)
+
+/-- **A queued rename carries such a file to its new name**, bytes and all, when Drive
+has no file of that name and no other rename queued is to or from it. With one
+there, the rename pass takes the file for a duplicate and deletes it
+(`bug_tile_renamed_onto_new_name_takes_save`). -/
+theorem renamed_unseen_stays (dv : Dev) (F : List Item) (lib : Lib) (j : Item) (b : Nat) (hj : j ∈ F)
+    (hk : j.kind ≠ 0) (hb : b ≠ j.game) (hF : hasKey F (b, j.kind) = false)
+    (hs : (b, j.kind) ∉ dv.sigs) (hr : ∀ i ∈ dv.rmt, i.key ≠ (b, j.kind)) (hd : (b, j.kind) ∉ delNow dv)
+    (hq : (j.key, (b, j.kind)) ∈ dv.qRen)
+    (ho : ∀ q ∈ dv.qRen, q.1 ≠ (b, j.kind) ∧ (q.1 = j.key ↔ q.2 = (b, j.kind))) :
+    { j with game := b } ∈ (flushFilesDev dv F lib).2 := by
+  let t : Item := { j with game := b }
+  have htk : t.key = (b, j.kind) := rfl
+  have htj : t.key ≠ j.key := by intro e; exact hb (congrArg Prod.fst e)
+  have step1 : ∀ (acc : Dev × List Item) (q : Key × Key), q.1 ≠ t.key → t ∈ acc.2 → t ∈ (renFile acc q).2 := by
+    intro acc q hq h
+    have hq : t.key ≠ q.1 := fun e => hq e.symm
+    unfold renFile
+    repeat' split
+    · exact List.mem_filter.2 ⟨h, by simpa using hq⟩
+    · exact List.mem_map.2 ⟨t, h, by simp [hq]⟩
+    · exact h
+    · exact h
+  have fold : ∀ (L : List (Key × Key)) (acc : Dev × List Item),
+      (∀ q ∈ L, q.1 ≠ t.key ∧ (q.1 = j.key ↔ q.2 = t.key)) →
+      (t ∈ acc.2 ∨ (j ∈ acc.2 ∧ hasKey acc.2 t.key = false ∧ (j.key, t.key) ∈ L)) →
+      t ∈ (L.foldl renFile acc).2 := by
+    intro L
+    induction L with
+    | nil => intro acc _ h; exact h.resolve_right (by simp)
+    | cons q qs ih =>
+      intro acc hL h
+      obtain ⟨hq1, hq2⟩ := hL q List.mem_cons_self
+      apply ih _ (fun q' hq' => hL q' (List.mem_cons_of_mem _ hq'))
+      rcases h with h | ⟨h, hn, hm⟩
+      · exact Or.inl (step1 acc q hq1 h)
+      · by_cases e : q.1 = j.key
+        · left
+          have e2 := hq2.1 e
+          have hh : hasKey acc.2 q.1 = true := List.any_eq_true.2 ⟨j, h, by simp [e]⟩
+          unfold renFile
+          simp only [hh, e2, hn, ↓reduceIte, Bool.false_eq_true]
+          exact List.mem_map.2 ⟨j, h, by simp [e, htk, t]⟩
+        · right
+          have hj' : j.key ≠ q.1 := fun h => e h.symm
+          have h2 : q.2 ≠ t.key := fun h => e (hq2.2 h)
+          have hn' : ∀ i ∈ acc.2, i.key ≠ t.key := by simpa [hasKey] using hn
+          have hm' : (j.key, t.key) ∈ qs := by
+            rcases List.mem_cons.1 hm with h | h
+            · exact absurd (by rw [← h]) e
+            · exact h
+          unfold renFile
+          repeat' split
+          · refine ⟨List.mem_filter.2 ⟨h, by simpa using hj'⟩, ?_, hm'⟩
+            simp only [hasKey, List.any_eq_false, beq_iff_eq]
+            exact fun i hi => hn' i (List.mem_filter.1 hi).1
+          · refine ⟨List.mem_map.2 ⟨j, h, by simp [hj']⟩, ?_, hm'⟩
+            simp only [hasKey, List.any_eq_false, beq_iff_eq]
+            intro i hi
+            obtain ⟨i0, hi0, rfl⟩ := List.mem_map.1 hi
+            split
+            · exact h2
+            · exact hn' i0 hi0
+          · exact ⟨h, hn, hm'⟩
+          · exact ⟨h, hn, hm'⟩
+  have hdn : delNow (dv.qRen.foldl renFile (dv, F)).1 = delNow dv := by
+    show delNow (flushPrePass dv F).1 = delNow dv
+    unfold delNow; rw [(prePass_queues dv F).1, flushPrePass_held]
+  have hpre : t ∈ (flushPrePass dv F).2 := by
+    unfold flushPrePass
+    refine List.mem_filter.2 ⟨fold _ _ ho (Or.inr ⟨hj, hF, hq⟩), ?_⟩
+    rw [hdn, htk]; simpa using hd
+  exact (unseen_not_sent dv F lib t hpre hk hs hr).1
+
+/-- **A game that has never synced leaves Drive's of its old name alone when it
+is renamed**: `ours` false, the next flush keeps every Drive file `j` of the
+name, whatever this device had queued for the game. Excepted are deletes from
+before the game was added here (the name tombstoned, `ht`) and Drive renames
+already queued for it (`hq`), of an earlier game of that name. No marker is
+raised either (`rename_unsynced_no_marker`), so no other device's copy moves. -/
+theorem rename_unsynced_spares_drive (dv : Dev) (a b now : Nat) (D lib : Lib) (F : List Item) (j : Item)
+    (hab : a ≠ b) (ho : ours dv a = false) (hj : j ∈ F) (hg : j.game = a)
+    (ht : ∀ t ∈ dv.tomb, t.name ≠ a) (hq : ∀ q ∈ dv.qRen, q.1.1 ≠ a) :
+    j ∈ (flushFilesDev (flushMergeDev (settleDev F D (renameDev dv a b now)) D) F lib).2 := by
+  subst hg
+  have hR : ∃ i ∈ F, i.game = j.game := ⟨j, hj, rfl⟩
+  obtain ⟨hst, hqd, hqr, _, _⟩ := addsNone_settle F D (renameDev dv j.game b now)
+  have hst' : ∀ i ∈ (settleDev F D (renameDev dv j.game b now)).store, i.game ≠ j.game := by
+    intro i hi e
+    have h := hst i hi (by rw [e]; exact hR)
+    simp only [renameDev, List.mem_map] at h
+    obtain ⟨i0, _, rfl⟩ := h
+    split at e
+    · exact hab e.symm
+    · rename_i hne; exact hne (by simpa using e)
+  have hdt : dv.tomb.any (fun t => t.name == j.game) = false := by simpa using ht
+  have hqd' : ∀ k ∈ (settleDev F D (renameDev dv j.game b now)).qDel, k.1 ≠ j.game := by
+    intro k hk e
+    have h := hqd k hk (by rw [e]; exact hR)
+    simp [renameDev, ho, hdt, e] at h
+  have hqr' : ∀ q ∈ (settleDev F D (renameDev dv j.game b now)).qRen, q.1.1 ≠ j.game := by
+    intro q hq' e
+    obtain ⟨q0, hq0, e0⟩ := hqr q hq' (by rw [e]; exact hR)
+    simp only [renameDev, ho, Bool.false_eq_true, ↓reduceIte, List.append_nil] at hq0
+    exact hq q0 hq0 (by rw [e0]; exact e)
+  generalize settleDev F D (renameDev dv j.game b now) = x at *
+  have hpre : j ∈ (flushPrePass (flushMergeDev x D) F).2 := by
+    apply prePass_keeps _ _ _ hj
+    · exact fun h => hqd' _ (List.mem_filter.1 (List.mem_filter.1 h).1).1 rfl
+    · exact fun q hq e => hqr' q (List.mem_filter.1 hq).1 (by rw [e]; rfl)
+  unfold flushFilesDev
+  simp only
+  apply foldl_upFile_keeps _ _ _ _ hpre
+  intro k _ e
+  right
+  rw [(prePass_queues _ _).2.1, List.find?_eq_none]
+  intro i hi hik
+  simp only [beq_iff_eq] at hik
+  exact hst' i hi (by rw [← hik] at e; exact (congrArg Prod.fst e).symm)
+
+/-- ...and says nothing of the old name to other devices: no marker away from it,
+no tombstone of it taken back. -/
+theorem rename_unsynced_no_marker (dv : Dev) (a b now : Nat) (ho : ours dv a = false) :
+    (renameDev dv a b now).ren = dv.ren.filter (fun r => r.src != b) ∧
+    (renameDev dv a b now).tomb = dv.tomb.filter (fun t => t.name != b) := by
+  constructor <;> simp [renameDev, ho]
+
+/-- ...and forgets here what synced under the old name, so the next game of that name
+is one that never synced: `settleRomClashes` tells it from the account's. -/
+theorem rename_unsynced_forgets (dv : Dev) (a b now : Nat) (ho : ours dv a = false) :
+    (∀ k ∈ (renameDev dv a b now).sigs, k.1 ≠ a) ∧ (∀ i ∈ (renameDev dv a b now).rmt, i.game ≠ a) := by
+  simp [renameDev, ho]
+
+/-- **A held game holds back only itself, and unseen progress only its own key**:
+every other key queued, of a game the merged library neither deletes nor renames
+away and with a record here, is off the queue after the files pass and on Drive,
+with this device's bytes (a ROM Drive has already is not sent again). Nothing is
+asked of the held games. -/
+theorem held_blocks_no_other (dv : Dev) (F : List Item) (lib : Lib) (k : Key) (it : Item)
+    (hq : k ∈ dv.qUp) (hs : dv.store.find? (fun i => i.key == k) = some it)
+    (ht : tombed lib k = false) (hr : renamedAway lib k = false) (hh : k.1 ∉ dv.held)
+    (hu : unseen (flushPrePass dv F).1 (flushPrePass dv F).2 k = false) :
+    k ∉ (flushFilesDev dv F lib).1.qUp ∧
+    ∃ f ∈ (flushFilesDev dv F lib).2, f.key = k ∧ (k.2 = 0 ∨ f.blob = it.blob) := by
+  have hik : it.key = k := by simpa using List.find?_some (p := fun (i : Item) => i.key == k) hs
+  obtain ⟨_, hst, _, hqu⟩ := prePass_queues dv F
+  have hheld := flushPrePass_held dv F
+  let P : List Item → Prop := fun f => ∃ x ∈ f, x.key = k ∧ (k.2 = 0 ∨ x.blob = it.blob)
+  have keep : ∀ (v : Dev) (f : List Item) (k' : Key), v.store = dv.store → P f → P (upFile v f k') := by
+    intro v f k' hv ⟨x, hx, hxk, hxb⟩
+    unfold upFile
+    split
+    · exact ⟨x, hx, hxk, hxb⟩
+    · rename_i it' hit'
+      have hk' : it'.key = k' := by simpa using List.find?_some (p := fun (i : Item) => i.key == k') hit'
+      split
+      · exact ⟨x, hx, hxk, hxb⟩
+      · by_cases e : k' = k
+        · subst e; rw [hv, hs] at hit'; cases hit'
+          exact ⟨it, List.mem_append_right _ (by simp), hik, Or.inr rfl⟩
+        · refine ⟨x, List.mem_append_left _ (List.mem_filter.2 ⟨hx, ?_⟩), hxk, hxb⟩
+          simp only [bne_iff_ne, ne_eq, hxk, hk']; exact fun h => e h.symm
+  have hit : ∀ (v : Dev) (f : List Item), v.store = dv.store → P (upFile v f k) := by
+    intro v f hv
+    unfold upFile
+    rw [hv, hs]
+    simp only
+    split
+    · rename_i h
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
+      obtain ⟨x, hx, hxk⟩ := List.any_eq_true.1 h.1
+      exact ⟨x, hx, by simpa using hxk, Or.inl h.2⟩
+    · exact ⟨it, List.mem_append_right _ (by simp), hik, Or.inr rfl⟩
+  have fold : ∀ (v : Dev) (ks : List Key) (f : List Item), v.store = dv.store → (k ∈ ks ∨ P f) →
+      P (ks.foldl (upFile v) f) := by
+    intro v ks
+    induction ks with
+    | nil => intro f _ h; exact h.resolve_left (by simp)
+    | cons k' ks ih =>
+      intro f hv h
+      apply ih _ hv
+      rcases h with h | h
+      · rcases List.mem_cons.1 h with rfl | h
+        · exact Or.inr (hit v f hv)
+        · exact Or.inl h
+      · exact Or.inr (keep v f k' hv h)
+  unfold flushFilesDev
+  simp only
+  constructor
+  · simp [List.mem_filter, ht, hr, hheld, hh, hu]
+  · exact fold _ _ _ hst (Or.inl (by
+      unfold goes; exact List.mem_filter.2 ⟨hqu k hq, by simp [ht, hr, hheld, hh, hu]⟩))
+
+/-- Files sent and what `rmt` keeps of them go together: a game with no progress
+on Drive but this device's own has none after more of it is sent. -/
+theorem foldl_sent_own (v : Dev) (g : Nat) : ∀ (ks : List Key) (f r : List Item),
+    (∀ j ∈ f, j.game = g → j.kind ≠ 0 → j ∈ r) →
+    ∀ j ∈ ks.foldl (upFile v) f, j.game = g → j.kind ≠ 0 → j ∈ ks.foldl (noteSent v) r := by
+  intro ks
+  induction ks with
+  | nil => intro f r h; exact h
+  | cons k ks ih =>
+    intro f r h
+    apply ih
+    intro j hj hg hk0
+    unfold upFile at hj
+    unfold noteSent
+    cases hit : v.store.find? (fun i => i.key == k) with
+    | none => simp only [hit] at hj ⊢; exact h j hj hg hk0
+    | some it =>
+      simp only [hit] at hj ⊢
+      have hik : it.key = k := by simpa using List.find?_some (p := fun (i : Item) => i.key == k) hit
+      have hkind : it.kind = k.2 := by rw [← hik]; rfl
+      by_cases hz : k.2 = 0
+      · simp only [hz, beq_self_eq_true, ↓reduceIte]
+        split at hj
+        · exact h j hj hg hk0
+        · rcases mem_putItem hj with hj | rfl
+          · exact h j hj hg hk0
+          · exact absurd (hkind.trans hz) hk0
+      · have hzb : (k.2 == 0) = false := by simpa using hz
+        simp only [hzb, Bool.and_false, Bool.false_eq_true, ↓reduceIte] at hj ⊢
+        simp only [putItem, List.mem_append, List.mem_filter, List.mem_singleton] at hj ⊢
+        rcases hj with ⟨hj, hne⟩ | hj
+        · exact Or.inl ⟨h j hj hg hk0, hne⟩
+        · exact Or.inr hj
+
+/-- **A game's own uploads never make it another's.** With no progress of it on
+Drive but this device's own when the upload pass starts, there is none when it
+ends, nor when it fails with any part of the queue sent (`flushHalf`): the next
+settling leaves the game under its name. -/
+theorem own_uploads_not_anothers (dv : Dev) (F : List Item) (lib : Lib) (g : Nat) (sent : List Key)
+    (h : driveProgress (flushPrePass dv F).2 (rmtLeft (flushPrePass dv F).1) g = false) :
+    driveProgress (flushFilesDev dv F lib).2 (flushFilesDev dv F lib).1.rmt g = false ∧
+    driveProgress (flushHalfDev dv F lib sent).2 (flushHalfDev dv F lib sent).1.rmt g = false := by
+  rw [progress_false_iff] at h
+  constructor <;> rw [progress_false_iff] <;> exact foldl_sent_own _ g _ _ _ h
+
+/-- A commit drops a marker only of a game its own settling left clear, that its
+upload pass took up, and that has nothing queued any more. -/
+theorem commit_drops_marker (dv : Dev) (lib : Lib) (rv : List Nat) (g : Nat) (h : g ∈ dv.marks)
+    (h' : g ∉ (flushCommitDev dv lib rv).marks) :
+    g ∈ dv.rest ∧ (∀ k ∈ dv.qUp, k.1 ≠ g) ∧ ∃ k ∈ dv.queued, k.1 = g := by
+  have hf : (dv.rest.contains g && !dv.qUp.any (fun k => k.1 == g) && dv.queued.any (fun k => k.1 == g)) = true := by
+    cases hc : (dv.rest.contains g && !dv.qUp.any (fun k => k.1 == g) && dv.queued.any (fun k => k.1 == g)) with
+    | true => rfl
+    | false => exact absurd (List.mem_filter.2 ⟨h, by rw [hc]; rfl⟩) h'
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at hf
+  obtain ⟨⟨h1, h2⟩, h3⟩ := hf
+  refine ⟨by simpa using h1, fun k hk e => ?_, ?_⟩
+  · have := List.any_eq_false.1 h2 k hk; simp [e] at this
+  · obtain ⟨k, hk, e⟩ := List.any_eq_true.1 h3; exact ⟨k, hk, by simpa using e⟩
+
+/-- **The marker goes only once the game's uploads are done**: when a flush's
+files pass and commit drop it, every record of the game that was queued is on
+Drive with this device's bytes (unless the merged library deletes the game,
+whose files then stay off Drive), and nothing of it is queued. -/
+theorem marker_goes_when_sent (dv : Dev) (F : List Item) (lib lib' : Lib) (rv : List Nat) (g : Nat)
+    (h : g ∈ dv.marks) (h' : g ∉ (flushCommitDev (flushFilesDev dv F lib).1 lib' rv).marks)
+    (k : Key) (it : Item) (hkg : k.1 = g) (hq : k ∈ dv.qUp)
+    (hs : dv.store.find? (fun i => i.key == k) = some it) (ht : tombed lib k = false) :
+    ∃ f ∈ (flushFilesDev dv F lib).2, f.key = k ∧ (k.2 = 0 ∨ f.blob = it.blob) := by
+  have hmk : (flushFilesDev dv F lib).1.marks = dv.marks := (prePass_queues dv F).2.2.1
+  obtain ⟨_, hnone, _⟩ := commit_drops_marker _ lib' rv g (hmk ▸ h) h'
+  have hnot : k ∉ (flushFilesDev dv F lib).1.qUp := fun hin => hnone k hin hkg
+  have hq1 : k ∈ (flushPrePass dv F).1.qUp := (prePass_queues dv F).2.2.2 k hq
+  have hfree : renamedAway lib k = false ∧ k.1 ∉ dv.held ∧
+      unseen (flushPrePass dv F).1 (flushPrePass dv F).2 k = false := by
+    refine ⟨?_, ?_, ?_⟩
+    · cases hr : renamedAway lib k with
+      | false => rfl
+      | true => exact absurd (List.mem_filter.2 ⟨hq1, by simp [ht, hr]⟩) hnot
+    · intro hh
+      have hheld := flushPrePass_held dv F
+      unfold flushPrePass at hheld
+      simp only at hheld
+      exact hnot (List.mem_filter.2 ⟨hq1, by simp [ht, hheld, hh]⟩)
+    · cases hu : unseen (flushPrePass dv F).1 (flushPrePass dv F).2 k with
+      | false => rfl
+      | true => exact absurd (List.mem_filter.2 ⟨hq1, by
+          simp only [Bool.and_eq_true, Bool.or_eq_true]
+          exact ⟨by rw [ht]; rfl, Or.inr hu⟩⟩) hnot
+  exact (held_blocks_no_other dv F lib k it hq hs ht hfree.1 hfree.2.1 hfree.2.2).2
+
+/-- **Nothing else takes a marker away**: a step that leaves a device with fewer
+of them is a flush's commit, a delete, or "Continue" on "removed on another
+device". No pull, rename, settling or failed flush loses one (it moves with its
+game). -/
+theorem marks_only_leave (s : St) (e : Ev) (d : Bool) :
+    (s.dev d).marks.length ≤ ((step s e).dev d).marks.length ∨
+    e = .flushCommit d ∨ (∃ g, e = .delete d g) ∨ e = .pullTombs d false := by
+  by_cases hd : e.dev ≠ d
+  · exact Or.inl (by rw [step_other_dev s e d hd]; exact Nat.le_refl _)
+  have hd : e.dev = d := by simpa using hd
+  subst hd
+  have mv : ∀ (M : Lib) (F : List Item) (th : Option Entry) (x : Dev) (g : Nat),
+      (moveAside M F th x g).marks.length = x.marks.length := by
+    intro M F th x g; unfold moveAside; split <;> simp
+  have sc : ∀ (D M : Lib) (F : List Item) (L : List Nat) (x : Dev),
+      (L.foldl (settleClash D M F) x).marks.length = x.marks.length := by
+    intro D M F L
+    induction L with
+    | nil => intro x; rfl
+    | cons g gs ih => intro x; simp only [List.foldl]; rw [ih]; exact mv M F _ x g
+  have sm : ∀ (D M : Lib) (R F : List Item) (L : List Nat) (x : Dev),
+      (L.foldl (settleMark D M R F) x).marks.length = x.marks.length := by
+    intro D M R F L
+    induction L with
+    | nil => intro x; rfl
+    | cons g gs ih =>
+      intro x; simp only [List.foldl]; rw [ih]
+      have h1 := mv M F (theirs D F g) x g
+      unfold settleMark
+      split
+      · split
+        · exact h1
+        · exact h1
+      · rfl
+  have st : ∀ (R : List Item) (D : Lib) (x : Dev), (settleDev R D x).marks.length = x.marks.length := by
+    intro R D x
+    unfold settleDev; simp only; rw [sc]; exact sm D _ R _ x.marks { x with held := [], rest := [] }
+  have pr : ∀ (lib : Lib) (R : List Item) (L : List Ren) (x : Dev),
+      (L.foldl (pullRename lib R) x).marks.length = x.marks.length := by
+    intro lib R L
+    induction L with
+    | nil => intro x; rfl
+    | cons r rs ih =>
+      intro x; simp only [List.foldl]; rw [ih]
+      unfold pullRename; split
+      · exact mv lib R none x r.src
+      · unfold remoteRename; split
+        · rfl
+        · simp only; split <;> simp
+  have pp := fun (x : Dev) (F : List Item) => (prePass_queues x F).2.2.1
+  cases e with
+  | flushCommit d => exact Or.inr (Or.inl rfl)
+  | delete d g => exact Or.inr (Or.inr (Or.inl ⟨g, rfl⟩))
+  | pullTombs d r =>
+    cases r with
+    | false => exact Or.inr (Or.inr (Or.inr rfl))
+    | true =>
+      left; simp only [Ev.dev, step]; split
+      · rw [dev_setDev_same]; unfold pullTombsDev; simp only; split
+        · exact Nat.le_refl _
+        · exact Nat.le_refl _
+      · exact Nat.le_refl _
+  | flushMerge d =>
+    left; simp only [Ev.dev, step]; split
+    · rw [dev_setDev_same]; exact Nat.le_of_eq (st _ _ _).symm
+    · exact Nat.le_refl _
+  | pullMerge d =>
+    left; simp only [Ev.dev, step]; split
+    · rw [dev_setDev_same]; exact Nat.le_of_eq (st _ _ _).symm
+    · exact Nat.le_refl _
+  | pullRenames d =>
+    left; simp only [Ev.dev, step]; split
+    · rw [dev_setDev_same]; exact Nat.le_of_eq (pr _ _ _ _).symm
+    · exact Nat.le_refl _
+  | flushFiles d =>
+    left; simp only [Ev.dev, step]; split
+    · cases d <;> exact Nat.le_of_eq (congrArg List.length (pp _ s.files).symm)
+    · exact Nat.le_refl _
+  | flushHalf d sent =>
+    left; simp only [Ev.dev, step]; split
+    · cases d <;> exact Nat.le_of_eq (congrArg List.length (pp _ s.files).symm)
+    · exact Nat.le_refl _
+  | restore d g blob =>
+    left; simp only [Ev.dev, step]; split
+    · rw [dev_setDev_same]; unfold restoreDev; simp only; unfold addUniq; split <;> simp
+    · exact Nat.le_refl _
+  | rename d a b =>
+    left; simp only [Ev.dev, step]; split
+    · cases d <;> simp [St.setDev, St.dev, renameDev]
+    · exact Nat.le_refl _
+  | download d g =>
+    left; simp only [Ev.dev, step]
+    have dl : ∀ (x : Dev) (F : List Item) (g n : Nat), (downloadDev x F g n).marks = x.marks := by
+      intro x F g n; dsimp only [downloadDev]; split <;> rfl
+    cases d <;> exact Nat.le_of_eq (congrArg List.length (dl _ s.files g s.now).symm)
+  | pullSave d g =>
+    left; simp only [Ev.dev, step]; rw [dev_setDev_same]; unfold pullSaveDev
+    repeat' split
+    all_goals exact Nat.le_refl _
+  | pullScan d =>
+    left; simp only [Ev.dev, step]; rw [dev_setDev_same]; unfold pullScanDev; split <;> exact Nat.le_refl _
+  | _ d =>
+    left; simp only [Ev.dev, step]
+    repeat' split
+    all_goals first | exact Nat.le_refl _ | (cases d <;> exact Nat.le_refl _)
+
+/-- The account's game 1 (ROM 10, save 11) is on Drive; device 1 has the same
+ROM, never synced, and restores an export's save (21) into it. -/
+def setupRest : List Ev := [.importRom false 1 10, .play false 1 11] ++ flush false ++
+  [.importRom true 1 10, .restore true 1 21]
+
+/-- **The same ROM restored beside the account's stays another game**
+(web/tests/recovery.test.mjs, "restore into a device that has not pulled yet
+preserves existing Drive progress"): it moves to a free name, goes up under it,
+and its marker goes; Drive's game 1 and its save are untouched. -/
+theorem restored_moves_aside :
+    let s := run init (setupRest ++ flush true)
+    s.d1.store = [⟨2, 0, 10⟩, ⟨2, 1, 21⟩] ∧ s.d1.marks = [] ∧ s.d1.qUp = [] ∧
+    s.files = [⟨1, 0, 10⟩, ⟨1, 1, 11⟩, ⟨2, 0, 10⟩, ⟨2, 1, 21⟩] := by
+  decide
+
+/-- With nothing of that name on Drive it keeps its name. -/
+theorem restored_keeps_name :
+    let s := run init ([.importRom true 1 10, .restore true 1 21] ++ flush true)
+    s.d1.store = [⟨1, 0, 10⟩, ⟨1, 1, 21⟩] ∧ s.d1.marks = [] ∧ s.files = [⟨1, 0, 10⟩, ⟨1, 1, 21⟩] := by
+  decide
+
+/-- **A restored game that cannot move yet is held alone** (recovery.test.mjs, "a
+restored game that cannot move aside holds back only itself"): another game's
+save goes up in the same flush; once it can move, the next flush moves it. -/
+theorem restored_held_alone :
+    let s := run init (setupRest ++ [.importRom true 5 50, .play true 5 51, .blockMoves true true] ++ flush true)
+    let s2 := run s ([.blockMoves true false] ++ flush true)
+    s.d1.held = [1] ∧ s.d1.marks = [1] ∧ s.d1.store = [⟨1, 0, 10⟩, ⟨1, 1, 21⟩, ⟨5, 0, 50⟩, ⟨5, 1, 51⟩] ∧
+    s.files = [⟨1, 0, 10⟩, ⟨1, 1, 11⟩, ⟨5, 0, 50⟩, ⟨5, 1, 51⟩] ∧
+    s2.d1.marks = [] ∧ s2.d1.store.map (·.game) = [6, 6, 5, 5] ∧ (⟨1, 1, 11⟩ : Item) ∈ s2.files ∧
+    (⟨6, 1, 21⟩ : Item) ∈ s2.files := by
+  decide
+
+/-- **A first sync that fails half-way leaves the restored game under its name**
+(recovery.test.mjs, "uploads that fail half-way leave the restored game under its
+name"). Nothing of the name is on Drive; the flush gets the save up and dies
+before the ROM. The marker stays, and the next flush finds on Drive a save it
+left there itself, sends the rest and drops the marker. Asked without `rmt` the
+same listing is a conflict: the game would move to a second name beside its own
+save. -/
+theorem regress_half_failed_flush :
+    let s1 := run init [.importRom true 1 10, .restore true 1 21, .flushRead true, .flushMerge true,
+      .flushHalf true [(1, 1)]]
+    let s2 := run s1 (flush true)
+    s1.files = [⟨1, 1, 21⟩] ∧ s1.d1.marks = [1] ∧ s1.d1.qUp = [(1, 0)] ∧
+    restConflict s1.lib s1.files s1.files { s1.d1 with rmt := [] } 1 = true ∧
+    s2.d1.store = [⟨1, 0, 10⟩, ⟨1, 1, 21⟩] ∧ s2.d1.marks = [] ∧
+    s2.files = [⟨1, 1, 21⟩, ⟨1, 0, 10⟩] := by
+  decide
+
+/-- **Nor does a save made during its first sync move it**: the 5 s autosave of
+the restored game, being played, queues again after its upload, so the marker
+outlives a flush that sent everything; the pull and the flush after it find only
+this device's own save. The failure above, with nothing failing. -/
+theorem regress_saved_during_first_sync :
+    let s1 := run init ([.importRom true 1 10, .restore true 1 21, .flushRead true, .flushMerge true,
+      .flushFiles true, .play true 1 22, .flushWrite true, .flushCommit true])
+    let s2 := run s1 (pull true ++ flush true)
+    s1.d1.marks = [1] ∧ restConflict s1.lib s1.files s1.files { s1.d1 with rmt := [] } 1 = true ∧
+    s2.d1.store = [⟨1, 0, 10⟩, ⟨1, 1, 22⟩] ∧ s2.d1.marks = [] ∧ s2.files = [⟨1, 0, 10⟩, ⟨1, 1, 22⟩] := by
+  decide
+
+/-- Another device's save landing after this one's upload is still another's:
+the restored game moves aside, and Drive's save (99) stays. -/
+theorem restored_aside_from_later_write :
+    let s1 := run init [.importRom true 1 10, .restore true 1 21, .flushRead true, .flushMerge true,
+      .flushHalf true [(1, 1)]]
+    let s2 := run { s1 with files := putItem s1.files ⟨1, 1, 99⟩ } (flush true)
+    s2.d1.store = [⟨2, 0, 10⟩, ⟨2, 1, 21⟩] ∧ (⟨1, 1, 99⟩ : Item) ∈ s2.files := by
+  decide
+
+/-- What `rmt` also lets through: the account's save (11) came down here before
+the restore, so the player was asked and chose Replace. The restored save (21)
+is then the game's newest, as any save would be; the one replaced is kept here
+(`keptSaveKey`, not a kind here). -/
+theorem obs_restore_over_pulled_save_replaces :
+    let s := run init ([.importRom false 1 10, .play false 1 11] ++ flush false ++ [.importRom true 1 10] ++
+      pullS true [1] ++ [.restore true 1 21] ++ flush true)
+    s.d1.store = [⟨1, 0, 10⟩, ⟨1, 1, 21⟩] ∧ s.files = [⟨1, 0, 10⟩, ⟨1, 1, 21⟩] := by
+  decide
+
+/-- **A held game's queued delete waits with it** (recovery.test.mjs, "a reset of
+a restored game that cannot move aside yet spares the account's save"). The save
+of the restored game is reset (or a restore over it left a state out), and at the
+flush the game cannot move: the delete pass passes the key by, as the upload pass
+does, and it stays queued. When the game can move, the delete goes with it and
+Drive keeps the account's 11. -/
+theorem regress_held_delete_takes_drive_copy :
+    let s := run init (setupRest ++ [.reset true 1, .blockMoves true true] ++ flush true)
+    let s2 := run s ([.blockMoves true false] ++ flush true)
+    s.d1.held = [1] ∧ s.d1.qDel = [(1, 1)] ∧ s.files = [⟨1, 0, 10⟩, ⟨1, 1, 11⟩] ∧
+    s2.d1.qDel = [] ∧ s2.d1.store = [⟨2, 0, 10⟩] ∧ s2.files = [⟨1, 0, 10⟩, ⟨1, 1, 11⟩, ⟨2, 0, 10⟩] := by
+  decide
+
+/-- **A restored game renamed before its first sync leaves the account's own under
+the old name** (recovery.test.mjs, the test of that name). Drive's game 1 is not
+this device's (`ours` false): no Drive rename, no marker; the game goes up as 2,
+and the pull after lists both. `rename_unsynced_spares_drive` is the general
+statement. -/
+theorem regress_rename_restored_takes_drive_copy :
+    let s := run init (setupRest ++ [.rename true 1 2] ++ flush true)
+    let s2 := run s (pullS true [1, 2])
+    s.files = [⟨1, 0, 10⟩, ⟨1, 1, 11⟩, ⟨2, 0, 10⟩, ⟨2, 1, 21⟩] ∧ s.d1.marks = [] ∧ s.lib.ren = [] ∧
+    s2.d1.store = [⟨2, 0, 10⟩, ⟨2, 1, 21⟩] ∧ names s2.d1.recent = [2, 1] := by
+  decide
+
+/-- The same rename while a sync runs. Its listing has the account's game 1: not
+this device's. With nothing of the name on Drive it is, and the rename goes to
+Drive, the library that sync wrote having the old name. -/
+theorem rename_during_flush :
+    let race : List Ev := [.flushRead true, .flushMerge true, .rename true 1 2, .flushFiles true,
+      .flushWrite true, .flushCommit true]
+    let s := run init (setupRest ++ race ++ flush true)
+    let s' := run init ([.importRom true 1 10] ++ race ++ flush true)
+    s.files = [⟨1, 0, 10⟩, ⟨1, 1, 11⟩, ⟨2, 0, 10⟩, ⟨2, 1, 21⟩] ∧ s.lib.ren = [] ∧
+    s'.files = [⟨2, 0, 10⟩] ∧ names s'.lib.recents = [2] := by
+  decide
+
+/-- **A game deleted, added again and restored keeps its name** (recovery.test.mjs,
+the test of that name), the delete synced or not: the entry added since
+overrules the tombstone in the merge the settling asks. Asked of the library read
+alone, it moved to 2 beside nothing. -/
+theorem regress_restored_after_delete_moves_aside :
+    let s1 := run init ([.importRom true 1 10, .play true 1 11] ++ flush true ++ [.delete true 1])
+    let again : List Ev := [.importRom true 1 10, .restore true 1 21] ++ flush true
+    let s := run s1 (flush true ++ again)
+    let s' := run s1 again
+    s.d1.store = [⟨1, 0, 10⟩, ⟨1, 1, 21⟩] ∧ s.files = [⟨1, 0, 10⟩, ⟨1, 1, 21⟩] ∧ s.d1.marks = [] ∧
+    s'.d1.store = [⟨1, 0, 10⟩, ⟨1, 1, 21⟩] ∧ s'.files = [⟨1, 0, 10⟩, ⟨1, 1, 21⟩] ∧ s'.d1.marks = [] := by
+  decide
+
+/-- **After a pull, a game never synced is still not `ours`** (recovery.test.mjs, "a game
+added after a pull, restored and renamed leaves the account's own"). The pull lists
+the account's game 1 here, and writes down its ROM's `modifiedTime` with every
+other's; the file is added, an export restored into it, and it is renamed before the
+next flush. Asked of `rmt` too, `ours` was true, and the restored save (21) went over
+the account's (11). -/
+theorem regress_rename_restored_after_pull_takes_drive_copy :
+    let s1 := run init ([.importRom false 1 10, .play false 1 11] ++ flush false ++ pull true ++
+      [.importRom true 1 10, .restore true 1 21])
+    let s := run s1 ([.rename true 1 2] ++ flush true ++ pullS true [1, 2])
+    ours s1.d1 1 = false ∧
+    s.files = [⟨1, 0, 10⟩, ⟨1, 1, 11⟩, ⟨2, 0, 10⟩, ⟨2, 1, 21⟩] ∧ s.lib.ren = [] ∧
+    names s.d1.recent = [2, 1] ∧ s.d1.store = [⟨2, 0, 10⟩, ⟨2, 1, 21⟩] := by
+  decide
+
+/-- **...nor is one held through the pull** ("another ROM of the same name, held through
+a pull and then renamed, leaves the account's own"): both games are whole on Drive. -/
+theorem regress_rename_held_after_pull_takes_drive_copy :
+    let s := run init (setupY ++ [.blockMoves true true] ++ pull true ++
+      [.blockMoves true false, .rename true 1 2] ++ flush true)
+    s.files = [⟨1, 0, 10⟩, ⟨1, 1, 11⟩, ⟨2, 0, 20⟩, ⟨2, 1, 21⟩] ∧ s.d1.store = [⟨2, 0, 20⟩, ⟨2, 1, 21⟩] ∧
+    s.lib.ren = [] := by
+  decide
+
+/-- **A restore after the ROM's own flush is marked too** ("a restore after the ROM alone
+has synced leaves the account's save"). The flush finds the ROM on Drive already,
+which puts it in `sigs`; no pull has brought the save. The marker does not ask: the
+restored game moves aside, or, renamed first (`s'`), is not `ours` while the marker
+stands. -/
+theorem regress_restored_after_rom_flush_takes_drive_copy :
+    let s1 := run init ([.importRom false 1 10, .play false 1 11] ++ flush false ++ [.importRom true 1 10] ++
+      flush true ++ [.restore true 1 21])
+    let s := run s1 (flush true)
+    let s' := run s1 ([.rename true 1 2] ++ flush true)
+    (1, 0) ∈ s1.d1.sigs ∧ s1.d1.marks = [1] ∧
+    s.files = [⟨1, 0, 10⟩, ⟨1, 1, 11⟩, ⟨2, 0, 10⟩, ⟨2, 1, 21⟩] ∧ s.d1.marks = [] ∧
+    s'.files = [⟨1, 0, 10⟩, ⟨1, 1, 11⟩, ⟨2, 0, 10⟩, ⟨2, 1, 21⟩] ∧ s'.lib.ren = [] := by
+  decide
+
+/-- **The settling sees where the queued renames lead** ("a restore under a name one of
+the account's games is being renamed to leaves that game's save"). The account's
+game 1 is a tile here, renamed to 2; before that reaches Drive its file is added
+under 2 and an export restored into it. Drive has nothing named 2 yet, `files` has:
+the restored game moves to 3, and the rename brings the account's to 2. -/
+theorem regress_restored_where_a_rename_lands :
+    let s1 := run init ([.importRom false 1 10, .play false 1 11] ++ flush false ++ pull true ++
+      [.rename true 1 2, .importRom true 2 10, .restore true 2 21])
+    let s := run s1 (flush true)
+    s1.d1.marks = [2] ∧ s1.files = [⟨1, 0, 10⟩, ⟨1, 1, 11⟩] ∧
+    s.files = [⟨2, 0, 10⟩, ⟨2, 1, 11⟩, ⟨3, 0, 10⟩, ⟨3, 1, 21⟩] ∧ names s.d1.recent = [3, 2] := by
+  decide
+
+/-- **No game moves aside onto a name deleted here** (the test "a restored game moved
+aside does not move onto a name that was deleted"): with the delete of game 2 still to be
+sent, the restored game goes to 3, and keeps what it has. Moved to 2, it was older
+than the tombstone, and went with it. -/
+theorem regress_moved_aside_onto_deleted_name :
+    let s := run init (setupRest ++ [.importRom true 2 20, .delete true 2] ++ flush true)
+    let s2 := run s (pull true)
+    s.d1.store = [⟨3, 0, 10⟩, ⟨3, 1, 21⟩] ∧
+    s.files = [⟨1, 0, 10⟩, ⟨1, 1, 11⟩, ⟨3, 0, 10⟩, ⟨3, 1, 21⟩] ∧ s2.d1.store = s.d1.store := by
+  decide
+
+/-- **...or on another device**, an ordinary clash asking the same library. -/
+theorem regress_clash_moved_onto_deleted_name :
+    let s := run init ([.importRom true 1 20, .play true 1 21, .importRom false 1 10, .importRom false 2 30] ++
+      flush false ++ [.delete false 2] ++ flush false ++ flush true)
+    let s2 := run s (pull true)
+    s.d1.store = [⟨3, 0, 20⟩, ⟨3, 1, 21⟩] ∧ s.files = [⟨1, 0, 10⟩, ⟨3, 0, 20⟩, ⟨3, 1, 21⟩] ∧
+    s2.d1.store = s.d1.store := by
+  decide
+
+/-- **The name a game moved aside from is the account's here at once** ("a restored
+game moved aside cannot be renamed back over the account's"): listed by the move
+itself, not by the next pull, so `renameGame` refuses it. Allowed, the flush dropped
+the moved game's files as duplicates of the account's. -/
+theorem regress_renamed_onto_drives_name :
+    let s := run init (setupRest ++ flush true)
+    names s.d1.recent = [2, 1] ∧ renameOk s.d1 2 1 = false ∧ step s (.rename true 2 1) = s := by
+  decide
+
+/-- **A save by the file of a game only on Drive does not replace the account's**
+(recovery.test.mjs, the test of that name; no restore in it). The game is a tile
+here, its file is added, and the flush after knows the ROM as Drive's. Its first
+save (22) stays queued, Drive having one (11) this device has never had; the pull
+brings that down (keeping 22 aside, `Keep`'s), and what is played from there goes up. -/
+theorem regress_added_file_takes_drive_save :
+    let s1 := run init ([.importRom false 1 10, .play false 1 11] ++ flush false ++ pull true ++
+      [.importRom true 1 10] ++ flush true ++ [.play true 1 22] ++ flush true)
+    let s2 := run s1 (pullS true [1])
+    let s3 := run s2 ([.play true 1 23] ++ flush true)
+    s1.files = [⟨1, 0, 10⟩, ⟨1, 1, 11⟩] ∧ s1.d1.qUp = [(1, 1)] ∧
+    s2.d1.store = [⟨1, 0, 10⟩, ⟨1, 1, 11⟩] ∧
+    s3.files = [⟨1, 0, 10⟩, ⟨1, 1, 23⟩] ∧ s3.d1.qUp = [] := by
+  decide
+
+/-- What `files` does not see, the upload pass holds back: of two renames queued one
+after the other (1 to 2 to 3) it has the first alone, so a game restored under 3
+keeps the name. Its save (21) is not sent over the account's, and the next pull
+settles it with the files where they are. (A save state is not held back: see the
+header.) -/
+theorem obs_restored_where_a_second_rename_lands :
+    let s1 := run init ([.importRom false 1 10, .play false 1 11] ++ flush false ++ pull true ++
+      [.rename true 1 2, .rename true 2 3, .importRom true 3 10, .restore true 3 21] ++ flush true)
+    let s := run s1 (pullS true [3, 4] ++ flush true)
+    s1.files = [⟨3, 0, 10⟩, ⟨3, 1, 11⟩] ∧ s1.d1.marks = [3] ∧ s1.d1.qUp = [(3, 1)] ∧
+    (⟨3, 1, 11⟩ : Item) ∈ s.files ∧ (⟨4, 1, 21⟩ : Item) ∈ s.files ∧ s.d1.marks = [] := by
+  decide
+
+/-- **Fixed (1d3a4f36c): a rename that is not `ours` forgets what synced under the
+old name**, so the next file of that name is one that never synced. The ROM of game 1
+goes up alone, an export is restored into it, and it is renamed; another game (ROM 20)
+is then added under 1. The settling sees the clash and moves it to 3, and the
+account's save (11) stays. Before, `sigs` still had `(1, 0)`: the pull put 11 under
+the other ROM, and the next save there went over it on Drive. -/
+theorem regress_sig_left_by_rename_hides_clash :
+    let s1 := run init ([.importRom false 1 10, .play false 1 11] ++ flush false ++ [.importRom true 1 10] ++
+      flush true ++ [.restore true 1 21])
+    let s2 := run s1 [.rename true 1 2]
+    let s3 := run s2 ([.importRom true 1 20, .play true 1 22] ++ flush true ++ pullS true [1, 2, 3])
+    let s4 := run s3 ([.play true 3 23] ++ flush true)
+    (1, 0) ∈ s1.d1.sigs ∧ (1, 0) ∉ s2.d1.sigs ∧
+    (⟨3, 0, 20⟩ : Item) ∈ s3.d1.store ∧ (⟨3, 1, 22⟩ : Item) ∈ s3.d1.store ∧
+    (∀ i ∈ s3.d1.store, i.game ≠ 1) ∧
+    (⟨1, 0, 10⟩ : Item) ∈ s4.files ∧ (⟨1, 1, 11⟩ : Item) ∈ s4.files ∧ (⟨3, 1, 23⟩ : Item) ∈ s4.files := by
+  decide
+
+/-! #### Still open -/
+
+/-- **Counterexample: a tile renamed onto a name another device has just added loses its
+save.** `renameGame` refuses the names this device knows, and it has not pulled since
+device 0 added a game 2. The rename pass finds Drive holding both names, takes 1 for
+the leftover of the same rename made elsewhere, and deletes it: the save 11 is not on
+Drive, nor was it ever here. It is left only on a device that has played it. No
+restore, and no unsynced game, is needed. -/
+theorem bug_tile_renamed_onto_new_name_takes_save :
+    let s := run init ([.importRom false 1 10, .play false 1 11] ++ flush false ++ pull true ++
+      [.importRom false 2 30, .play false 2 31] ++ flush false ++ [.rename true 1 2] ++ flush true)
+    s.files = [⟨2, 0, 30⟩, ⟨2, 1, 31⟩] ∧ s.d1.store = [] ∧ names s.lib.recents = [2] := by
+  decide
+
+/-- **Counterexample: a game of this device's own, renamed so, takes the other's save.**
+Its `sigs` followed the rename, so the settling sees no clash and the upload pass a
+save it has had: played on, it goes over device 0's (11), and Drive has one game's
+ROM (10) with the other's save (22). Not played (`s'`), its own save (21) goes: the
+rename pass deletes Drive's, and the pull writes device 0's over the one here, which
+had synced, so none is kept. -/
+theorem bug_renamed_onto_new_name_takes_save :
+    let s1 := run init ([.importRom true 1 20, .play true 1 21] ++ flush true ++
+      [.importRom false 2 10, .play false 2 11] ++ flush false ++ [.rename true 1 2])
+    let s := run s1 ([.play true 2 22] ++ flush true)
+    let s' := run s1 (flush true ++ pullS true [2])
+    s.files = [⟨2, 0, 10⟩, ⟨2, 1, 22⟩] ∧
+    s'.files = [⟨2, 0, 10⟩, ⟨2, 1, 11⟩] ∧ s'.d1.store = [⟨2, 0, 20⟩, ⟨2, 1, 11⟩] := by
+  decide
+
+/-- What `unseen_stays` leaves out, a delete asked for: the file of the account's game
+is added, played and its save reset, all before a pull. The reset is of the name, so
+the account's save (11), which the player never saw here, is what the flush deletes. -/
+theorem obs_reset_before_pull_takes_drive_save :
+    let s := run init ([.importRom false 1 10, .play false 1 11] ++ flush false ++
+      [.importRom true 1 10, .play true 1 22, .reset true 1] ++ flush true)
+    s.files = [⟨1, 0, 10⟩] := by
+  decide
+
+/-- **Counterexample: a rename that is not `ours` leaves the old name in the
+library.** A pull writes the library with a game whose files have yet to go up;
+renamed then, no marker says so, and the library keeps the old name (1) as a
+second game with no file behind it, a tile on every device. Nothing is lost. -/
+theorem bug_rename_leaves_listed_name :
+    let s := run init ([.importRom true 1 10] ++ pull true ++ [.rename true 1 2] ++ flush true ++
+      pull true ++ flush true)
+    s.files = [⟨2, 0, 10⟩] ∧ names s.lib.recents = [2, 1] ∧ names s.d1.recent = [2, 1] := by
+  decide
+
+/-- ...and so does the second of two renames, the first of which was `ours` only
+for the sync it ran in. (Where that sync's upload was on the wire, Drive also
+keeps the ROM a second time, under the name between.) -/
+theorem bug_second_rename_leaves_first_name :
+    let s := run init ([.importRom true 1 10, .pullRead true, .pullMerge true, .rename true 1 2,
+      .pullRenames true, .pullTombs true false, .pullCommit true, .pullWrite true, .rename true 2 3] ++
+      flush true ++ pull true)
+    s.files = [⟨3, 0, 10⟩] ∧ names s.lib.recents = [3, 2] ∧ names s.d1.recent = [3, 2] := by
+  decide
+
+/-- A synced game renamed away, then added again under the old name and restored
+before a sync, moves aside from its own former files: Drive still has them under
+the old name when the settling asks. The queued rename follows the moved game, so
+Drive's stay under 1 too. Nothing is lost. -/
+theorem obs_restored_after_rename_moves_aside :
+    let s := run init ([.importRom true 1 10, .play true 1 11] ++ flush true ++
+      [.rename true 1 2, .importRom true 1 10, .restore true 1 21] ++ flush true ++ pull true ++ flush true)
+    s.d1.store = [⟨2, 0, 10⟩, ⟨2, 1, 11⟩, ⟨3, 0, 10⟩, ⟨3, 1, 21⟩] ∧ names s.lib.recents = [3, 2] ∧
+    s.files.filter (·.game == 1) = [⟨1, 0, 10⟩, ⟨1, 1, 11⟩] := by
   decide
 
 /-! ## Layer 3: generations (a game deleted and loaded again)

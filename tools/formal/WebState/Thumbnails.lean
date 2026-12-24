@@ -128,6 +128,35 @@ modelled here.
 Checked again against 53a5d16c (2026-12-16): the pull keeps no save aside
 for a game loaded or loading when its download ends, and stamps a keep past
 the record there: no picture work.
+Followed to 0b731986b (the Save Center) and 62a2953bf. No event or step changed:
+* `loadRom` and `unloadGame` store the outgoing session, and ask if it will not
+  store (`flushOutgoingSession`), before the outgoing picture is taken: the
+  segments `loadBegin` and `unloadBegin` start at are after the answer, while
+  `currentOriginalName` is still the outgoing game's (a later load or close drops
+  this one). A player who stays is a load or a close that never begins, and
+  "Remove from this device" and a restore's Replace then stop too.
+* `persistAutoState` writes the session's picture ("sessionpic:") only once the
+  session is in, `showMainMenu` and the hide store the battery first, and a
+  restore writes "sessionpic:" and the states' own thumbnails: no "frame:" or
+  "art:" key (it queues the picture that is here for upload with the rest, as the
+  Sync button does: `upQ` follows only pictures stored). A copy a restore makes takes the game's box art (`placeRom`), as an
+  import does.
+* `renameGame` ends a session still being stored under the old name
+  (`retireSession`), as `deleteKeys` does: no picture of the library's.
+* `openTileMenu` reads one record fewer in its one `Promise.all`; the row it was
+  for is always there, as Save Center.
+* `pullSyncInner` reads the library before it settles name clashes, and settles
+  restored games too: one moves to a numbered name with its picture, or is held
+  and its pictures skipped, as a clash (DriveLibrary).
+Followed to fcf0c77cd. No event or step changed: a renamed game that never synced
+gives its old name back once it has moved (out of `renamedAway`, its queued
+deletes dropped), since a file of that name on Drive is another game's. The model
+keeps the name in `ren` and `delQ`, which stops a picture of it from being written.
+The code writes one a pull is downloading then: that of the account's game, whose
+tile the same pull adds, so not an orphan.
+Followed to 9b4be01fb. No event or step changed: a move aside also lists the
+account's game of the old name here at once (a tile, as a pull adds), and a synced
+picture no longer makes a rename one Drive hears of.
 
 ## Writers of "frame:<name>"
 * `storeLastFrame` (6383–6405): copies the wasm framebuffer

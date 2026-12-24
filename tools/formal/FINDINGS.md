@@ -1452,3 +1452,72 @@ refuse a ROM_BEGIN once `remoteRomLen` is set or the session is `inited`
 The one-HELLO rule drops nothing an honest friend sends: a HELLO goes once
 a session (`rbConnect`), and a resume or redial carries RESUME on the new
 channel, never HELLO, state or ROM (`LinkResume`'s header).
+
+## Save Center and the account's saves (2026-12-23, 1d3a4f36c)
+
+The nine web models that name `persistSave`, the sync passes or the sheets
+follow the Save Center branch (24b397872..1d3a4f36c). `DriveLibrary` gained
+the restore marker, the settling's look at Drive, `ours` and the hold.
+
+**High, fixed: a save on Drive replaced by one that never saw it.** The file
+of a game that is only on Drive is added here and saved in; the pull had left
+that save alone (Drive-only: on demand), so the flush sent this one over it.
+On main too. `uploadOne` holds such a save for the pull
+(`regress_added_file_takes_drive_save`; web/e2e/handoff.e2e.mjs, "the game's
+own file added and saved in"). Proved: `unseen_stays`, no flush, whole or
+half failed, replaces or deletes a file on Drive this device has never had,
+but for a delete or a rename queued of it. The code holds `save` and `save2`
+only; the model's `kind` 1 stands for states too, and says more of them than
+the code does.
+
+**High, fixed: a restored or never-synced game taken for the account's.**
+`regress_rename_restored_takes_drive_copy`,
+`regress_rename_restored_after_pull_takes_drive_copy`,
+`regress_rename_held_after_pull_takes_drive_copy`,
+`regress_restored_after_rom_flush_takes_drive_copy`,
+`regress_restored_where_a_rename_lands`,
+`regress_renamed_onto_drives_name`, `regress_held_delete_takes_drive_copy`,
+`regress_sig_left_by_rename_hides_clash`; moved onto a name whose tombstone
+then takes it, `regress_moved_aside_onto_deleted_name`,
+`regress_clash_moved_onto_deleted_name`,
+`regress_restored_after_delete_moves_aside`. Tests: web/tests/recovery.test.mjs,
+rename.test.mjs, library-races.test.mjs; ios/e2e/restore.mjs.
+
+**High, fixed: two saves lost to a race, one session left behind.**
+`SavePersistence.regress_passed_save_not_queued` (a save stored but passed by
+a later put was never queued), `regress_relaunch_overwrites_newer_save` and
+`GameLifecycle.regress_relaunch_session_off_battery` (a reset re-read the save
+while a newer one was landing), `Handoff.regress_renamed_game_leaves_session`
+(a checkpoint packing through a rename wrote a session under the old name).
+Tests: web/tests/saves.test.mjs, game-switch.test.mjs, ckpt-store.test.mjs.
+
+**Low, fixed: a held save kept the lamp on.** It counted as pending, so the
+status stayed "syncing" and Sync now disabled:
+`DriveSession.lamp_not_spinning_over_held`. And one copy was offered twice,
+the pull after finding the save without the session marked seen
+(web/tests/handoff.test.mjs; read, not modelled).
+
+**Open: a save lost.**
+- `bug_tile_renamed_onto_new_name_takes_save`,
+  `bug_renamed_onto_new_name_takes_save`: a game renamed onto a name another
+  device added since this one's last pull. The rename pass finds both on
+  Drive and takes the renamed files for duplicates.
+- Save states are not held: one saved before the first pull goes over the
+  account's in that slot. Held, the pull would write over this device's
+  instead, there being no kept state (replayed, no theorem).
+- A held `save2` gives way to Drive's with no copy kept: the pull keeps
+  `save:` aside alone (read).
+- `obs_reset_before_pull_takes_drive_save`: Reset Save Data before the first
+  pull deletes the account's save, never shown here. The player asked for a
+  delete, of what they could see.
+- As they were: `bug_second_replace_drops_first`,
+  `bug_open_during_keep_drops_first`, `bug_restore_then_pull_drops_switch_back`,
+  `bug_restore_during_pull_lost`.
+
+**Open: nothing lost.** `bug_rename_leaves_listed_name` and
+`bug_second_rename_leaves_first_name` leave an empty tile;
+`obs_restored_after_rename_moves_aside` and
+`obs_restored_where_a_second_rename_lands` number a name that was free;
+`obs_restore_over_pulled_save_replaces` is the player's own answer;
+`Modals.obs_sheet_reopened_under_restore_question` loses keyboard focus.
+`Handoff` does not model the hold; `DriveLibrary` does.

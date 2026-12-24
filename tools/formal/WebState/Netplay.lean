@@ -104,6 +104,22 @@ by the time it stood still), then the battery written (`mbc_save` /
 not modelled; the battery the core holds and writes is the same, so no
 state, event or step changed.
 
+Followed to 0b731986b (the Save Center) and 62a2953bf:
+* `loadRom` asks before it lets go of a game whose session will not store
+  (`flushOutgoingSession`), after it has ended an online session and before its
+  commit, and asks `abandoned()` again after the answer. A load the player takes
+  back (Stay) returns with nothing put and nothing named: its `loadCommit` never
+  comes, and the session it ended stays ended. So `launch` is enabled with a load
+  pending, which the later one replaces (its `nextLoadGen` drops the earlier).
+  An earlier moment is read in one transaction (`prepareMoment`) in place of
+  `dbGet(save:g)`; one that changed since, or a read that fails, ends the load
+  the same way. `dbGet(save:g)` is read again when the same game, still running,
+  stored a save meanwhile: `loadCommit` reads the store at the commit.
+* `persistSave` now returns what became of the save, and forgets its signature
+  when the put fails; `dbPutRoomy` is `putRoomy` around one `dbPut`. The first put
+  is still issued before either awaits anything, which is what rbTeardown's
+  ordering rests on.
+
 ## What is modelled
 
 * Sessions are numbered; `cur` is `net` (none = null). Sockets are numbered
@@ -511,7 +527,7 @@ def en (s : State) : Event → Bool
   | .rbStart => !s.dead && (curSess s).inited && !(curSess s).started
   | .rbProgress => !s.dead && s.rollbackMode
   | .disconnect => !s.dead && (curSess s).started
-  | .launch _ => !s.dead && s.loadPending.isNone
+  | .launch _ => !s.dead
   | .loadCommit => !s.dead && s.loadPending.isSome
   | .pagehide => !s.dead
 
