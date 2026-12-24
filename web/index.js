@@ -13407,6 +13407,7 @@ const syncVolumeUI = () => {
     s.classList.toggle("muted", off);
   }
   muteBtn.classList.toggle("muted", off);
+  menuVolume.classList.toggle("muted", off);
   muteBtn.title = muted ? "Unmute" : "Mute";
 };
 

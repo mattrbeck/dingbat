@@ -138,6 +138,10 @@
      dark UI look so amber/black/light are unchanged. */
   --chrome-ink: var(--text);
   --chrome-ink-dim: var(--text-dim);
+  /* The accent for words and glyphs on the bar itself; ink where the bar is
+     shell-coloured (below). -2 is the brighter one. */
+  --bar-accent: var(--accent);
+  --bar-accent-2: var(--accent-2);
   /* Top-bar status text: must contrast with the bar, which on device themes
      is the light shell, not the dark surface --text-dim is tuned for. */
   --status-ink: var(--chrome-ink-dim);
@@ -943,6 +947,45 @@
   --panel-stripe: rgba(24, 18, 10, 0.62);
 }
 
+/* Shell-coloured bars, where the accent melts (1.1 to 1.7:1): ink, and the
+   worded buttons take the icon buttons' face. */
+:root[data-theme="indigo"],
+:root[data-theme="atomic-purple"],
+:root[data-theme="glacier"],
+:root[data-theme="fuchsia"],
+:root[data-theme="kiwi"],
+:root[data-theme="dmg"],
+:root[data-theme="famicom"],
+:root[data-theme="daiei"] {
+  --bar-accent: var(--chrome-ink);
+  --bar-accent-2: var(--chrome-ink);
+}
+:root:is([data-theme="indigo"],
+  [data-theme="atomic-purple"],
+  [data-theme="glacier"],
+  [data-theme="fuchsia"],
+  [data-theme="kiwi"],
+  [data-theme="dmg"],
+  [data-theme="famicom"],
+  [data-theme="daiei"])
+  :is(#update-btn, #rb-disconnect:not(.armed)) {
+  background: linear-gradient(180deg, var(--chrome-btn-top), var(--chrome-btn-bottom));
+  border-color: var(--chrome-btn-border);
+}
+@media (hover: hover) {
+  :root:is([data-theme="indigo"],
+    [data-theme="atomic-purple"],
+    [data-theme="glacier"],
+    [data-theme="fuchsia"],
+    [data-theme="kiwi"],
+    [data-theme="dmg"],
+    [data-theme="famicom"],
+    [data-theme="daiei"])
+    :is(#update-btn:not(:disabled), #rb-disconnect:not(.armed)):hover {
+    background: linear-gradient(180deg, var(--chrome-btn-hover-top), var(--chrome-btn-hover-bottom));
+  }
+}
+
 /* Shell-coloured themes: the idle bar buttons are light, so an on one is a
    dark accent-tinted well, which already stands out; the lit fill would sit
    at the idle buttons' lightness. */
@@ -1707,7 +1750,7 @@ body:not(.running) .cart-btn {
 }
 
 #hle-indicator.on {
-  color: var(--accent);
+  color: var(--bar-accent);
 }
 
 /* Channels muted reminder (Settings › Audio › Channels). Chrome ink, never
@@ -1774,15 +1817,18 @@ body:not(.running) #channels-indicator {
   flex: 0 0 auto;
 }
 
-#mute-btn .ico-mute {
+#volume-control .ico-mute,
+.menu-volume .ico-mute {
   display: none;
 }
 
-#mute-btn.muted .ico-vol {
+#mute-btn.muted .ico-vol,
+.menu-volume.muted .ico-vol {
   display: none;
 }
 
-#mute-btn.muted .ico-mute {
+#mute-btn.muted .ico-mute,
+.menu-volume.muted .ico-mute {
   display: block;
 }
 
@@ -1948,9 +1994,10 @@ body:not(.lib-has-games) #account-slot {
   --mark-size: 11px;
 }
 
+/* Not the bar's colour: on a shell-coloured bar the tick melts. */
 #account-btn[data-sync="ok"] #account-badge {
   display: block;
-  background: var(--topbar-bottom);
+  background: var(--bg);
   animation: overlay-in var(--t-quick) var(--ease-out);
 }
 
@@ -1986,8 +2033,8 @@ body:not(.lib-has-games) #account-slot {
   inset: 2px;
   border-radius: 50%;
   border: 2px solid transparent;
-  border-top-color: var(--accent);
-  border-right-color: var(--accent);
+  border-top-color: var(--bar-accent);
+  border-right-color: var(--bar-accent);
   animation: acct-spin 1s linear infinite, overlay-in var(--t-quick) var(--ease-out);
 }
 
@@ -2208,7 +2255,7 @@ body:not(.lib-has-games) #account-slot {
   padding: 6px 12px;
   font-size: 12.5px;
   font-weight: 600;
-  color: var(--accent-2);
+  color: var(--bar-accent-2);
   background: rgba(var(--accent-rgb), 0.08);
   border: 1px solid rgba(var(--accent-rgb), 0.32);
   border-radius: 999px;
@@ -2241,7 +2288,7 @@ body:not(.lib-has-games) #account-slot {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--accent);
+  background: var(--bar-accent);
   box-shadow: 0 0 8px var(--accent);
   animation: pulse 1.8s ease-in-out infinite;
 }
@@ -8917,7 +8964,7 @@ body.running.rollback-mode.link-gb .link-pane canvas {
   border-radius: var(--radius-sm);
   background: rgba(var(--accent-rgb), 0.14); /* pre-Safari-16.2 fallback */
   background: color-mix(in srgb, var(--accent) 14%, transparent);
-  color: var(--accent);
+  color: var(--bar-accent);
   font-size: 12.5px;
   font-weight: 600;
   letter-spacing: 0.02em;
@@ -9948,7 +9995,7 @@ body.net-mode #saves-modal .modal-toggle-row:has(#reset-save-slot) {
   background: none;
   font: inherit;
   font-size: 12px;
-  color: var(--text-faint);
+  color: var(--status-ink);
   cursor: pointer;
   white-space: nowrap;
   animation: overlay-in var(--t-quick) var(--ease-out);
@@ -9972,7 +10019,7 @@ body.net-mode #saves-modal .modal-toggle-row:has(#reset-save-slot) {
   stroke-linejoin: round;
 }
 #sync-indicator:hover {
-  color: var(--text-dim);
+  color: var(--chrome-ink);
 }
 .sync-spin {
   transform-origin: center;

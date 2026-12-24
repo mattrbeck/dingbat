@@ -585,8 +585,9 @@ struct TopBar: View {
                 .accessibilityLabel("Muted channels")
             }
             if settings.mp2kHle && session.mp2kAvailable && !(link.linked || session.twoPlayer) {
+                let on = session.hleActive && !session.hleSessionOff
                 BarIconButton(system: "music.note", label: "Enhanced music",
-                              active: session.hleActive && !session.hleSessionOff, quiet: true, saysOn: true) {
+                              active: on, quiet: true, saysOn: on) {
                     session.hleSessionOff.toggle()
                     session.applyHle()
                     model.toast(session.hleSessionOff ? "Enhanced music off for this game"
@@ -646,10 +647,19 @@ struct LinkDisconnectPill: View {
                 Text(armed ? "Disconnect?" : wide ? "Disconnect Link Cable" : "Disconnect")
             }
             .font(.system(size: 12, weight: .semibold))
-            .foregroundColor(armed ? palette.dangerInk : palette.accent)
+            .foregroundColor(armed ? palette.dangerInk : palette.barAccentC)
             .padding(.horizontal, 12)
             .frame(height: 28)
-            .background(Group { if !armed { Capsule().fill(palette.accentGlow.opacity(0.4)) } })
+            .background(Group {
+                // On a shell-coloured bar, the icon buttons' face.
+                if !armed && palette.barAccent != nil {
+                    Capsule().fill(LinearGradient(colors: [palette.chromeBtnTop, palette.chromeBtnBottom],
+                                                  startPoint: .top, endPoint: .bottom))
+                        .overlay(Capsule().stroke(palette.chromeBtnBorder, lineWidth: 1))
+                } else if !armed {
+                    Capsule().fill(palette.accentGlow.opacity(0.4))
+                }
+            })
             .armedFill(armed, Capsule())
         }
         .accessibilityLabel(armed ? "Disconnect?" : "Disconnect link cable")
@@ -690,10 +700,12 @@ struct BarIconButton: View {
     /// On is a coloured glyph, off a faded one, and the face never lights
     /// (web #hle-indicator): for a button that stays on all game.
     var quiet = false
-    /// VoiceOver hears "selected" while it is on: for a button whose label
-    /// stays the same either way (Enhanced music, the DS swap), where Mute's
-    /// says it already ("Unmute").
+    /// On, for VoiceOver ("selected"): for a button whose label stays the
+    /// same either way (Enhanced music, the DS swap), where Mute's says it
+    /// already ("Unmute").
     var saysOn = false
+    /// The glyph upside down (the DS swap, on).
+    var flipped = false
     var dot = false
     var width: CGFloat = 34
     let action: () -> Void
@@ -708,8 +720,9 @@ struct BarIconButton: View {
                 // A glyph that changes (Pause to Play) gives way to the next.
                 Image(systemName: system)
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(quiet ? (active ? palette.barQuietOnC : palette.chromeInk.opacity(0.4))
+                    .foregroundColor(quiet ? (active ? palette.barAccentC : palette.chromeInk.opacity(0.4))
                                            : active ? palette.barOnInk : palette.chromeInk)
+                    .scaleEffect(y: flipped ? -1 : 1)
                     .transition(.settle(from: 0.7))
                     .id(system)
             }
@@ -725,7 +738,7 @@ struct BarIconButton: View {
         }
         .accessibilityLabel(label)
         // Here, not outside padFocus: its ring would widen the element.
-        .accessibilityAddTraits(saysOn && active ? .isSelected : [])
+        .accessibilityAddTraits(saysOn ? .isSelected : [])
     }
 }
 
@@ -938,7 +951,7 @@ struct StatusReadout: View {
         if session.sleeping {
             Text("SLEEPING")
                 .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                .foregroundColor(palette.accent)
+                .foregroundColor(palette.barAccentC)
         } else if session.fpsUnusual {
             // The unit always shows: a bare number is not a reading (web
             // .fps-unit). A phone's bar sets it smaller beside the number,
@@ -1024,17 +1037,18 @@ struct VolumeControl: View {
 struct VolumeSlider: View {
     @EnvironmentObject var settings: Settings
     @Environment(\.palette) var palette
-    /// The thumb while silent (web .vol-range.muted): the dim ink of what
-    /// the slider sits on.
+    /// Its colour while silent, where it keeps the level sound comes back
+    /// at (web .vol-range.muted): the dim ink of what it sits on.
     let silentInk: Color
 
     var body: some View {
         GeometryReader { geo in
             let w = geo.size.width
-            let f = CGFloat(settings.muted ? 0 : settings.volume) / 100
+            let f = CGFloat(settings.volume) / 100
             ZStack(alignment: .leading) {
                 Capsule().fill(palette.surface3).frame(height: 4)
-                Capsule().fill(palette.accent).frame(width: max(4, w * f), height: 4)
+                Capsule().fill(settings.silent ? silentInk.opacity(0.55) : palette.accent)
+                    .frame(width: max(4, w * f), height: 4)
                 Circle()
                     .fill(settings.silent ? silentInk : palette.accent2)
                     .overlay(Circle().stroke(palette.accentInk.opacity(0.35), lineWidth: 1))
@@ -1231,7 +1245,11 @@ struct GameMenu: View {
             // The bar has no room for the slider there.
             if hSize != .regular {
                 HStack(spacing: 10) {
-                    Image(systemName: "speaker.wave.2")
+                    // The waves' width either way, so the slider stays put.
+                    Image(systemName: "speaker.wave.2").hidden()
+                        .overlay(alignment: .leading) {
+                            Image(systemName: settings.silent ? "speaker.slash" : "speaker.wave.2")
+                        }
                         .foregroundColor(palette.textDim)
                     VolumeSlider(silentInk: palette.textDim)
                 }

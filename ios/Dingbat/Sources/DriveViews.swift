@@ -79,7 +79,8 @@ struct AccountButton: View {
 
     @ViewBuilder private var badge: some View {
         ZStack {
-            Circle().fill(palette.topbarTop).frame(width: 14, height: 14)
+            // Not the bar's colour: on a shell-coloured bar the marks melt.
+            Circle().fill(palette.bg).frame(width: 14, height: 14)
             // One mark gives way to the next.
             switch kind {
             case "syncing":
@@ -225,7 +226,7 @@ struct SyncIndicator: View {
                         .font(.system(size: 11))  // a word, not a live number
                 }
             }
-            .foregroundColor(drive.status.stalled ? palette.accent : palette.statusInk)
+            .foregroundColor(drive.status.stalled ? palette.barAccentC : palette.statusInk)
             .frame(minWidth: 24, minHeight: 20)
             .contentShape(Rectangle())
             .onTapGesture { AppModel.shared.toast(drive.status.desc) }

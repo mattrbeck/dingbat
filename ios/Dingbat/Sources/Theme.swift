@@ -153,9 +153,9 @@ struct Palette {
     var barOnBorder = Color(hex: 0xFFB04D, alpha: 0.6)
     var barOnGlow = Color(hex: 0xFFB04D, alpha: 0.32)
     var barOnHighlight = Palette.litTopEdge
-    /// A quiet bar button's glyph while on (BarIconButton.quiet), where the
-    /// accent would melt into a shell-coloured bar: the bar's own ink.
-    var barQuietOn: Color? = nil
+    /// The accent for words and glyphs on the bar (web --bar-accent). On a
+    /// shell-coloured bar the accent melts (1.1 to 1.7:1): the bar's own ink.
+    var barAccent: Color? = nil
     /// A lit face's top edge (web inset 0 1px 0 rgba(hi, 0.35)).
     static let litTopEdge = Color.white.opacity(0.35)
 
@@ -206,7 +206,7 @@ struct Palette {
     var pillBottomC: Color { pillBottom ?? padBottom }
     var pillLabelC: Color { pillLabel ?? padLabel }
     var dpadBorderC: Color { dpadBorder ?? padBorder }
-    var barQuietOnC: Color { barQuietOn ?? accent }
+    var barAccentC: Color { barAccent ?? accent }
 
     var colorScheme: ColorScheme { isLight ? .light : .dark }
 
@@ -252,7 +252,7 @@ struct Palette {
             p.frameLine = Color.black.opacity(line)
             p.chromeInk = Color(hex: ink); p.chromeInkDim = Color(hex: inkDim)
             p.statusInk = Color(hex: status)
-            p.barQuietOn = p.chromeInk
+            p.barAccent = p.chromeInk
             if darkButtons {
                 p.chromeBtnTop = Color.black.opacity(0.24); p.chromeBtnBottom = Color.black.opacity(0.32)
                 p.chromeBtnBorder = Color.white.opacity(0.22)

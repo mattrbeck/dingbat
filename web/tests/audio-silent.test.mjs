@@ -29,3 +29,16 @@ test("volume 0 silences the core; any volume above it does not", async () => {
   app.runIn("setVolume(0); setVolume(35)");
   assert.deepEqual(calls(), [1, 0]);
 });
+
+test("the menu's speaker is crossed whenever the bar's is", async () => {
+  const app = await loadApp();
+  const crossed = () => ["mute-btn", "menu-volume"].map((id) =>
+    app.document.getElementById(id).classList.contains("muted"));
+  assert.deepEqual(crossed(), [false, false]);
+  await app.document.getElementById("mute-btn").dispatch("click");
+  assert.deepEqual(crossed(), [true, true]);
+  app.runIn("setVolume(35)");
+  assert.deepEqual(crossed(), [false, false]);
+  app.runIn("setVolume(0)");
+  assert.deepEqual(crossed(), [true, true]);
+});

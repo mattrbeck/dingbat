@@ -69,11 +69,12 @@ struct NdsBarButtons: View {
     @ObservedObject private var nds = NdsState.shared
 
     var body: some View {
-        BarIconButton(system: "arrow.up.arrow.down", label: "Swap the DS screens", active: nds.swap, saysOn: true) {
+        BarIconButton(system: "arrow.up.arrow.down", label: "Swap the DS screens",
+                      saysOn: nds.swap, flipped: nds.swap) {
             nds.swapScreens()
         }
         BarIconButton(system: nds.layout.mode == .side ? "rectangle.split.2x1" : "rectangle.split.1x2",
-                      label: "DS screens", active: nds.panelOpen) {
+                      label: "DS screens") {
             withAnimation(Motion.shown(!nds.panelOpen)) { nds.panelOpen.toggle() }
         }
     }
