@@ -344,6 +344,18 @@ with dingbat, and `run` cannot compare their saves. What it cannot do yet: explo
 story-gated save (Medabots), or find a save it is not told about (Monster
 Rancher Advance). Run `playtest.py shorten` and `run` on what it writes.
 
+`drive_batch.py run LIST.tsv --floor 10` drives a list of games in order,
+vets each route with `run`, and starts none once the OpenRouter balance is
+under the floor; `drive_batch.py adopt LIST.tsv` copies the routes that
+passed into `scripts/`, each with a line on how the emulators' saves and
+screens compare. A FAIL wants a look at the pictures and the battery files
+before it is called a bug (docs/dev/playtest-bugs.md §108). In December 2026
+the shell version of it went through the 403 USA games that save and had no script: 207 routes,
+under $0.04 a game. A hint on where to save (16 tries, all on games that had
+failed without one) rescued five: two Mega Man Battle Networks, both Robopon
+2s and Sim City 2000. Nine games
+saved and were not found again by `[load]` within its 200 steps.
+
 ## Game list
 
 `games.json` is the target list: the popular library plus carts whose save
@@ -368,6 +380,7 @@ found in the ROM.
 | `shorten.py` | `shorten`: the same route in fewer frames (`tests/test_shorten.py`) |
 | `decide.py` | decision models scored against the corpus's own inputs (`tests/test_shorten.py`) |
 | `drive.py` / `controls.json` | a decision model plays an unscripted game to a save, recorded as a script; each game's buttons in play |
+| `drive_batch.py` | `drive.py` over a list of games down to a spending floor, each route vetted; adopts the ones that pass (`tests/test_drive_batch.py`) |
 | `audio.py` | audio features, comparison, WAV clips |
 | `report.py` | suite -> findings (who stands alone at each difference) |
 | `divergences.py` | suite -> every frame, load, save and harness difference with a triage tier (S1 act ... S4 noted, R reference-side) from who stands alone, how big, and whether it lasts; `--prev` marks what is new (`tests/test_divergences.py`) |

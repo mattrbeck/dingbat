@@ -5,7 +5,7 @@
 @frozen dingbat-bios,mgba,nba
 # start a new game and play to the first point where the game can be saved, then save it.
 # Route found by drive.py (openrouter:typesafe/jev-1.16, openrouter:google/gemini-decision-2 below 70% confidence, 2026-12-19).
-# the three references' saves all differ (94 bytes dingbat~nba): not diagnostic; checkpoints identical.
+# Saves: no two match, not diagnostic. Screens: title SLIP to mgba, IDENTICAL to the second reference (SLIP between them); saved DIFFERENT to mgba, IDENTICAL to the second reference (DIFFERENT between them).
 
 [new]
 wait 60

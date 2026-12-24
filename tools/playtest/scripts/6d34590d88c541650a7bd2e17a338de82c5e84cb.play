@@ -5,7 +5,7 @@
 @frozen dingbat-bios,mgba,nba
 # start a new game and play to the first point where the game can be saved, then save it.
 # Route found by drive.py (openrouter:typesafe/jev-1.16, openrouter:google/gemini-decision-2 below 70% confidence, 2026-12-19).
-# dingbat and mgba keep a 512-byte save, the second reference 8192 bytes with the same first 512; checkpoints identical.
+# Saves: the same in every emulator. Screens: title SLIP to mgba, IDENTICAL to the second reference (SLIP between them); in_play SLIP to mgba, IDENTICAL to the second reference (SLIP between them).
 
 [new]
 wait 60

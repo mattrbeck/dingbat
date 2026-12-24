@@ -5,7 +5,7 @@
 @frozen dingbat-bios,mgba,nba
 # start a new game and play to the first point where the game can be saved, then save it.
 # Route found by drive.py (openrouter:typesafe/jev-1.16, openrouter:google/gemini-decision-2 below 70% confidence, 2026-12-19).
-# saves identical on all three references; checkpoints: title MINOR against the second reference, the references MINOR with each other.
+# Saves: the same in every emulator. Screens: title MINOR to mgba, MINOR to the second reference (MINOR between them).
 
 [new]
 wait 60

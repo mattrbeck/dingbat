@@ -104,6 +104,11 @@ def yes_no(statement):
             'criteria': {'yes': 'It is true.', 'no': 'It is not true.'}}
 
 
+def blank(battery):
+    """A battery file that holds nothing (None, not known, is not blank)."""
+    return battery is not None and not (battery.strip(b'\xff') and battery.strip(b'\0'))
+
+
 class Driver:
     def __init__(self, name, rom, title, goal, model, fallback, escalate, emus, rtc, save=None, log=print,
                  seek_save=False, targets=()):
@@ -314,7 +319,8 @@ class Driver:
         # before its save comes up again
         elif self.targets and 'title' in self.checkpoints and screen.normalize(self.text) in self.targets:
             self.checkpoint('in_play')
-        if flags.get('saved', 0) >= SURE:
+        # a screen that only sounds like a save leaves the file blank
+        if flags.get('saved', 0) >= SURE and not blank(self.written()):
             record['pressed'] = 'SAVED'
             self.trace.write(json.dumps(record) + '\n')
             return 'saved'
@@ -357,7 +363,7 @@ class Driver:
         # a game may format its save at boot; after the title a write is
         # the game's own (a profile, a new file, a save)
         armed = 'title' in self.checkpoints or 'in_play' in self.checkpoints or self.steps >= PLAY_AFTER
-        record['battery'] = bool(armed and now and now != self.battery and now.strip(b'\xff') and now.strip(b'\0'))
+        record['battery'] = bool(armed and now and now != self.battery and not blank(now))
         if now is not False and not armed:
             self.battery = now
         self.trace.write(json.dumps(record) + '\n')

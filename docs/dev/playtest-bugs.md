@@ -888,3 +888,17 @@ Both appeared only when mGBA master (662dada8) was played (§103). Digidrive: at
 **Status:** NOT A DINGBAT BUG (27 flagged, none dingbat's); NO CORE CHANGE · **Date:** 2026-11-12
 
 `inputsweep.py sweep --pattern deep --frames 12000` ran every library title that no script or games.json covers (tag `lib-2026-11-11`) in dingbat, mGBA 0.10.5 and the second reference, with §105's save-chip rule in the core. 27 of 1,181 were flagged and each was read against its screenshots. Eleven are the game's own sleep option picked by the random input: dingbat stays in Stop until the wake keys, as the console does, and the references take the next interrupt. In nine dingbat agrees with one reference where the other took another path. In six all three differ. One has dingbat alone, Pro Mahjong Tsuwamono Advance (J): dingbat returns to the publisher logo where both references go on to player select. Traced to the scene number at 0x02015854 leaving the rules screen on a different key press (f5145 in dingbat, f5149 in mGBA) after the paths had already split in the rules menu; shifting the keys a few frames swaps the outcomes, and the final saves are byte-identical. Nothing here needs the console. The harness also gained gyro and tilt input (`gyro RATE`, `tilt X Y`); WarioWare: Twisted! now plays its first stage, identical to mGBA at every checkpoint.
+
+## §108. Driven routes over the library: 403 games, two open differences
+
+**Status:** OPEN (Shrek SuperSlam, TMNT, Shaman King 2; none settled against hardware); NO CORE CHANGE · **Date:** 2026-12-19, 2026-12-23
+
+`drive.py` played the 403 USA games that save and had no script, and `run` vetted the 212 routes that saved and came back. 207 pass. Five fail:
+
+- **Shrek SuperSlam (B4UE), open.** The title is identical everywhere; at `in_play` dingbat is in a match on another stage with other fighters, and the two references are identical to each other. The match is the game's random pick, so the likely cause is a seed taken at a different count; not traced. Its save differs in 14 bytes. In the corpus as a FAIL.
+- **Teenage Mutant Ninja Turtles, open.** `title` is DIFFERENT from both references, which are MINOR apart: the searchlights and the light on the logo are at another point of their cycle. `saved` is identical to the second reference and the save to mGBA's. In the corpus as a FAIL.
+- **Totally Spies! 2, not a dingbat bug.** "No battery file written" was the route's fault: the references' files were all 0xFF. The model had read a save on the screen; `drive.py` now asks for a file that holds something, and the same route then saves in all three.
+- **Green Eggs and Ham, not diagnostic.** A board game with random turns: all three emulators are somewhere else.
+- **Tak 2, not diagnostic.** `in_play` after a load shows an animated portal at each reader's phase, the same with no save at all.
+
+One passing route has dingbat alone in its save: Shaman King: Master of Spirits 2, where every screen is identical and one counter is one less than in both references (0x8E, 0x8F), with its checksum, in each of four copies. Not traced.
