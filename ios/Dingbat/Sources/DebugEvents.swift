@@ -40,7 +40,8 @@ import notify
 /// GCControllerDidDisconnect saw (lastDisconnect). Motion: bit 40 the game
 /// menu has been drawn part-way in, bit 41 part-way out, bit 42 either with
 /// its growth or slide (never under Reduce Motion), bit 43 the picture is dimmed
-/// (PictureVeil), bit 44 Reduce Motion is on.
+/// (PictureVeil), bit 44 Reduce Motion is on, bit 45 the home screen is
+/// still arriving (Flights: a tile laid out now starts hidden).
 enum DebugEvents {
     static let prefix = "com.mattrb.dingbat.debug."
     private static var stateToken: Int32 = 0
@@ -148,6 +149,7 @@ enum DebugEvents {
         if Motion.seen.contains("menu-in-grows") || Motion.seen.contains("menu-out-grows") { v |= 1 << 42 }
         if Motion.veil > 0 { v |= 1 << 43 }
         if Motion.reduced { v |= 1 << 44 }
+        if Flights.shared.arriving { v |= 1 << 45 }
         notify_set_state(stateToken, v)
     }
 }

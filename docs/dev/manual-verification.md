@@ -332,6 +332,8 @@ the logo, and its touches land wrong held sideways). It covers:
   DB_REDUCE_MOTION=1 for the simulator's Reduce Motion), and a paused
   game's picture dimmed, but not while frames are stepped or under a sheet
   (PauseDimsThePicture);
+- the home screen's rise ending after a game (HomeArrivalEnds), so tiles
+  scrolled in later show at once;
 - Save a Clip's strip (ClipStripDrags, 2026-11-21): a drag on the film
   scrolls it and moves neither marker, a tap moves the nearer one, a drag
   on a marker carries it, and one held at the strip's end scrolls on to

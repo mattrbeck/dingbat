@@ -42,7 +42,7 @@ final class NativeTouchesUITests: XCTestCase {
     private var paused: Bool { state() & 1 != 0 }
     private var menuOpen: Bool { state() & 2 != 0 }
     private var running: Bool { state() & 4 != 0 && state() & 1 == 0 }
-    // Motion (DebugEvents bits 40-44).
+    // Motion (DebugEvents bits 40-45).
     private var menuSeenIn: Bool { state() & (1 << 40) != 0 }
     private var menuSeenOut: Bool { state() & (1 << 41) != 0 }
     private var menuGrew: Bool { state() & (1 << 42) != 0 }
@@ -174,6 +174,16 @@ final class NativeTouchesUITests: XCTestCase {
         app.buttons["Close"].firstMatch.tap()
         until("the sheet gone, it is dimmed again") { dimmed }
         XCTAssertTrue(paused, "the player's pause outlives the sheet")
+    }
+
+    /// Back home from a game, the page's rise ends: while it lasts a tile
+    /// scrolled in starts hidden, and it once never ended, so every scroll
+    /// showed an empty library.
+    func testHomeArrivalEnds() {
+        let app = launch()
+        post("home")
+        XCTAssertTrue(app.buttons["Resume"].firstMatch.waitForExistence(timeout: 5), "the paused hero")
+        until("the home screen has arrived", 2) { state() & (1 << 45) == 0 }
     }
 
     // MARK: system pauses

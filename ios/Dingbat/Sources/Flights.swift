@@ -57,16 +57,34 @@ final class Flights: ObservableObject {
     @Published private(set) var powerOn: (rect: CGRect, start: Date)?
     /// The home screen rising in under a picture coming home (or the
     /// opening's logo), each part `arrivalDelay` later than its own delay.
-    private(set) var arriving = false
+    /// A deadline, not a flag to clear: cancel() (a flight armed, a game
+    /// opened) once left the flag up, and every tile scrolled in later
+    /// stayed invisible for its delay.
+    private var arrivalEnds = 0.0
+    private var arrivalJoined = false
     private(set) var arrivalDelay = 0.0
 
     func beginArrival(lasting: Double, after delay: Double = 0) {
-        arriving = true
+        arrivalEnds = CACurrentMediaTime() + lasting * Self.slow
+        arrivalJoined = false
         arrivalDelay = delay
-        let g = gen
-        DispatchQueue.main.asyncAfter(deadline: .now() + lasting * Self.slow) {
-            if self.gen == g { self.arriving = false; self.arrivalDelay = 0 }
+    }
+
+    #if DEBUG
+    /// A part laid out now would start hidden (DebugEvents bit 45).
+    var arriving: Bool { CACurrentMediaTime() < arrivalEnds }
+    #endif
+
+    /// Whether a part of the home screen laid out now rises in: those laid
+    /// out with the page do, a tile scrolled in after them is simply there.
+    func joinsArrival() -> Bool {
+        let now = CACurrentMediaTime()
+        guard now < arrivalEnds else { return false }
+        if !arrivalJoined {
+            arrivalJoined = true
+            arrivalEnds = min(arrivalEnds, now + 0.3)
         }
+        return true
     }
 
     /// Where each picture is now, in window coordinates: "screen", "hero",
@@ -273,7 +291,7 @@ private struct FlightHidden: ViewModifier {
 
 private struct HomeRise: ViewModifier {
     let delay: Double
-    @State private var up = !Flights.shared.arriving
+    @State private var up = !Flights.shared.joinsArrival()
     func body(content: Content) -> some View {
         content
             .opacity(up ? 1 : 0)
