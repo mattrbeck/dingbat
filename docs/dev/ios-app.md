@@ -177,7 +177,11 @@ keeps the game paused after it.
   clocks' drift, gently. Before true speed, measured in
   the simulator (`-latency-test 40` on tonc's m7_demo): press to the changed
   frame presented, p50 12.9 / max 15.1 ms; audio ring ~27 ms on top of a
-  ~5 ms output buffer. Audio depth does not delay input or video. A tick
+  ~5 ms output buffer. Audio depth does not delay input or video.
+  Fast-forward runs the frames that fit before each refresh, at most 40
+  (2400 fps at 60 Hz, where a fast phone's GB and GBA games stop). Where two
+  don't fit (a heavy DS game) a tick takes two or three refreshes to run
+  more frames than refreshes, and it never runs fewer than 1x would. A tick
   that runs several frames (fast-forward, 2x, a missed refresh) presents
   if any of them changed the picture, not only the last: `-present-check`
   counts ticks whose screen is not the game's current picture (LeafGreen's

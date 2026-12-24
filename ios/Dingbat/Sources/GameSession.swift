@@ -540,7 +540,9 @@ final class GameSession: NSObject, ObservableObject {
         #endif
         switch speed {
         case .fastForward:
-            // As many frames as fit in most of this display interval.
+            // As many frames as fit in most of this display interval (of the
+            // next one or two as well where they are dear: ffRefreshes), and
+            // never fewer than 1x would run.
             #if DEBUG
             var target = link.targetTimestamp
             var reserve = 0.003
@@ -555,7 +557,10 @@ final class GameSession: NSObject, ObservableObject {
             #else
             let target = link.targetTimestamp, reserve = 0.003
             #endif
-            let budget = max(0.004, target - CACurrentMediaTime() - reserve)
+            let interval = max(0.004, target - CACurrentMediaTime() - reserve)
+            let aim = Self.ffRefreshes(cost: ffFrameCost, budget: interval, period: link.period)
+            let budget = interval + Double(aim - 1) * link.period
+            let owed = framesOwed(link, dt: dt)
             #if DEBUG
             if trace { FFTrace.shared.budget(budget, target: target) }
             #endif
@@ -582,7 +587,7 @@ final class GameSession: NSObject, ObservableObject {
                 let now = CACurrentMediaTime()
                 ffFrameCost = max(now - last, ffFrameCost * 0.97)
                 last = now
-            } while ffFrameCost + (CACurrentMediaTime() - t0) < budget && ran < 40
+            } while ran < 40 && (ran < owed || ffFrameCost + (CACurrentMediaTime() - t0) < budget)
         case .normal, .double, .slow:
             // Run-ahead is the GB/GBA cores' (a DS frame is a plain one).
             let ahead = speed == .normal && !isNDS ? Settings.shared.runahead : 0
@@ -651,6 +656,17 @@ final class GameSession: NSObject, ObservableObject {
         #if DEBUG
         if trace { FFTrace.shared.tickEnd(ran: ran, speed: speed) }
         #endif
+    }
+
+    /// How many refreshes a fast-forward tick may take: the fewest in which
+    /// more frames than refreshes fit, up to three (20 pictures a second),
+    /// else one. After play at 1x a phone runs slow, and a DS frame costs
+    /// several times what it does once busy. Held to one refresh, a tick ran
+    /// a frame or two and idled, so the phone stayed slow: SoulSilver at
+    /// 90-100 fps instead of 850 and up (iPhone 18 Pro).
+    static func ffRefreshes(cost: Double, budget: Double, period: Double) -> Int {
+        guard cost > 0 else { return 1 }
+        return (1...3).first { Int((budget + Double($0 - 1) * period) / cost) > $0 } ?? 1
     }
 
     /// Frames this display tick owes (web: the RAF accumulator). Rounded,
