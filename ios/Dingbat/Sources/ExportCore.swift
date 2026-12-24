@@ -179,42 +179,226 @@ enum ExportCore {
 
     // MARK: info.json
 
+    /// A value in info.json, written as JSON.stringify writes it.
+    enum Value {
+        case text(String), number(Double), null
+    }
+
+    private static func quoted(_ s: String) -> String {
+        let d = (try? JSONSerialization.data(withJSONObject: [s], options: [.withoutEscapingSlashes])) ?? Data("[\"\"]".utf8)
+        return String(String(decoding: d, as: UTF8.self).dropFirst().dropLast())
+    }
+
     /// What an export holds (web exportPackage's info.json), keys in the
     /// web's order and indented as JSON.stringify(info, null, 2) writes it.
-    static func infoJSON(game: String, system: String, exportedMs: Double,
-                         files: [(path: String, kind: String)]) -> Data {
-        func str(_ s: String) -> String {
-            let d = (try? JSONSerialization.data(withJSONObject: [s], options: [.withoutEscapingSlashes])) ?? Data("[\"\"]".utf8)
-            let t = String(decoding: d, as: UTF8.self)
-            return String(t.dropFirst().dropLast())
+    /// `rom`: the game by size and digest, which a restore finds it by;
+    /// `entry`: what a progress file's bytes do not say (`Record.entry`).
+    static func infoJSON(game: String, system: String, exportedMs: Double, rom: (size: Int, sha256: String)? = nil,
+                         files: [(path: String, kind: String, entry: [(String, Value)])]) -> Data {
+        func json(_ v: Value) -> String {
+            switch v {
+            case .text(let s): return quoted(s)
+            case .number(let n): return String(Int64(n))
+            case .null: return "null"
+            }
         }
         var s = "{\n"
         s += "  \"app\": \"dingbat\",\n"
         s += "  \"format\": 1,\n"
-        s += "  \"game\": \(str(game)),\n"
-        s += "  \"system\": \(str(system)),\n"
-        s += "  \"exported\": \(str(iso(exportedMs))),\n"
+        s += "  \"game\": \(quoted(game)),\n"
+        s += "  \"system\": \(quoted(system)),\n"
+        s += "  \"exported\": \(quoted(iso(exportedMs))),\n"
+        if let rom {
+            s += "  \"rom\": {\n    \"size\": \(rom.size),\n    \"sha256\": \(quoted(rom.sha256))\n  },\n"
+        }
         if files.isEmpty {
             s += "  \"files\": []\n"
         } else {
             s += "  \"files\": [\n"
-            s += files.map { "    {\n      \"path\": \(str($0.path)),\n      \"kind\": \(str($0.kind))\n    }" }
-                .joined(separator: ",\n")
+            s += files.map { f in
+                let keys = [("path", Value.text(f.path)), ("kind", .text(f.kind))] + f.entry
+                return "    {\n" + keys.map { "      \(quoted($0.0)): \(json($0.1))" }.joined(separator: ",\n") + "\n    }"
+            }.joined(separator: ",\n")
             s += "\n  ]\n"
         }
         s += "}\n"
         return Data(s.utf8)
     }
 
-    /// A dingbat export's path -> kind, from its info.json; nil for any
-    /// other zip (web exportKinds).
-    static func exportKinds(_ info: Data?) -> [String: String]? {
-        guard let info, let o = (try? JSONSerialization.jsonObject(with: info)) as? [String: Any],
-              o["app"] as? String == "dingbat", let files = o["files"] as? [Any] else { return nil }
+    /// The most an info.json may unpack to, and a picture in an export.
+    static let infoMax = 1 << 20, pictureMax = 2 << 20
+
+    /// A dingbat export's info.json; nil for any other (web exportInfo).
+    static func exportInfo(_ data: Data) -> [String: Any]? {
+        guard let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              o["app"] as? String == "dingbat", o["files"] is [Any] else { return nil }
+        return o
+    }
+
+    private static func files(_ info: [String: Any]) -> [[String: Any]] {
+        (info["files"] as? [Any] ?? []).compactMap { $0 as? [String: Any] }
+    }
+
+    /// path -> kind.
+    static func exportKinds(_ info: [String: Any]) -> [String: String] {
         var out: [String: String] = [:]
-        for f in files {
-            if let f = f as? [String: Any], let p = f["path"] as? String { out[p] = f["kind"] as? String ?? "" }
+        for f in files(info) {
+            if let p = f["path"] as? String { out[p] = f["kind"] as? String ?? "" }
         }
         return out
+    }
+
+    // MARK: progress (web "An export, read back")
+
+    static let numSlots = 9, numCheckpoints = 9
+
+    /// One file of a game's progress.
+    struct Record {
+        enum Kind: String { case battery, previous, slot, session, checkpoint }
+        var kind: Kind
+        var data: Data
+        var player = 0
+        var slot = 0
+        var ts: Double = 0
+        var play: Double = 0
+        var saveSig: String?
+        /// The checkpoint that is the session's own moment, written once.
+        var sharedSlot: Int?
+        var why = "deleted"
+        var at: Double = 0, del: Double = 0, kept: Double = 0
+        /// `ext` with its dot.
+        var picture: (ext: String, data: Data)?
+
+        /// What this is in info.json (web progressEntry), but its picture.
+        var entry: [(String, Value)] {
+            func n(_ v: Double) -> Value { .number(v.isFinite && v >= 0 && v <= maxNumber ? v.rounded() : 0) }
+            let sig: Value = saveSig.flatMap { isSaveSig($0) ? .text($0) : nil } ?? .null
+            let record = ("record", Value.text(kind.rawValue))
+            switch kind {
+            case .battery: return [record, ("player", .number(Double(player)))]
+            case .previous:
+                return [record, ("why", .text(why == "replaced" ? why : "deleted")),
+                        ("at", n(at)), ("del", n(del)), ("kept", n(kept))]
+            case .slot: return [record, ("slot", .number(Double(slot))), ("ts", n(ts))]
+            case .session:
+                return [record, ("ts", n(ts)), ("play", n(play)), ("saveSig", sig)]
+                    + (sharedSlot.map { [("sharedSlot", .number(Double($0)))] } ?? [])
+            case .checkpoint:
+                return [record, ("slot", .number(Double(slot))), ("ts", n(ts)), ("play", n(play)), ("saveSig", sig)]
+            }
+        }
+    }
+
+    /// An export's progress, every file of it checked.
+    struct Progress {
+        var sha256: String
+        var size: Int
+        /// The game's name when it was exported, for words only: the game is
+        /// found by its bytes.
+        var game: String
+        var ext: String
+        var exportedMs: Double
+        var records: [Record]
+    }
+
+    private static let maxNumber = 9_007_199_254_740_991.0 // Number.MAX_SAFE_INTEGER
+
+    private static func isSaveSig(_ s: String) -> Bool {
+        s.range(of: #"^[0-9]+:[0-9]+$"#, options: .regularExpression) != nil
+    }
+
+    private static func romOf(_ info: [String: Any]) -> (size: Int, sha256: String)? {
+        guard let rom = info["rom"] as? [String: Any], let sha = rom["sha256"] as? String,
+              sha.range(of: #"^[a-f0-9]{64}$"#, options: .regularExpression) != nil,
+              let size = number(rom["size"]), size <= Double(ZipArchive.entryMax) else { return nil }
+        return (Int(size), sha)
+    }
+
+    /// A JSON number that counts something; nil for anything else.
+    private static func number(_ v: Any?) -> Double? {
+        guard let n = v as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(),
+              n.doubleValue.isFinite, n.doubleValue >= 0, n.doubleValue <= maxNumber else { return nil }
+        return n.doubleValue
+    }
+
+    static func hasProgress(_ info: [String: Any]) -> Bool {
+        romOf(info) != nil && files(info).contains { $0["record"] is String }
+    }
+
+    /// nil when any of it is not what an export writes: nothing is stored
+    /// from a file that is part right.
+    static func readProgress(_ zip: ZipArchive, _ info: [String: Any]) -> Progress? {
+        guard let rom = romOf(info) else { return nil }
+        let items = files(info).filter { $0["record"] is String }
+        guard items.count <= 3 + numSlots + 1 + numCheckpoints else { return nil }
+        var total = 0
+        func take(_ path: Any?, max limit: Int = ZipArchive.entryMax) -> Data? {
+            guard let path = path as? String, let e = zip.entry(path), e.size > 0, e.size <= limit else { return nil }
+            total += e.size
+            guard total <= ZipArchive.entryMax, let d = zip.data(e), d.count == e.size, crc32(d) == e.crc else { return nil }
+            return d
+        }
+        /// Absent is 0, as in what an older build stored.
+        func count(_ f: [String: Any], _ key: String) -> Double? { f[key] == nil ? 0 : number(f[key]) }
+        func index(_ v: Any?, below n: Int) -> Int? {
+            guard let d = number(v), d == d.rounded(), d < Double(n) else { return nil }
+            return Int(d)
+        }
+        var taken = Set<String>()
+        var records: [Record] = []
+        for f in items {
+            guard let kind = (f["record"] as? String).flatMap(Record.Kind.init), let data = take(f["path"]) else { return nil }
+            var r = Record(kind: kind, data: data)
+            switch kind {
+            case .battery:
+                guard let p = index(f["player"], below: 2) else { return nil }
+                r.player = p
+            case .previous:
+                guard let why = f["why"] as? String, ["deleted", "replaced"].contains(why),
+                      let at = count(f, "at"), let del = count(f, "del"), let kept = count(f, "kept") else { return nil }
+                (r.why, r.at, r.del, r.kept) = (why, at, del, kept)
+            case .slot:
+                guard let s = index(f["slot"], below: numSlots), let ts = count(f, "ts") else { return nil }
+                (r.slot, r.ts) = (s, ts)
+            case .session, .checkpoint:
+                guard let ts = count(f, "ts"), let play = count(f, "play") else { return nil }
+                (r.ts, r.play) = (ts, play)
+                if let sig = f["saveSig"], !(sig is NSNull) {
+                    guard let sig = sig as? String, isSaveSig(sig) else { return nil }
+                    r.saveSig = sig
+                }
+                if kind == .checkpoint {
+                    guard let s = index(f["slot"], below: numCheckpoints) else { return nil }
+                    r.slot = s
+                } else if let shared = f["sharedSlot"], !(shared is NSNull) {
+                    guard let s = index(shared, below: numCheckpoints) else { return nil }
+                    r.sharedSlot = s
+                }
+            }
+            // Two records for one place: which is the game's is anyone's guess.
+            let place = kind == .battery ? "battery\(r.player)" : kind == .slot ? "slot\(r.slot)"
+                : kind == .checkpoint ? "checkpoint\(r.slot)" : kind.rawValue
+            guard taken.insert(place).inserted else { return nil }
+            if let s = r.sharedSlot, !taken.insert("checkpoint\(s)").inserted { return nil }
+            if [.slot, .session, .checkpoint].contains(kind), let p = f["picture"], !(p is NSNull) {
+                guard let path = p as? String,
+                      case let ext = (path as NSString).pathExtension.lowercased(),
+                      ["png", "jpg", "jpeg", "webp", "gif"].contains(ext),
+                      let image = take(path, max: pictureMax) else { return nil }
+                r.picture = ("." + ext, image)
+            }
+            records.append(r)
+        }
+        let game = safeName(String((info["game"] as? String ?? "").prefix(200)))
+        let ext = (game as NSString).pathExtension.lowercased()
+        guard ["gba", "gb", "gbc", "cgb", "nds"].contains(ext) else { return nil }
+        return Progress(sha256: rom.sha256, size: rom.size, game: game, ext: ext,
+                        exportedMs: (info["exported"] as? String).map(ms) ?? 0, records: records)
+    }
+
+    private static func ms(_ iso: String) -> Double {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return (f.date(from: iso)?.timeIntervalSince1970 ?? 0) * 1000
     }
 }

@@ -1,7 +1,8 @@
 // The app's export core (ios/Dingbat/Sources/ExportCore.swift) against the
 // web's own functions, byte for byte: the stored ZIP writer, Game Boy Camera
 // photos read out of a save (the album and its backup copy) as 2-bit PNGs,
-// info.json, file-name cleaning and the date stamps. An export from either
+// info.json, file-name cleaning, the date stamps, and a game's progress in
+// an export: what is read of it, and what is refused. An export from either
 // must open the same way, and a zip from one must add back on the other.
 //
 //   node ios/e2e/export-core.mjs        # macOS, Xcode command line tools
@@ -15,6 +16,7 @@ import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import vm from "node:vm";
+import { webcrypto } from "node:crypto";
 import assert from "node:assert/strict";
 
 const ROOT = new URL("../..", import.meta.url).pathname;
@@ -77,7 +79,66 @@ put("addback-export.zip", zipOf([{ name: "info.json", data: new TextEncoder().en
 put("addback-other.zip", zipOf([{ name: "Crystal.gbc", data: addRom }, { name: "small.png", data: art },
   { name: "big.jpg", data: thumb }]));
 
-put("spec.json", JSON.stringify({ ms, zipNames: zipFiles.map((f) => f.name), names, game: "Pokémon \"Crystal\".gbc",
+// A game's whole progress, exported by the web: as it is, with a session that
+// is also its newest checkpoint (one file for both), and damaged.
+const progress = {};
+{
+  const G = "Pokémon.gbc", utf8 = (s) => new TextEncoder().encode(s);
+  const pic = (n) => new Blob([Uint8Array.from([0xff, 0xd8, n])], { type: "image/jpeg" });
+  app.sandbox.crypto = webcrypto;
+  const { idb } = app;
+  const crystal = random(4096);
+  idb.set("recent", [{ name: G, ts: 100 }]);
+  idb.set("rom:" + G, { name: G, data: crystal });
+  idb.set("save:" + G, random(64));
+  idb.set("save:" + G + "-p2", random(65));
+  idb.set("state:" + G, random(66));
+  idb.set("statemeta:" + G, { thumb: "data:image/webp;base64,AAEC", ts: ms });
+  idb.set("state:" + G + ":slot3", random(67));
+  idb.set("stateauto:" + G, { bytes: random(68), ts: ms, saveSig: "64:123" });
+  idb.set("sessionpic:" + G, { ts: ms, blob: pic(1) });
+  idb.set("ckpts:" + G, { play: 5000.6, list: [{ slot: 2, ts: ms, play: 5000.6, saveSig: "64:123" },
+                                               { slot: 0, ts: ms - 3600e3, play: 1200, saveSig: null }] });
+  idb.set("ckpt2:" + G, { bytes: random(69), ts: ms, pic: pic(2) });
+  idb.set("ckpt0:" + G, { bytes: random(70), ts: ms - 3600e3, pic: null });
+  idb.set("oldsave:" + G, { data: random(71), at: ms - 1000, del: ms, kept: ms + 1, why: "replaced" });
+  const pack = async () => {
+    const pkg = app.runIn("exportPackage")(G, await app.runIn("exportInventory")(G), ms, await app.runIn("romIdentity")(crystal));
+    return app.runIn("unzip")(await pkg.blob.arrayBuffer());
+  };
+  const entriesOf = async (zip) => Promise.all(zip.entries.map(async (e) => ({ name: e.name, data: await zip.extract(e) })));
+  progress["progress-whole"] = zipOf(await entriesOf(await pack()));
+  idb.get("ckpt2:" + G).bytes = idb.get("stateauto:" + G).bytes;
+  const whole = await entriesOf(await pack());
+  progress["progress-shared"] = zipOf(whole);
+  const infoOf = () => JSON.parse(new TextDecoder().decode(whole[0].data));
+  const bad = (name, edit) => {
+    const info = infoOf();
+    edit(info, (kind) => info.files.find((f) => f.record === kind));
+    progress["progress-bad-" + name] = zipOf([{ name: "info.json", data: utf8(JSON.stringify(info)) }, ...whole.slice(1)]);
+  };
+  bad("record", (_, r) => { r("battery").record = "rom"; });
+  bad("player", (_, r) => { r("battery").player = 7; });
+  bad("path", (_, r) => { r("battery").path = "gone.sav"; });
+  bad("slot", (_, r) => { r("slot").slot = 9; });
+  bad("slot-text", (_, r) => { r("slot").slot = "1"; });
+  bad("slot-bool", (_, r) => { r("slot").slot = true; });
+  bad("ts", (_, r) => { r("session").ts = -1; });
+  bad("sig", (_, r) => { r("session").saveSig = "12"; });
+  bad("shared", (_, r) => { r("session").sharedSlot = r("checkpoint").slot; });
+  bad("why", (_, r) => { r("previous").why = "lost"; });
+  bad("twice", (info, r) => { info.files.push(r("previous")); });
+  bad("picture", (_, r) => { r("session").picture = "info.svg"; });
+  bad("game", (info) => { info.game = "Game.exe"; });
+  bad("many", (info, r) => { info.files.push(...Array(30).fill(r("slot"))); });
+  // One byte of the battery changed, its CRC as it was.
+  const torn = Buffer.from(progress["progress-shared"]);
+  torn[torn.indexOf(Buffer.from(idb.get("save:" + G)))] ^= 1;
+  progress["progress-bad-crc"] = torn;
+  for (const [name, zip] of Object.entries(progress)) put(name + ".zip", zip);
+}
+
+put("spec.json", JSON.stringify({ progress: Object.keys(progress), ms, zipNames: zipFiles.map((f) => f.name), names, game: "Pokémon \"Crystal\".gbc",
                                   system: "GBC", files }));
 
 // The Swift side.
@@ -138,6 +199,30 @@ check("adding a zip back", () => {
   assert.deepEqual(p["addback-other"], { rom: "Crystal.gbc", romLen: addRom.length, artLen: thumb.length },
                    "anyone else's zip: the largest image");
 });
+
+const got = JSON.parse(readFileSync(join(dir, "swift-progress.json"), "utf8"));
+const hex = (d) => Buffer.from(d).toString("hex");
+for (const [name, bytes] of Object.entries(progress)) {
+  const zip = await app.runIn("unzip")(new Uint8Array(bytes).buffer);
+  const info = await app.runIn("exportInfo")(zip);
+  const want = await app.runIn("readProgress")(zip, info).catch(() => null);
+  if (name.startsWith("progress-bad-")) {
+    check(name + " is refused", () => { assert.equal(want, null, "by the web"); assert.equal(got[name], null, "by the app"); });
+    continue;
+  }
+  const records = [];
+  for (const f of want.files) {
+    const image = f.thumb ? Buffer.from(f.thumb.split(",")[1], "base64") : f.pic ? await f.pic.arrayBuffer() : null;
+    records.push({ kind: f.kind, data: hex(f.data), picture: image ? hex(image) : "", ext: f.thumb ? ".webp" : f.pic ? ".jpg" : "" });
+  }
+  check(name + " reads the same", () => {
+    assert.equal(records.length, name === "progress-shared" ? 7 : 8);
+    assert.deepEqual(got[name], { game: want.game, ext: want.ext.slice(1), size: want.size, sha256: want.sha256,
+                                  exported: want.exported, records });
+  });
+  const theirs = await zip.extract(zip.entries.find((e) => e.name === "info.json"));
+  check(name + " writes the same info.json", () => same(swift(name + ".json"), theirs, "info.json"));
+}
 
 rmSync(dir, { recursive: true, force: true });
 console.log(failed ? `\n${failed} check(s) failed` : "\nall passed");

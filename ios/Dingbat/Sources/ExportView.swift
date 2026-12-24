@@ -10,7 +10,7 @@ struct ExportView: View {
     @Environment(\.palette) var palette
     @State private var items: [GameExport.Item]?
     @State private var on: [String: Bool] = [:]
-    @State private var done: (url: URL, count: Int, size: Int, kinds: Set<String>)?
+    @State private var done: (url: URL, count: Int, size: Int, kinds: Set<String>, restores: Bool)?
 
     private var chosen: [GameExport.Item] { (items ?? []).filter { on[$0.kind] == true } }
 
@@ -24,8 +24,9 @@ struct ExportView: View {
     }
 
     private func load() async {
-        // The running game's battery first, so the .sav is as fresh as the screen.
-        if GameSession.shared.game == entry { GameSession.shared.flushSave() }
+        // The running game's battery and session first, so they are as fresh
+        // as the screen.
+        if GameSession.shared.game == entry { GameSession.shared.persistSession() }
         let e = entry
         let list = await Task.detached(priority: .userInitiated) { GameExport.inventory(e) }.value
         if list.isEmpty {
@@ -151,7 +152,7 @@ struct ExportView: View {
             let url = try GameExport.package(entry, c)
             let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.intValue ?? 0
             withAnimation(Motion.arrive(Motion.quick)) {
-                done = (url, c.count, size, Set(c.map(\.kind)))
+                done = (url, c.count, size, Set(c.map(\.kind)), GameExport.restores(c))
                 Haptic.success()
             }
         } catch {
@@ -162,8 +163,12 @@ struct ExportView: View {
 
     // MARK: done
 
-    private func donePane(_ d: (url: URL, count: Int, size: Int, kinds: Set<String>)) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
+    private func donePane(_ d: (url: URL, count: Int, size: Int, kinds: Set<String>, restores: Bool)) -> some View {
+        let states = d.kinds.contains("states")
+        let note = [states && d.kinds.contains("save") ? "The .sav opens in any emulator." : nil,
+                    d.restores ? "Add this ZIP to dingbat to restore it."
+                        : states ? "The save states only open in dingbat." : nil].compactMap { $0 }.joined(separator: " ")
+        return VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(d.url.lastPathComponent)
                     .font(.system(size: 14, weight: .semibold))
@@ -177,10 +182,8 @@ struct ExportView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: 10).fill(palette.surface2))
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(palette.border2, lineWidth: 1))
-            if d.kinds.contains("states") {
-                Text(d.kinds.contains("save")
-                     ? "The .sav opens in any emulator. The save states only open in dingbat."
-                     : "The save states only open in dingbat.")
+            if !note.isEmpty {
+                Text(note)
                     .font(.system(size: 12.5))
                     .foregroundColor(palette.textDim)
             }

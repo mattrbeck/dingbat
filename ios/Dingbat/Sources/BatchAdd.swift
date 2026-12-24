@@ -8,7 +8,7 @@ final class BatchAdd: ObservableObject {
     static let shared = BatchAdd()
 
     enum Reason: Equatable {
-        case notGame, badZip, nameTaken, fileCheck
+        case notGame, badZip, nameTaken, fileCheck, hasProgress
         case noGame, twoGames, hasSave, badSave
         case failed(String)
 
@@ -18,6 +18,7 @@ final class BatchAdd: ObservableObject {
             case .badZip: return "Couldn't read the zip"
             case .nameTaken: return RomLibrary.ImportError.nameTaken.errorDescription ?? ""
             case .fileCheck: return RomLibrary.ImportError.suspect.errorDescription ?? ""
+            case .hasProgress: return "It has saves in it: add it on its own"
             case .noGame: return "No game with this name"
             case .twoGames: return "More than one game with this name"
             case .hasSave: return "This game already has a save"
@@ -154,6 +155,7 @@ final class BatchAdd: ObservableObject {
         case RomLibrary.ImportError.noRomInZip: return .badZip
         case RomLibrary.ImportError.nameTaken: return .nameTaken
         case RomLibrary.ImportError.suspect: return .fileCheck
+        case RomLibrary.ImportError.hasProgress: return .hasProgress
         default: return .failed(error.localizedDescription)
         }
     }

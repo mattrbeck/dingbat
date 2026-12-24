@@ -30,7 +30,7 @@ put("zip.zip", try! ExportCore.zip(files, now: Date(timeIntervalSince1970: ms / 
 // Names, stamps, info.json.
 let safe = (spec["names"] as! [String]).map(ExportCore.safeName)
 let info = ExportCore.infoJSON(game: spec["game"] as! String, system: spec["system"] as! String, exportedMs: ms,
-                               files: (spec["files"] as! [[String: String]]).map { ($0["path"]!, $0["kind"]!) })
+                               files: (spec["files"] as! [[String: String]]).map { ($0["path"]!, $0["kind"]!, []) })
 let text = try! JSONSerialization.data(withJSONObject: ["safe": safe, "stamp": ExportCore.stamp(ms), "day": ExportCore.day(ms)],
                                        options: [.sortedKeys])
 put("text.json", text)
@@ -42,3 +42,25 @@ for z in ["addback-export", "addback-other"] {
     picked[z] = ["rom": r?.name ?? "", "romLen": r?.rom.count ?? -1, "artLen": r?.art?.count ?? 0]
 }
 put("addback.json", try! JSONSerialization.data(withJSONObject: picked, options: [.sortedKeys]))
+// The progress in the web's exports, read, and its info.json written again
+// from what was read; null for one refused.
+func hex(_ d: Data) -> String { d.map { String(format: "%02x", $0) }.joined() }
+var read: [String: Any] = [:]
+for z in spec["progress"] as! [String] {
+    guard let got = ZipReader.read(bytes(z + ".zip"))?.progress,
+          let p = ExportCore.readProgress(got.zip, got.info) else { read[z] = NSNull(); continue }
+    read[z] = ["game": p.game, "ext": p.ext, "size": p.size, "sha256": p.sha256, "exported": p.exportedMs,
+               "records": p.records.map { r in
+                   ["kind": r.kind.rawValue, "data": hex(r.data), "picture": r.picture.map { hex($0.data) } ?? "",
+                    "ext": r.picture?.ext ?? ""]
+               }] as [String: Any]
+    var records = p.records.makeIterator()
+    let again = (got.info["files"] as! [[String: Any]]).map { f -> (path: String, kind: String, entry: [(String, ExportCore.Value)]) in
+        var entry = f["record"] == nil ? [] : records.next()!.entry
+        if let pic = f["picture"] as? String { entry.append(("picture", .text(pic))) }
+        return (f["path"] as! String, f["kind"] as! String, entry)
+    }
+    put(z + ".json", ExportCore.infoJSON(game: got.info["game"] as! String, system: got.info["system"] as! String,
+                                         exportedMs: p.exportedMs, rom: (p.size, p.sha256), files: again))
+}
+put("progress.json", try! JSONSerialization.data(withJSONObject: read, options: [.sortedKeys]))

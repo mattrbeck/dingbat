@@ -19,6 +19,14 @@ struct ManageSavesView: View {
             if session.game == nil {
                 SheetHint("Load a game to manage its saves.")
             } else {
+                if let g = session.game, !AppModel.shared.sessionBusy {
+                    PadButton("Save Center") {
+                        AppModel.shared.showMainMenu()
+                        AppModel.shared.sheet = .moments(g, crash: false)
+                    }
+                    .buttonStyle(SheetButtonStyle(fill: true))
+                    .padding(.bottom, 16)
+                }
                 SheetSubhead(text: "Save file", rule: false)
                 SheetRow(label: "Export save file",
                          sub: "Download the game's own save (.sav) — your in-game progress") {
@@ -36,8 +44,7 @@ struct ManageSavesView: View {
                 // restore replaced (web #kept-save-row): 30 days from the delete.
                 if let g = session.game, let kept = DriveSync.shared.keptSave(g.fileName) {
                     SheetRow(label: kept.title,
-                             sub: (kept.at > 0 ? "Saved " + TileMenuView.fmtTime(kept.at) + " · " : "") +
-                                  "kept until " + Self.fmtDay(kept.del + DriveSync.keptSaveMs)) {
+                             sub: Self.keptSub(kept)) {
                         SheetConfirmButton(label: "Restore", confirmLabel: "Restore old save?") {
                             SheetNav.close()
                             DriveSync.shared.restoreKeptSave(g.fileName)
@@ -166,6 +173,11 @@ struct ManageSavesView: View {
     /// Close the game first (its in-memory save is flushed there, so it can't
     /// land on top of the change afterwards), change the files, boot it again
     /// from the save.
+    static func keptSub(_ kept: DriveSync.KeptSave) -> String {
+        (kept.at > 0 ? "Saved " + TileMenuView.fmtTime(kept.at) + " · " : "") +
+            "kept until " + fmtDay(kept.del + DriveSync.keptSaveMs)
+    }
+
     static func fmtDay(_ ms: Double) -> String {
         let f = DateFormatter()
         f.setLocalizedDateFormatFromTemplate("MMM d")

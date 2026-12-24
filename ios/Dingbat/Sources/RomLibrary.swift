@@ -359,6 +359,9 @@ final class RomLibrary: ObservableObject {
         /// Where a question would have been asked and none may be (`asking`
         /// false): the file check failed, or the name is another game's.
         case suspect, nameTaken
+        /// A dingbat export with a game's progress in it: the caller
+        /// restores it (GameRestore) or leaves it out.
+        case hasProgress(ZipReader.Contents)
         var errorDescription: String? {
             switch self {
             case .unsupported:
@@ -371,6 +374,7 @@ final class RomLibrary: ObservableObject {
             case .declined: return nil
             case .suspect: return "File check failed"
             case .nameTaken: return "A different game with this name is here"
+            case .hasProgress: return "It has saves in it: add it on its own"
             }
         }
     }
@@ -443,20 +447,26 @@ final class RomLibrary: ObservableObject {
             throw ImportError.unreadable("Couldn't read that file: \(error.localizedDescription)")
         }
         if ext == "zip" {
-            let unzip = Task.detached(priority: .userInitiated) { ZipReader.extractRom(from: data) }
-            guard let z = await unzip.value else { throw ImportError.noRomInZip }
+            let unzip = Task.detached(priority: .userInitiated) { ZipReader.read(data) }
+            let got = await unzip.value
+            if let got, got.progress != nil { throw ImportError.hasProgress(got) }
+            guard let z = got?.rom else { throw ImportError.noRomInZip }
             let inner = (z.name as NSString).pathExtension.lowercased()
             try await checkRom(z.rom, name: z.name, ext: inner, asking: asking)
             let e = try await add(romData: z.rom, fileName: z.name, asking: asking)
-            if let art = z.art, let img = UIImage(data: art), let png = img.pngData() {
-                try? Self.ensureDir(e.dir)
-                try? png.write(to: e.artURL)
-                pictureGen += 1
-            }
+            storeArt(z.art, for: e)
             return e
         }
         try await checkRom(data, name: source.lastPathComponent, ext: ext, asking: asking)
         return try await add(romData: data, fileName: source.lastPathComponent, asking: asking)
+    }
+
+    /// The box art a zip carried.
+    func storeArt(_ art: Data?, for e: RomEntry) {
+        guard let art, let png = UIImage(data: art)?.pngData() else { return }
+        try? Self.ensureDir(e.dir)
+        try? png.write(to: e.artURL)
+        pictureGen += 1
     }
 
     @MainActor
@@ -679,7 +689,6 @@ final class RomLibrary: ObservableObject {
             DriveSync.shared.renameLocal(from: e.fileName, to: newName, ts: ts)
             Self.moveRecords(from: e.fileName, to: newName)
             PrintStore.rename(from: e.fileName, to: newName)
-            Checkpoints.move(from: e, to: fresh)
             CrashWatch.forget(e.fileName)
             guard let old = recents.first(where: { $0.string("name") == e.fileName }) else { return nil }
             var list = recents.filter { $0.string("name") != e.fileName }
@@ -706,6 +715,9 @@ final class RomLibrary: ObservableObject {
             if dst.contains(where: { fm.fileExists(atPath: $0.path) }) { skipped.append((f, t)); continue }
             for (s, d) in zip(src, dst) where fm.fileExists(atPath: s.path) { try? fm.moveItem(at: s, to: d) }
         }
+        // Not records Drive knows, but the game's: left behind, another
+        // game's moments would be offered under the old name.
+        Checkpoints.move(from: RomEntry(fileName: from), to: RomEntry(fileName: to))
         let oldDir = RomEntry(fileName: from).dir
         try? fm.removeItem(at: RomEntry(fileName: from).coreURL)
         if let left = try? fm.contentsOfDirectory(atPath: oldDir.path), left.isEmpty {
@@ -739,6 +751,7 @@ final class RomLibrary: ObservableObject {
         Self.deleteKeys(Self.perGameKeys(name).all)
         try? FileManager.default.removeItem(at: e.dir)
         CrashWatch.forget(name)
+        DriveSync.shared.forgetRestored(name)
         await updateRecent { list in
             DriveSync.shared.addTombstone(name, gen: list.first { $0.string("name") == name }.map(Lib.gen) ?? 0)
             return list.filter { $0.string("name") != name }
@@ -754,6 +767,7 @@ final class RomLibrary: ObservableObject {
         let e = RomEntry(fileName: name)
         Self.deleteKeys(Self.perGameKeys(name).all)
         try? FileManager.default.removeItem(at: e.dir)
+        DriveSync.shared.forgetRestored(name)
         pictureGen += 1
     }
 

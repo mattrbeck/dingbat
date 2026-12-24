@@ -16,7 +16,7 @@ final class AppModel: ObservableObject {
         /// The core stopped on a bug of its own (FaultView).
         case fault
         case tileMenu(RomEntry), rename(RomEntry), export(RomEntry)
-        /// Resume from Earlier; `crash`: the "stopped unexpectedly" form.
+        /// Save Center; `crash`: the "stopped unexpectedly" form.
         case moments(RomEntry, crash: Bool)
         case addPictures
         case supporter
@@ -95,14 +95,25 @@ final class AppModel: ObservableObject {
     /// one is up the root stack under it stays hidden, or a toast shows twice.
     @Published var sheetToastHosts = 0
     /// One question about a file before it is accepted (web askRomWarn).
-    @Published var romWarn: (title: String, text: String)?
+    @Published var romWarn: (title: String, text: String, go: String)?
     private var romWarnAnswer: CheckedContinuation<Bool, Never>?
-    /// Which of two different files a name is for (web askRomClash).
+    /// Replace what is here or keep both (web askReplaceOrBoth).
     enum RomClashAnswer { case replace, both }
-    @Published var romClash: (asked: String, numbered: String)?
+    struct ReplaceOrBoth {
+        var title: String, text: String
+        var replace: String, replaceSub: String, bothSub: String
+    }
+    @Published var romClash: ReplaceOrBoth?
     private var romClashAnswer: CheckedContinuation<RomClashAnswer?, Never>?
+    /// A restore's file picker (GameRestore): the export, then, when its game
+    /// is not here, the game.
+    enum RestorePick { case zip, game }
+    @Published var restorePick: RestorePick?
+    private(set) var restoreTake: (URL) -> Void = { _ in }
     /// A plain notice with OK (web alert()).
-    @Published var notice: String?
+    @Published var notice: String? {
+        didSet { if let notice { NSLog("notice: %@", notice) } }  // ios/e2e, as with toasts
+    }
     /// A save or state handed to the app ("Open in dingbat"), waiting for
     /// Manage Saves to take it through its confirms.
     var pendingImport: (data: Data, fileName: String)?
@@ -214,9 +225,11 @@ final class AppModel: ObservableObject {
 
     /// Open a game and go to the play screen. `resume`: put its session back
     /// in during the boot (the hero's Resume, a tile in Resume mode).
-    /// `moment`: an earlier moment chosen from Resume from Earlier, which
-    /// goes in with its battery; `fresh`: from the in-game save, no offer.
-    func launch(_ entry: RomEntry, resume: Bool, moment: Data? = nil, fresh: Bool = false) {
+    /// `moment`: an earlier moment chosen in Save Center, which goes in with
+    /// its battery; `fresh`: from the in-game save, no offer. False: a moment
+    /// did not go in.
+    @discardableResult
+    func launch(_ entry: RomEntry, resume: Bool, moment: Data? = nil, fresh: Bool = false) -> Bool {
         tapGen &+= 1 // a tap held for the boot's pull gives way to this
         // No ROM here: Drive hands it back, or the person finds the file.
         if !entry.isLocal {
@@ -227,7 +240,7 @@ final class AppModel: ObservableObject {
                 relinking = entry
                 relinkLaunch = true
             }
-            return
+            return false
         }
         toasts.removeAll { $0.game }
         let result = session.open(entry, resume: resume)
@@ -235,7 +248,7 @@ final class AppModel: ObservableObject {
             heroGame = heroGame.flatMap { library.entry(named: $0.fileName) }
             screen = .home
             toast("Couldn't start “\(entry.name)” — the file may not be a game", duration: 4)
-            return
+            return false
         }
         heroGame = entry
         menuOpen = false
@@ -246,11 +259,11 @@ final class AppModel: ObservableObject {
         if let moment {
             if let why = session.apply(state: moment, keepRewind: false) {
                 toast(why, duration: 6, game: true)
-            } else {
-                // Its battery is the game's save now (the newer one was kept).
-                dingbat_flush_save()
+                return false
             }
-            return
+            // Its battery is the game's save now (the newer one was kept).
+            dingbat_flush_save()
+            return true
         }
         switch result {
         case .savedSince:
@@ -262,6 +275,7 @@ final class AppModel: ObservableObject {
         default:
             break
         }
+        return true
     }
 
     /// Local 2P on this game (the tile's 2P, behind `-2p`).
@@ -340,11 +354,16 @@ final class AppModel: ObservableObject {
             toast("That moment is no longer stored")
             return
         }
+        let before = try? Data(contentsOf: e.oldSaveURL)
+        var kept: Data?
         if let cur = try? Data(contentsOf: e.saveURL), !cur.isEmpty,
            m.saveSig != RomLibrary.saveSignature(cur) {
             DriveSync.shared.keepReplacedSave(e.fileName, cur)
+            kept = try? Data(contentsOf: e.oldSaveURL)
         }
-        launch(e, resume: false, moment: bytes)
+        // A moment that did not go in replaced nothing: the old save kept
+        // until now is still the one to offer.
+        if !launch(e, resume: false, moment: bytes), let kept { DriveSync.shared.unkeep(e.fileName, kept, back: before) }
     }
 
     /// Back to the game in memory.
@@ -454,11 +473,18 @@ final class AppModel: ObservableObject {
     }
 
     @MainActor
-    func askRomWarn(_ title: String, _ text: String) async -> Bool {
+    func askRomWarn(_ title: String, _ text: String, go: String = "Load Anyway") async -> Bool {
+        #if DEBUG
+        // Dev hook for headless tests: `-answer-rom-warn` says yes.
+        if ProcessInfo.processInfo.arguments.contains("-answer-rom-warn") {
+            NSLog("asked: %@", title)
+            return true
+        }
+        #endif
         romWarnAnswer?.resume(returning: false)
         return await withCheckedContinuation { cont in
             romWarnAnswer = cont
-            romWarn = (title, text)
+            romWarn = (title, text, go)
         }
     }
 
@@ -466,6 +492,17 @@ final class AppModel: ObservableObject {
     /// both (it goes in under `numbered`), or nil (nothing is added).
     @MainActor
     func askRomClash(_ asked: String, _ numbered: String) async -> RomClashAnswer? {
+        let name = DriveSync.display(asked)
+        return await askReplaceOrBoth(ReplaceOrBoth(
+            title: "You already have a game named “\(name)”",
+            text: "The file you added is a different game with the same name.",
+            replace: "Replace the game",
+            replaceSub: "Use this file for “\(name)”. Its save and save states stay with it.",
+            bothSub: "Add this one as “\(DriveSync.display(numbered))”. It starts with no save."))
+    }
+
+    @MainActor
+    func askReplaceOrBoth(_ ask: ReplaceOrBoth) async -> RomClashAnswer? {
         #if DEBUG
         // Dev hook for headless tests: `-answer-rom-clash replace|both|cancel`.
         let args = ProcessInfo.processInfo.arguments
@@ -476,9 +513,28 @@ final class AppModel: ObservableObject {
         romClashAnswer?.resume(returning: nil)
         return await withCheckedContinuation { cont in
             romClashAnswer = cont
-            romClash = (asked, numbered)
+            romClash = ask
         }
     }
+
+    /// The picker for a restore; nothing is called when it is left.
+    func pickForRestore(_ what: RestorePick, then take: @escaping (URL) -> Void) {
+        #if DEBUG
+        // Dev hook for headless tests: `-restore-game a.gb,b.gb`, the files
+        // in Documents picked when asked for the game, one each time.
+        if what == .game, let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-restore-game") {
+            let names = ProcessInfo.processInfo.arguments[i + 1].split(separator: ",").map(String.init)
+            defer { restorePicks += 1 }
+            if restorePicks < names.count { take(RomLibrary.docs.appendingPathComponent(names[restorePicks])) }
+            return
+        }
+        #endif
+        restoreTake = take
+        restorePick = what
+    }
+    #if DEBUG
+    private var restorePicks = 0
+    #endif
 
     func answerRomClash(_ answer: RomClashAnswer?) {
         romClash = nil
@@ -519,6 +575,8 @@ final class AppModel: ObservableObject {
         do {
             let e = try await library.importRom(from: url)
             launch(e, resume: false)
+        } catch RomLibrary.ImportError.hasProgress(let got) {
+            await GameRestore.restore(got)
         } catch RomLibrary.ImportError.declined {
         } catch {
             toast(error.localizedDescription, duration: 4)
@@ -537,6 +595,8 @@ final class AppModel: ObservableObject {
             do {
                 let e = try await library.importRom(from: urls[0])
                 launch(e, resume: false)
+            } catch RomLibrary.ImportError.hasProgress(let got) {
+                await GameRestore.restore(got)
             } catch RomLibrary.ImportError.declined {
             } catch {
                 toast(error.localizedDescription, duration: 4)

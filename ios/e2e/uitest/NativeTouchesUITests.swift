@@ -1059,8 +1059,8 @@ final class NativeTouchesUITests: XCTestCase {
         // Title Case, as the game's own menu words them.
         let states = app.buttons["Save States"].firstMatch
         XCTAssertTrue(states.waitForExistence(timeout: 3), "Play: Save States")
-        for label in ["Manage Saves", "Link Cable", "Cheats", "Report a Bug", "Rename", "Export…",
-                      "Reset Save Data", "Delete"] {
+        for label in ["Manage Saves", "Link Cable", "Cheats", "Report a Bug", "Save Center", "Rename",
+                      "Export…", "Reset Save Data", "Delete"] {
             XCTAssertTrue(app.buttons[label].firstMatch.exists, "\(label) is in the menu")
         }
         XCTAssertTrue(app.staticTexts["PLAY"].exists && app.staticTexts["GAME"].exists, "the two groups' headings")

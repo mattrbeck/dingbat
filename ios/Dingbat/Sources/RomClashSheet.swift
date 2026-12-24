@@ -1,33 +1,30 @@
 import SwiftUI
 
-/// A file added under the name of a different game already in the library
-/// (web #rom-clash-modal): which of the two the name is for. Two answers of
-/// equal weight, each saying what becomes of the save, and neither the
-/// default: replacing by reflex would put another game on a save.
+/// Replace what is here, or keep both (web #rom-clash-modal): a file added
+/// under the name of a different game, or an export restored over a game with
+/// saves of its own. Two answers of equal weight, each saying what becomes of
+/// the save, and neither the default: replacing by reflex would cost one.
 struct RomClashSheet: View {
     @Environment(\.palette) var palette
-    let asked: String
-    let numbered: String
+    let ask: AppModel.ReplaceOrBoth
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 8) {
-                Text("You already have a game named “\(DriveSync.display(asked))”")
+                Text(ask.title)
                     .font(.system(size: 19, weight: .semibold))
                     .foregroundColor(palette.text)
                     .fixedSize(horizontal: false, vertical: true)
-                Text("The file you added is a different game with the same name.")
-                    .font(.system(size: 14.5))
-                    .foregroundColor(palette.textDim)
-                    .fixedSize(horizontal: false, vertical: true)
+                if !ask.text.isEmpty {
+                    Text(ask.text)
+                        .font(.system(size: 14.5))
+                        .foregroundColor(palette.textDim)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             VStack(spacing: 10) {
-                option("Replace the game",
-                       "Use this file for “\(DriveSync.display(asked))”. Its save and save states stay with it.",
-                       id: "rom-clash-replace") { AppModel.shared.answerRomClash(.replace) }
-                option("Keep both",
-                       "Add this one as “\(DriveSync.display(numbered))”. It starts with no save.",
-                       id: "rom-clash-both") { AppModel.shared.answerRomClash(.both) }
+                option(ask.replace, ask.replaceSub, id: "rom-clash-replace") { AppModel.shared.answerRomClash(.replace) }
+                option("Keep both", ask.bothSub, id: "rom-clash-both") { AppModel.shared.answerRomClash(.both) }
             }
             Button("Cancel") { AppModel.shared.answerRomClash(nil) }
                 .font(.system(size: 14.5))
@@ -64,7 +61,7 @@ struct RomClashSheet: View {
     }
 }
 
-/// The two questions about a file being added (AppModel.askRomClash,
+/// The two questions about a file being added (AppModel.askReplaceOrBoth,
 /// askRomWarn), over the view that holds this: the root, or a sheet that
 /// asks while it is up, which the root cannot present over (`active` false
 /// there meanwhile).
@@ -77,15 +74,17 @@ private struct RomQuestions: ViewModifier {
         content
             .sheet(isPresented: Binding(get: { active && model.romClash != nil },
                                         set: { if !$0 && active && model.romClash != nil { model.answerRomClash(nil) } })) {
-                RomClashSheet(asked: model.romClash?.asked ?? "", numbered: model.romClash?.numbered ?? "")
-                    .environment(\.palette, palette)
-                    .typeCap()
+                if let ask = model.romClash {
+                    RomClashSheet(ask: ask)
+                        .environment(\.palette, palette)
+                        .typeCap()
+                }
             }
             .alert(model.romWarn?.title ?? "",
                    isPresented: Binding(get: { active && model.romWarn != nil },
                                         set: { if !$0 && active && model.romWarn != nil { model.answerRomWarn(false) } })) {
                 Button("Cancel", role: .cancel) { model.answerRomWarn(false) }
-                Button("Load Anyway") { model.answerRomWarn(true) }
+                Button(model.romWarn?.go ?? "") { model.answerRomWarn(true) }
             } message: {
                 Text(model.romWarn?.text ?? "")
             }

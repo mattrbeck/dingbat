@@ -127,8 +127,8 @@ struct TileMenuView: View {
         }
         // Earlier moments of play, kept on this device: the way back when
         // where the game stopped is what keeps stopping it.
-        if local && Checkpoints.hasAny(entry) {
-            item("moments", "Resume from Earlier", icon: "clock.arrow.circlepath", disabled: busy) {
+        if local {
+            item("moments", "Save Center", icon: "clock.arrow.circlepath", disabled: busy) {
                 model.sheet = .moments(entry, crash: false)
             }
         }
@@ -191,7 +191,7 @@ struct TileMenuView: View {
         if !entry.isLocal { rows += 1 }
         if drive.keptSave(entry.fileName) != nil { rows += 1 }
         if entry.isLocal && drive.linked { rows += 1 }
-        if entry.isLocal && Checkpoints.hasAny(entry) { rows += 1 }
+        if entry.isLocal { rows += 1 }
         if session { rows += 7 }
         return CGFloat(130 + rows * 46)
     }

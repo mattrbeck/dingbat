@@ -4,7 +4,7 @@ import UIKit
 /// Earlier moments of play (web checkpoints): every minute of play the
 /// session is taken again, and kept here too as a checkpoint, a few spread
 /// over play time, for when the newest moment is the thing that crashes the
-/// game ("Resume from Earlier"). This device only, never on Drive.
+/// game (Save Center). This device only, never on Drive.
 ///
 /// Files in the game's folder: ckpts.json is the index ({ play, list:
 /// [{ slot, ts, play, saveSig }] }, `play` the game's play clock as of the
@@ -50,7 +50,7 @@ enum Checkpoints {
         return idx
     }
 
-    private static func write(_ idx: Index, _ e: RomEntry) {
+    static func json(_ idx: Index) -> Data {
         var o = JSObject()
         o["play"] = .number(idx.play)
         o["list"] = .array(idx.list.map { x in
@@ -61,8 +61,12 @@ enum Checkpoints {
             if x.hasSaveSig { r["saveSig"] = x.saveSig.map { .string($0) } ?? .null }
             return .object(r)
         })
+        return JSValue.object(o).data()
+    }
+
+    private static func write(_ idx: Index, _ e: RomEntry) {
         try? RomLibrary.ensureDir(e.dir)
-        try? JSValue.object(o).data().write(to: indexURL(e), options: .atomic)
+        try? json(idx).write(to: indexURL(e), options: .atomic)
     }
 
     static func newestFirst(_ a: Entry, _ b: Entry) -> Bool {

@@ -19,6 +19,8 @@ enum GameExport {
         var data: Data
         /// Its name when it goes out alone.
         var solo: String?
+        /// What it is of the game's progress, for a restore (info.json).
+        var entry: [(String, ExportCore.Value)] = []
     }
 
     struct Item: Identifiable {
@@ -80,31 +82,12 @@ enum GameExport {
         let sav2 = read(e.dir.appendingPathComponent("rom-p2.sav"))
         add("save", "Progress", "Save file",
             "Your in-game progress · .sav" + (sav2 != nil ? " · with Player 2's" : ""),
-            [File(path: base + ".sav", data: sav ?? Data(), solo: base + ".sav"),
-             File(path: base + " (Player 2).sav", data: sav2 ?? Data())])
+            [File(path: base + ".sav", data: sav ?? Data(), solo: base + ".sav",
+                  entry: ExportCore.Record(kind: .battery, data: Data()).entry),
+             File(path: base + " (Player 2).sav", data: sav2 ?? Data(),
+                  entry: ExportCore.Record(kind: .battery, data: Data(), player: 1).entry)])
 
         var states: [File] = []
-        var slots = 0, quick = false
-        for s in 0..<9 {
-            guard let bytes = read(e.stateURL(slot: s)) else { continue }
-            let label = s == 0 ? "Quick" : "Slot \(s)"
-            if s == 0 { quick = true } else { slots += 1 }
-            states.append(File(path: statesDir + label + ".state", data: bytes,
-                               solo: base + (s == 0 ? "" : " (\(label))") + ".state"))
-            let meta = read(e.stateMetaURL(slot: s)).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
-            if let pic = dataURL(meta?["thumb"] as? String) {
-                states.append(File(path: statesDir + label + pic.ext, data: pic.data))
-            }
-        }
-        let auto = read(e.sessionURL)
-        if let auto {
-            states.append(File(path: statesDir + "Where you left off.state", data: auto,
-                               solo: base + " (where you left off).state"))
-            if let pic = read(e.sessionPicURL) {
-                states.append(File(path: statesDir + "Where you left off" + imgExt(pic), data: pic))
-            }
-        }
-        var moments = 0
         var taken = Set<String>()
         func unique(_ stem: String) -> String {
             var s = stem, i = 2
@@ -112,15 +95,55 @@ enum GameExport {
             taken.insert(s)
             return s
         }
-        for c in Checkpoints.readIndex(e).list {
+        /// A state and its picture, named alike.
+        func state(_ r: ExportCore.Record, _ label: String, solo: String? = nil) {
+            let stem = unique(statesDir + label)
+            let alone = solo ?? (stem as NSString).lastPathComponent
+            var entry = r.entry
+            if let pic = r.picture { entry.append(("picture", .text(stem + pic.ext))) }
+            states.append(File(path: stem + ".state", data: r.data,
+                               solo: base + (alone.isEmpty ? "" : " (" + alone + ")") + ".state", entry: entry))
+            if let pic = r.picture { states.append(File(path: stem + pic.ext, data: pic.data)) }
+        }
+        func picture(_ url: URL) -> (ext: String, data: Data)? { read(url).map { (imgExt($0), $0) } }
+
+        var slots = 0, quick = false
+        for s in 0..<RomLibrary.numStateSlots {
+            guard let bytes = read(e.stateURL(slot: s)) else { continue }
+            if s == 0 { quick = true } else { slots += 1 }
+            let meta = read(e.stateMetaURL(slot: s)).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+            var r = ExportCore.Record(kind: .slot, data: bytes, slot: s)
+            r.ts = (meta?["ts"] as? NSNumber)?.doubleValue ?? 0
+            r.picture = dataURL(meta?["thumb"] as? String)
+            state(r, s == 0 ? "Quick" : "Slot \(s)", solo: s == 0 ? "" : nil)
+        }
+        let idx = Checkpoints.readIndex(e)
+        var ckpts = idx.list.sorted(by: Checkpoints.newestFirst)
+        var auto: ExportCore.Record?
+        if let bytes = read(e.sessionURL) {
+            let meta = RomLibrary.shared.sessionMeta(e)
+            var r = ExportCore.Record(kind: .session, data: bytes)
+            r.ts = meta?.ts ?? 0
+            r.play = max(idx.play, ckpts.first?.play ?? 0)
+            r.saveSig = meta?.saveSig
+            r.picture = picture(e.sessionPicURL)
+            // Usually the newest moment too: one file, for both.
+            if let i = ckpts.firstIndex(where: { $0.ts == r.ts && read(Checkpoints.stateURL(e, $0.slot)) == bytes }) {
+                r.sharedSlot = ckpts[i].slot
+                if r.picture == nil { r.picture = picture(Checkpoints.picURL(e, ckpts[i].slot)) }
+                ckpts.remove(at: i)
+            }
+            auto = r
+            state(r, "Where you left off", solo: "where you left off")
+        }
+        var moments = 0
+        for c in ckpts {
             guard let bytes = read(Checkpoints.stateURL(e, c.slot)) else { continue }
             moments += 1
-            let stem = unique(statesDir + "Moments/" + ExportCore.stamp(c.ts))
-            states.append(File(path: stem + ".state", data: bytes,
-                               solo: base + " (" + (stem as NSString).lastPathComponent + ").state"))
-            if let pic = read(Checkpoints.picURL(e, c.slot)) {
-                states.append(File(path: stem + imgExt(pic), data: pic))
-            }
+            var r = ExportCore.Record(kind: .checkpoint, data: bytes, slot: c.slot)
+            (r.ts, r.play, r.saveSig) = (c.ts, c.play, c.saveSig)
+            r.picture = picture(Checkpoints.picURL(e, c.slot))
+            state(r, "Moments/" + ExportCore.stamp(c.ts))
         }
         let what = [quick ? "Quick" : nil, slots > 0 ? plural(slots, "slot") : nil,
                     auto != nil ? "where you left off" : nil, moments > 0 ? plural(moments, "moment") : nil]
@@ -131,10 +154,13 @@ enum GameExport {
             let replaced = kept.why == "replaced"
             let when = kept.at > 0 ? ExportCore.day(kept.at) : ""
             let stem = (replaced ? "Replaced save" : "Save from before you deleted it") + (when.isEmpty ? "" : " " + when)
+            var r = ExportCore.Record(kind: .previous, data: Data())
+            (r.why, r.at, r.del, r.kept) = (kept.why, kept.at, kept.del, kept.kept)
             add("kept", "Progress", replaced ? "Replaced save" : "Old save",
                 (replaced ? "The save you replaced" : "From before you deleted it")
                     + (kept.at > 0 ? " · " + TileMenuView.fmtTime(kept.at) : "") + " · .sav",
-                [File(path: "old saves/" + stem + ".sav", data: data, solo: base + " (" + stem.lowercased() + ").sav")])
+                [File(path: "old saves/" + stem + ".sav", data: data, solo: base + " (" + stem.lowercased() + ").sav",
+                      entry: r.entry)])
         }
 
         let photos = ExportCore.cameraPhotos(rom: rom, sav: sav)
@@ -182,6 +208,12 @@ enum GameExport {
         return ExportCore.safeName(e.stem.isEmpty ? e.fileName : e.stem) + " — dingbat " + ExportCore.day(now) + ".zip"
     }
 
+    /// Whether adding the chosen rows' zip back restores the game's progress.
+    static func restores(_ chosen: [Item]) -> Bool {
+        let files = chosen.flatMap(\.files)
+        return files.count > 1 && files.contains { !$0.entry.isEmpty }
+    }
+
     /// The chosen rows as one file in Exports (web exportPackage): one file
     /// bare, more as a zip with info.json in it.
     static func package(_ e: RomEntry, _ chosen: [Item], now: Double = Date().timeIntervalSince1970 * 1000) throws -> URL {
@@ -191,8 +223,10 @@ enum GameExport {
         if files.count == 1 {
             data = files[0].file.data
         } else {
+            let rom = try? Data(contentsOf: e.url, options: .mappedIfSafe)
             let info = ExportCore.infoJSON(game: e.fileName, system: e.system, exportedMs: now,
-                                           files: files.map { ($0.file.path, $0.kind) })
+                                           rom: rom.map { ($0.count, DriveSync.sha256($0)) },
+                                           files: files.map { ($0.file.path, $0.kind, $0.file.entry) })
             data = try ExportCore.zip([("info.json", info)] + files.map { ($0.file.path, $0.file.data) },
                                       now: Date(timeIntervalSince1970: now / 1000))
         }

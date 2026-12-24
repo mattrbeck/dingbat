@@ -120,6 +120,13 @@ struct HomeView: View {
             }
             model.relinking = nil
         })
+        .background(EmptyView().fileImporter(isPresented: Binding(get: { model.restorePick != nil },
+                                                                  set: { if !$0 { model.restorePick = nil } }),
+                                             allowedContentTypes: model.restorePick == .zip ? [.zip]
+                                                 : [.gbaRom, .gbRom, .gbcRom] + (Settings.dsBetaOn ? [.ndsRom] : []) + [.zip, .data],
+                                             allowsMultipleSelection: false) { result in
+            if case .success(let urls) = result, let url = urls.first { model.restoreTake(url) }
+        })
         .alert("A Different File", isPresented: Binding(get: { model.relinkConfirm != nil },
                                                          set: { if !$0 { model.relinkConfirm = nil } })) {
             Button("Cancel", role: .cancel) { model.relinkConfirm = nil }
@@ -373,6 +380,15 @@ struct EmptyStart: View {
             Text(".gba, .gb, .gbc or a .zip")
                 .font(.system(size: 12))
                 .foregroundColor(palette.textFaint)
+            Button { GameRestore.pick() } label: {
+                Text("Restore from ZIP…")
+                    .font(.system(size: 14.5))
+                    .foregroundColor(palette.accent)
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PressStyle())
         }
         .frame(maxWidth: 560)
     }
