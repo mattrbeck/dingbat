@@ -4,9 +4,70 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark light">
-<!-- The policy's address outside the app (dingbat.gg/privacy): it opens the app on it. -->
-<meta http-equiv="refresh" content="0; url=./#settings/privacy">
 <title>dingbat · Privacy</title>
+<meta name="description" content="What dingbat keeps on your device, what it sends, and what it never collects.">
+<link rel="icon" type="image/png" href="favicon-96x96.png" sizes="96x96">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<style>
+:root { --bg: #0e0a16; --text: #efeaf8; --dim: #a89cc4; --accent: #b79cff; --line: rgba(255, 255, 255, 0.1); }
+@media (prefers-color-scheme: light) {
+  :root { --bg: #e2e4ea; --text: #1d2433; --dim: #4d576d; --accent: #9c5400; --line: rgba(24, 32, 52, 0.16); }
+}
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.55 "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif; overflow-wrap: anywhere; }
+main { max-width: 640px; margin: 0 auto; padding: 28px 20px 64px; }
+header a { display: inline-flex; align-items: center; gap: 10px; color: var(--text); font-weight: 700; text-decoration: none; }
+h1 { margin: 28px 0 4px; font-size: 28px; }
+h1 + p { margin-top: 0; color: var(--dim); }
+h2 { margin: 30px 0 0; padding-top: 22px; border-top: 1px solid var(--line); font-size: 18px; }
+p, ul { margin: 12px 0 0; }
+ul { padding-left: 20px; }
+li + li { margin-top: 6px; }
+a { color: var(--accent); }
+code { font: 0.9em ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+</style>
 </head>
-<body><a href="privacy.md">Privacy</a></body>
+<body>
+<main>
+<header><a href="./"><img src="logo.svg" alt="" width="44" height="20">dingbat</a></header>
+<h1>Privacy</h1>
+<p>Last updated 16 December 2026. Covers dingbat.gg and the dingbat app for iPhone and iPad.</p>
+<p>dingbat has no accounts of its own, no ads and no analytics, and it does not track you. Your games and saves stay on your device unless you use one of the optional features below.</p>
+<h2>On your device</h2>
+<p>Games, saves, save states, cheats and settings are kept in your browser's storage for dingbat.gg, or in the app's own storage. Deleting the app, or clearing the site's data, deletes them. Screenshots and clips go where you save or share them.</p>
+<p>A bug report is a file that you save and send yourself. dingbat does not send it anywhere.</p>
+<h2>Opening dingbat</h2>
+<p>The site is hosted by GitHub, which receives your IP address when you visit; see <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub's privacy statement</a>. The site and the app also fetch announcements from dingbat.gg.</p>
+<p>The site asks dingbat's own server, <code>signal.dingbat.gg</code>, whether Google sign-in is available. That request carries nothing about you beyond the IP address every request has.</p>
+<h2>Google Drive sync (optional)</h2>
+<p>If you sign in with Google, dingbat asks for two things:</p>
+<ul>
+<li><strong>A hidden folder in your Drive that only dingbat uses.</strong> dingbat cannot see your other files.</li>
+<li><strong>Your email address,</strong> to show which account is signed in. It is kept on your device.</li>
+</ul>
+<p>dingbat then copies these to that folder, so your other devices can fetch them: your games, saves, save states, the last picture from each game, your library list, and your save webhook address if you set one. The files sit in your Google account. dingbat's developer cannot see them.</p>
+<p>Signing in, and staying signed in, passes Google's sign-in codes and tokens through <code>signal.dingbat.gg</code>. The server hands them on and does not store them. Your device keeps the tokens.</p>
+<p>To stop, sign out in dingbat. &quot;Sign Out Everywhere&quot; also withdraws dingbat's access to your Google account. Signing out does not delete what is in Drive: to delete it, open Google Drive's settings on the web, choose Manage apps, find dingbat, and delete its hidden app data.</p>
+<p>dingbat's use of information received from Google APIs follows the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
+<h2>Online link cable (optional)</h2>
+<p>To find your friend, both devices send the room code to <code>signal.dingbat.gg</code>, which passes connection details, including IP addresses, between them. It keeps these in memory only while it needs them and writes no record of them. Your device also asks a Google server (<code>stun.l.google.com</code>) for its own public address, so Google sees your IP address.</p>
+<p>After that, the two devices talk directly. <strong>Anyone who enters your room code can connect to you,</strong> and these go to their device:</p>
+<ul>
+<li>your IP address;</li>
+<li>the name of your game, and whether you are a Supporter;</li>
+<li>your button presses and your game's current state, which includes your save;</li>
+<li><strong>your whole game file,</strong> if you are playing different games, you both agree to connect, and they do not already have it.</li>
+</ul>
+<p>Their device keeps that game file so that you can reconnect without sending it again. Once two hours have passed since the last link that used it, dingbat deletes it the next time it opens or links. Your device does the same with theirs. It is never added to the library or copied to Drive.</p>
+<h2>Save webhook (optional)</h2>
+<p>If you enter a web address in Settings, dingbat sends your save file there each time a game saves, with the game's name and the time. Whoever runs that address decides what happens to it.</p>
+<h2>Purchases</h2>
+<p>Apple handles purchases in the app. dingbat learns only whether you are a Supporter, never your payment details.</p>
+<h2>Camera, microphone and motion</h2>
+<p>dingbat uses these only for games that need them, with your permission. Nothing is sent to dingbat's developer. What a game captures can end up in its save, like a Game Boy Camera photo, and goes wherever that save goes.</p>
+<h2>Children</h2>
+<p>dingbat is not directed at children under 13, and its developer does not collect personal information from anyone through it.</p>
+<h2>Changes and contact</h2>
+<p>Changes are posted on this page with a new date. Ask questions at <a href="https://github.com/mattrbeck/dingbat/issues">github.com/mattrbeck/dingbat/issues</a>. Issues there are public.</p>
+</main>
+</body>
 </html>

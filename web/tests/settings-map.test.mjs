@@ -147,6 +147,13 @@ test("the privacy policy is drawn whole from privacy.md", () => {
   assert.ok(links.length && links.every((a) => a.href.startsWith("https://") && a.rel === "noopener"));
 });
 
+test("privacy.html is privacy.md as a page", async () => {
+  const { render } = await import("../../tools/privacy-page.mjs");
+  const md = readFileSync(new URL("../privacy.md", import.meta.url), "utf8");
+  assert.equal(readFileSync(new URL("../privacy.html", import.meta.url), "utf8"), render(md),
+    "run node tools/privacy-page.mjs");
+});
+
 test("each typed row is one real control, under the id index.js binds", () => {
   const { panes } = rendered();
   const byId = (id) => panes.all((e) => e.id === id)[0];

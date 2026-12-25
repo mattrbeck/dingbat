@@ -7488,7 +7488,16 @@ const refreshHomeEmptyActions = () => {
   }
   const lead = document.getElementById("home-drive-lead");
   if (lead) lead.hidden = linked;
+  const about = document.getElementById("home-about-drive");
+  if (about) about.hidden = linked;
 };
+
+// The policy's link: a plain click opens Settings > Privacy in place.
+document.getElementById("home-privacy")?.addEventListener("click", (e) => {
+  if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  openSettingsModal("privacy");
+});
 
 if (homeDriveBtn) {
   homeDriveBtn.addEventListener("click", async () => {

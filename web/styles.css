@@ -2874,6 +2874,23 @@ body.lib-has-games #home-start {
   display: none;
 }
 
+#home-about {
+  margin: -8px 0 0;
+  font-size: 13px;
+  color: var(--text-faint);
+  text-align: center;
+}
+
+#home-about a {
+  color: var(--text-dim);
+}
+
+/* With no sign-in on offer the sentence about it goes; the link stays. */
+#home-drive-row[hidden] + #home-about > #home-about-drive,
+#home-about-drive[hidden] {
+  display: none;
+}
+
 #home-drive.button {
   padding: 10px 22px;
   font-size: 14px;
