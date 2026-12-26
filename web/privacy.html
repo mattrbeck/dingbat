@@ -13,10 +13,11 @@
 @media (prefers-color-scheme: light) {
   :root { --bg: #e2e4ea; --text: #1d2433; --dim: #4d576d; --accent: #9c5400; --line: rgba(24, 32, 52, 0.16); }
 }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.55 "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif; overflow-wrap: anywhere; }
-main { max-width: 640px; margin: 0 auto; padding: 28px 20px 64px; }
-header a { display: inline-flex; align-items: center; gap: 10px; color: var(--text); font-weight: 700; text-decoration: none; }
-h1 { margin: 28px 0 4px; font-size: 28px; }
+main { max-width: 640px; margin: 0 auto; padding: 18px 20px 64px; }
+header a { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; color: var(--text); font-weight: 700; text-decoration: none; }
+h1 { margin: 20px 0 4px; font-size: 28px; }
 h1 + p { margin-top: 0; color: var(--dim); }
 h2 { margin: 30px 0 0; padding-top: 22px; border-top: 1px solid var(--line); font-size: 18px; }
 p, ul { margin: 12px 0 0; }

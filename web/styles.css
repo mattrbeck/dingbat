@@ -2877,12 +2877,21 @@ body.lib-has-games #home-start {
 #home-about {
   margin: -8px 0 0;
   font-size: 13px;
-  color: var(--text-faint);
+  color: var(--text-dim);
   text-align: center;
+  text-wrap: balance;
 }
 
 #home-about a {
-  color: var(--text-dim);
+  position: relative;
+  color: inherit;
+}
+
+/* Room for a finger, most of it below: Restore sits 8px above. */
+#home-about a::after {
+  content: "";
+  position: absolute;
+  inset: -8px -12px -20px;
 }
 
 /* With no sign-in on offer the sentence about it goes; the link stays. */
