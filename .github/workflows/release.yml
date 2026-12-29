@@ -1,8 +1,8 @@
 name: Release
 
-# Attaches the headless test harness for Windows to a published GitHub release.
+# Attaches the emulator shootout's Windows build to a published GitHub release.
 # The Game Boy emulator shootout (gbdev/GBEmulatorShootout) downloads the
-# latest release's `dingbat-shootout-win-x64.zip` and drives dingbat_test.exe
+# latest release's `dingbat-shootout-win-x64.zip` and runs dingbat_shootout.exe
 # from it, so publishing a release is what updates dingbat's shootout column.
 #
 # Before attaching, the zip runs the shootout itself on Windows, as the
@@ -35,21 +35,21 @@ jobs:
         run: |
           sudo apt-get -o Acquire::Retries=5 update
           sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends mingw-w64 zip
-      - name: Build dingbat_test.exe
+      - name: Build dingbat_shootout.exe
         working-directory: rust
-        run: cargo build --locked --release --target x86_64-pc-windows-gnu -p dingbat-tests --bin dingbat_test
-      - name: Verify dingbat_test.exe ships alone
+        run: cargo build --locked --release --target x86_64-pc-windows-gnu -p dingbat-tests --bin dingbat_shootout
+      - name: Verify dingbat_shootout.exe ships alone
         # Only Windows' own DLLs.
         run: |
-          exe=rust/target/x86_64-pc-windows-gnu/release/dingbat_test.exe
+          exe=rust/target/x86_64-pc-windows-gnu/release/dingbat_shootout.exe
           x86_64-w64-mingw32-objdump -p "$exe" | grep 'DLL Name'
           if x86_64-w64-mingw32-objdump -p "$exe" | grep 'DLL Name' | grep -qiE 'libwinpthread|libgcc|libstdc'; then
-            echo "::error::dingbat_test.exe imports a DLL that does not ship with Windows"; exit 1
+            echo "::error::dingbat_shootout.exe imports a DLL that does not ship with Windows"; exit 1
           fi
       - name: Zip
         run: |
           mkdir dist
-          cp rust/target/x86_64-pc-windows-gnu/release/dingbat_test.exe LICENSE THIRD_PARTY_NOTICES.md dist/
+          cp rust/target/x86_64-pc-windows-gnu/release/dingbat_shootout.exe LICENSE THIRD_PARTY_NOTICES.md dist/
           (cd dist && zip ../dingbat-shootout-win-x64.zip *)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
