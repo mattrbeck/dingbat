@@ -116,7 +116,7 @@ the notch up to 1.7 px deeper than iOS's exclusion area says.
 | 375 x 812 @ 50 | 12 mini (34.33), 13 mini | 37.5 |
 | 390 x 844 @ 47, 428 x 926 @ 47 | 12 series (32); 13, 13 Pro, 13 Pro Max, 14, 14 Plus, 16e, 17e | 33.67 |
 | 393 x 852 @ 59, 430 x 932 @ 59 | 14 Pro, 14 Pro Max, 15, 15 Plus, 15 Pro, 15 Pro Max, 16, 16 Plus (island 11.33 to 48) | 48 |
-| 402 x 874 @ 62, 440 x 956 @ 62 | 16 Pro, 16 Pro Max, 17, 17 Pro, 17 Pro Max, 18 Pro, 18 Pro Max (island 14 to 50.67; 18 Pro's 94.67 wide, the others 125) | 50.67 |
+| 402 x 874 @ 62, 440 x 956 @ 62 | 16 Pro, 16 Pro Max, 17, 17 Pro, 17 Pro Max, 18 Pro, 18 Pro Max (island 14 to 50.67; 94.67 wide on the 18 Pro and 18 Pro Max, 125 on the others) | 50.67 |
 | 420 x 912 @ 68 | Air (island 20 to 56.67) | 56.67 |
 
 Where one key covers two models the deeper cut-out is used. The old

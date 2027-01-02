@@ -618,6 +618,7 @@ struct PlayLayout<Stage: View, Bar: View>: View {
                 barLayer(g)
             }
             .frame(width: g.size.width, height: g.size.height, alignment: .topLeading)
+            .background(CutoutBrand(size: g.size, ink: palette.chromeInk).frame(width: 0, height: 0))
             .onAppear { publish(g, origin: origin) }
             .onChange(of: g) { publish($0, origin: origin) }
             .onChange(of: game) { _ in publish(g, origin: origin) }

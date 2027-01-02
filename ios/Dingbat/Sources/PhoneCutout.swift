@@ -28,6 +28,35 @@ enum PhoneCutout {
         return bySize["\(Int(size.width))x\(Int(size.height))@\(Int(safeTop.rounded()))"]
     }
 
+    /// The cut-out in points at the screen's standard size, and what Display
+    /// Zoom multiplies them by.
+    struct Rect {
+        var origin: CGPoint
+        var size: CGSize
+        var zoom: CGFloat
+    }
+
+    /// The whole cut-out, for a play area that is the whole screen held
+    /// upright on a model in the table; nil for anything else.
+    static func rect(screen size: CGSize) -> Rect? {
+        let screen = UIScreen.main
+        guard size.width < size.height, abs(size.width - screen.bounds.width) < 1,
+              abs(size.height - screen.bounds.height) < 1, let bottom = byModel[modelIdentifier] else { return nil }
+        // Pixels to the point unzoomed: the minis draw 3 and show 2.88.
+        let density = ["iPhone13,1", "iPhone14,4"].contains(modelIdentifier) ? 2.88 : screen.scale
+        let standard = screen.nativeBounds.width / density
+        // A notch hangs from the top edge; the islands are one height.
+        let island = bottom > 45
+        let height = island ? 36.67 : bottom
+        let width: CGFloat = island ? (narrowIslands.contains(modelIdentifier) ? 94.67 : 125) : notchWidth
+        return Rect(origin: CGPoint(x: (standard - width) / 2, y: bottom - height),
+                    size: CGSize(width: width, height: height), zoom: size.width / standard)
+    }
+
+    /// The narrowest notch's (13 and later; the ones before are 209).
+    private static let notchWidth: CGFloat = 160
+    private static let narrowIslands: Set = ["iPhone19,2", "iPhone19,3"]   // 18 Pro, 18 Pro Max
+
     /// A phone whose screen held upright keeps a status column at the side
     /// (the iPhone Duo folded): Video's "Picture held upright".
     static var hasSideColumn: Bool {

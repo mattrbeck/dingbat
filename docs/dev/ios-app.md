@@ -157,6 +157,17 @@ keeps the game paused after it.
 - **The play screen** holds back the edge swipes (home, Notification
   Center): a press sliding off the controls only shows the indicator, a
   second swipe goes.
+- **The logo behind the cut-out.** While a game is played upright the logo
+  and name sit behind the notch or Dynamic Island (`CutoutBrand`, placed by
+  `PhoneCutout.rect`): unseen on the phone, there in the system's
+  screenshots and recordings, which have no cut-out. iOS reports a
+  screenshot only once it is taken, so they are always up. Away while the
+  app is not active (the app switcher's card) and for 0.6 s after a turn;
+  a swipe home shows them for about a quarter second as the app shrinks,
+  since iOS says so only then. Nothing on a model the table doesn't know,
+  an iPad, or the iPhone Duo (folded, its camera is a 37 pt circle; open,
+  the bar has the logo). The simulator draws its own island over them in
+  some screenshots and not in others.
 - **System touches.** The theme's accent tints iOS's own parts (alerts,
   menus, the cursor) instead of iOS blue; small buttons take at least
   44 pt to touch without growing; pull down on the home screen syncs with
